@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>Spreadwerk | Papierhandel</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/app.js" defer></script>
+    <script src="/workbench.js" defer></script>
+</head>
+<body>
+    <a class="skip-link" href="#overview">Zum Inhalt</a>
+    <header class="site-header">
+        <div class="shell header-inner">
+            <a class="brand" href="#overview" aria-label="Spreadwerk Übersicht">
+                <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span>Spreadwerk<span class="brand-dot">.</span></span>
+            </a>
+            <nav aria-label="Hauptnavigation">
+                <a href="#overview" aria-current="location">Übersicht</a>
+                <a href="#markets">Märkte</a>
+                <a href="#analysis">Analyse</a>
+                <a href="#providers">Anbieter</a>
+            </nav>
+            <div class="header-status">
+                <span class="feed-status" id="feed-status" data-tone="muted">Verbinde …</span>
+                <time id="clock" aria-label="Lokale Uhrzeit">––:––:––</time>
+            </div>
+        </div>
+    </header>
+
+    <div class="ticker-band">
+        <div class="shell ticker-inner">
+            <span class="ticker-label"><i aria-hidden="true"></i>EUR-KURSBAND</span>
+            <div class="ticker-window" id="ticker-window">
+                <div class="ticker-track" id="ticker-track">
+                    <span class="ticker-placeholder">Warte auf Euro-Kurse der Börsen …</span>
+                </div>
+            </div>
+            <button type="button" class="ticker-control" id="ticker-control" aria-pressed="false" aria-label="Kursband anhalten">
+                <span aria-hidden="true"></span>
+            </button>
+        </div>
+    </div>
+
+    <main class="shell workspace">
+        <section id="overview" aria-labelledby="overview-title">
+            <div class="intro">
+                <div>
+                    <span class="mode-label">PAPIERHANDEL</span>
+                    <h1 id="overview-title">Marktübersicht</h1>
+                    <p>Euro-Kurse vergleichen und Preisunterschiede nach Gebühren testen.</p>
+                </div>
+                <div class="run-control">
+                    <span class="run-status" id="run-status" data-tone="muted">Lade Kontostand …</span>
+                    <button type="button" class="button primary" id="run-button" disabled>
+                        <span class="run-icon" aria-hidden="true"></span>
+                        <span id="run-button-label">Papierhandel starten</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="metric-strip" aria-label="Kennzahlen">
+                <div class="metric">
+                    <span class="metric-label">Kontowert</span>
+                    <strong id="equity" class="metric-value">–</strong>
+                    <span class="metric-note" id="equity-note">Startkapital wird geladen</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Gewinn / Verlust</span>
+                    <strong id="pnl" class="metric-value">–</strong>
+                    <span class="metric-note" id="pnl-note">Seit Start des Papierkontos</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Bester Kursabstand nach Kosten</span>
+                    <strong id="best-spread" class="metric-value">–</strong>
+                    <span class="metric-note" id="best-note">Warte auf vergleichbare Kurse</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Börsen mit aktuellen Kursen</span>
+                    <strong id="venue-count" class="metric-value">–</strong>
+                    <span class="metric-note" id="venue-count-note">Verbindungen werden geladen</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="top-grid" aria-label="Kurschart und Börsen">
+            <article class="panel chart-panel" aria-labelledby="chart-title">
+                <div class="panel-head chart-head">
+                    <div>
+                        <h2 id="chart-title">Euro-Kursverlauf</h2>
+                        <p>Mitte zwischen Kauf- und Verkaufskurs je Börse</p>
+                    </div>
+                    <label class="asset-label">
+                        <span class="sr-only">Handelspaar wählen</span>
+                        <select id="symbol-picker" disabled><option>Warte auf Daten</option></select>
+                    </label>
+                </div>
+                <div class="chart-toolbar">
+                    <div class="chart-reading">
+                        <strong id="chart-price">–</strong>
+                        <span id="chart-context">Warte auf Kurse</span>
+                    </div>
+                    <div class="range-control" role="group" aria-label="Zeitraum">
+                        <button type="button" data-minutes="1" aria-pressed="false">1 M</button>
+                        <button type="button" data-minutes="5" aria-pressed="true">5 M</button>
+                        <button type="button" data-minutes="15" aria-pressed="false">15 M</button>
+                    </div>
+                </div>
+                <div class="chart-plot">
+                    <canvas id="price-chart" role="img" aria-label="Verlauf der mittleren Kurse in Euro je Börse"></canvas>
+                    <div class="chart-empty" id="chart-empty">
+                        <span class="chart-empty-mark" aria-hidden="true"></span>
+                        <strong id="chart-empty-title">Warte auf erste Live-Kurse</strong>
+                        <span id="chart-empty-text">Sobald Kurse eintreffen, entsteht hier der Verlauf.</span>
+                    </div>
+                </div>
+                <div class="chart-foot">
+                    <div id="chart-legend" class="chart-legend">Börsen erscheinen mit dem ersten Kurs</div>
+                    <span id="chart-updated"></span>
+                </div>
+            </article>
+
+            <article class="panel venues-panel" aria-labelledby="venues-title">
+                <div class="panel-head">
+                    <div>
+                        <h2 id="venues-title">Börsenverbindungen</h2>
+                        <p>Öffentliche EUR-Marktdaten</p>
+                    </div>
+                </div>
+                <div class="venue-list" id="venue-list">
+                    <p class="empty-note">Verbindungen werden geladen.</p>
+                </div>
+                <div class="equity-history">
+                    <div><span>Kontoverlauf</span><span id="equity-history-from"></span></div>
+                    <canvas id="equity-chart" role="img" aria-label="Verlauf des Papierkontowerts in Euro"></canvas>
+                </div>
+                <div class="cash-summary">
+                    <div><span>Freies Papierguthaben</span><strong id="cash">–</strong></div>
+                    <div><span>Simulierte Abschlüsse</span><strong id="trade-count">–</strong></div>
+                </div>
+            </article>
+        </section>
+
+        <section id="markets" class="market-section" aria-labelledby="markets-title">
+            <div class="section-title">
+                <h2 id="markets-title">Marktvergleich</h2>
+                <span id="market-updated">Warte auf Marktdaten</span>
+            </div>
+            <details class="panel market-catalog" id="market-directory">
+                <summary><strong>EUR-Marktkatalog</strong><span id="catalog-summary">Börsennotierungen werden ermittelt</span></summary>
+                <div class="directory-body">
+                    <div class="directory-filters">
+                        <label>Coin suchen<input type="search" id="catalog-search" placeholder="BTC, ETH oder XRP"></label>
+                        <label>Börse<select id="catalog-venue"><option value="">Alle Börsen</option></select></label>
+                    </div>
+                    <p id="catalog-count" class="status-copy"></p>
+                    <ul class="market-list" id="catalog-list"></ul>
+                </div>
+            </details>
+            <div class="market-grid">
+                <article class="panel opportunities-panel" aria-labelledby="opps-title">
+                    <div class="panel-head">
+                        <div>
+                            <h3 id="opps-title">Arbitrage-Chancen</h3>
+                            <p>Geschätztes Ergebnis nach Gebühren für die geprüfte Menge</p>
+                        </div>
+                    </div>
+                    <div class="table-scroll" tabindex="0" aria-label="Arbitrage-Chancen">
+                        <table>
+                            <thead><tr><th scope="col">Paar</th><th scope="col">Kaufen → Verkaufen</th><th scope="col" class="number">Netto</th><th scope="col">Prüfung</th></tr></thead>
+                            <tbody id="opportunities"><tr><td colspan="4" class="table-empty">Warte auf gleichzeitig aktuelle Kurse von mehreren Börsen.</td></tr></tbody>
+                        </table>
+                    </div>
+                </article>
+
+                <article class="panel quotes-panel" aria-labelledby="quotes-title">
+                    <div class="panel-head">
+                        <div>
+                            <h3 id="quotes-title">Kauf- und Verkaufskurse</h3>
+                            <p id="book-symbol">Euro-Kurse des gewählten Paars</p>
+                        </div>
+                    </div>
+                    <div class="table-scroll" tabindex="0" aria-label="Kurse des gewählten Paars">
+                        <table>
+                            <thead><tr><th scope="col">Börse</th><th scope="col" class="number">Kaufen</th><th scope="col" class="number">Verkaufen</th><th scope="col">Kursalter</th></tr></thead>
+                            <tbody id="quotes"><tr><td colspan="4" class="table-empty">Warte auf den ersten Kurs.</td></tr></tbody>
+                        </table>
+                    </div>
+                </article>
+            </div>
+            <details class="panel market-catalog" id="observation-panel">
+                <summary><strong>Preisabstände weiterer Börsen</strong><span id="observation-count">Beobachtung</span></summary>
+                <div class="table-wrap directory-body">
+                    <table>
+                        <thead><tr><th>Paar</th><th>Kauf → Verkauf</th><th>Brutto</th><th>Nach Kosten*</th></tr></thead>
+                        <tbody id="observations"></tbody>
+                    </table>
+                    <p class="status-copy">* Schätzung mit hinterlegten Gebühren. Diese Routen werden beobachtet.</p>
+                </div>
+            </details>
+
+            <article class="panel trades-panel" aria-labelledby="trades-title">
+                <div class="panel-head">
+                    <div>
+                        <h3 id="trades-title">Papierabschlüsse</h3>
+                        <p>Zuletzt simulierte Käufe und Verkäufe</p>
+                    </div>
+                </div>
+                <div class="table-scroll" tabindex="0" aria-label="Papierabschlüsse">
+                    <table>
+                        <thead><tr><th scope="col">Uhrzeit</th><th scope="col">Paar</th><th scope="col">Kaufen → Verkaufen</th><th scope="col" class="number">Menge</th><th scope="col" class="number">Netto</th></tr></thead>
+                        <tbody id="trades"><tr><td colspan="5" class="table-empty">Noch keine simulierten Abschlüsse.</td></tr></tbody>
+                    </table>
+                </div>
+            </article>
+        </section>
+
+        <section id="analysis" class="analysis-section" aria-labelledby="analysis-title">
+            <div class="section-title"><h2 id="analysis-title">Analyse</h2></div>
+            <div class="market-grid">
+                <article class="panel tool-panel" aria-labelledby="research-title">
+                    <div class="panel-head">
+                        <div>
+                            <h3 id="research-title">Historische Kalibrierung</h3>
+                            <p>Historische Euro-Marktdaten auswerten</p>
+                        </div>
+                        <span id="research-status" class="pill" data-tone="muted">Lade …</span>
+                    </div>
+                    <div class="tool-body">
+                        <p id="research-message" class="status-copy">Warte auf Verbindung zur lokalen Anwendung.</p>
+                        <div id="training-progress" class="training-progress" hidden>
+                            <div><strong id="training-phase">Archive werden ermittelt</strong><span id="training-percent"></span></div>
+                            <progress id="training-meter" max="100" aria-label="Fortschritt der historischen Auswertung"></progress>
+                            <p id="training-counts" class="status-copy"></p>
+                            <p id="training-range" class="status-copy"></p>
+                        </div>
+                        <p id="training-cleanup" class="status-copy" hidden></p>
+                        <dl id="research-report" class="tool-report" hidden></dl>
+                        <div class="tool-actions">
+                            <label class="research-scope" for="research-scope">
+                                Zeitraum
+                                <select id="research-scope">
+                                    <option value="recent">Letzte 4 öffentliche Archivtage</option>
+                                    <option value="archive">Erweiterte öffentliche Monatsarchive</option>
+                                    <option value="all">Alle passenden EUR-Monatsarchive</option>
+                                </select>
+                            </label>
+                            <button class="button primary" type="button" id="research-button" disabled>Selbstoptimierung starten <span aria-hidden="true">↗</span></button>
+                            <button class="button secondary" type="button" id="optimizer-stop" hidden>Zeitplan ausschalten</button>
+                            <button class="button secondary" type="button" id="research-cancel" hidden>Lauf abbrechen</button>
+                            <a class="button secondary" href="/api/research/report" id="research-download" download="spreadwerk-auswertung.json" hidden>Bericht</a>
+                        </div>
+                        <p id="optimizer-status" class="status-copy"></p>
+                        <div class="live-calibration" id="live-calibration" hidden>
+                            <h4>Live-Kalibrierung</h4>
+                            <dl id="live-report" class="tool-report"></dl>
+                        </div>
+                    </div>
+                </article>
+
+                <article class="panel tool-panel" aria-labelledby="ai-title">
+                    <div class="panel-head">
+                        <div>
+                            <h3 id="ai-title">KI-Analyse</h3>
+                            <p id="ai-provider">Anbieter auswählen</p>
+                        </div>
+                        <span id="ai-status" class="pill" data-tone="muted">Lade …</span>
+                    </div>
+                    <div class="tool-body">
+                        <p id="ai-message" class="status-copy">Warte auf Verbindung zur lokalen Anwendung.</p>
+                        <p id="ai-decision" class="provider-feedback" hidden></p>
+                        <div class="tool-actions">
+                            <button class="button secondary" type="button" id="ai-button" disabled>Analyse anfragen <span aria-hidden="true">↗</span></button>
+                            <button class="button secondary" type="button" id="auto-button" aria-pressed="false" aria-describedby="auto-help" disabled>Automatisch <span class="switch" aria-hidden="true"></span></button>
+                        </div>
+                        <p class="status-copy" id="auto-help">Die Automatik kann zulässige Spielgeld-Routen priorisieren und bei einem anhaltenden Kursausfall pausieren.</p>
+                    </div>
+                </article>
+            </div>
+        </section>
+        <section id="qualification" class="analysis-section" aria-labelledby="qualification-title">
+            <div class="section-title"><h2 id="qualification-title">Live-Prüfkonto</h2><span>25 € Spielgeld · eigener Kontostand</span></div>
+            <article class="panel tool-panel">
+                <div class="panel-head">
+                    <div><h3>BTC/EUR · Binance ↔ Bitvavo</h3><p id="qualification-status">Verbindet …</p></div>
+                    <button class="button secondary" type="button" id="qualification-run" disabled>Prüfung starten</button>
+                </div>
+                <div class="tool-body">
+                    <dl id="qualification-stats" class="tool-report"></dl>
+                    <p id="qualification-inventory" class="status-copy"></p>
+                    <p class="status-copy">Ein Umlauf zählt, wenn der BTC-Bestand nach Hin- und Rückhandel wieder am Ausgangsort liegt. Der Vergleich bewertet auch einen passiv gehaltenen BTC-Bestand.</p>
+                </div>
+            </article>
+        </section>
+        <section id="providers" class="analysis-section" aria-labelledby="providers-title">
+            <div class="section-title"><h2 id="providers-title">KI-Anbieter</h2><span id="provider-session">Lokal verwaltete Verbindungen</span></div>
+            <article class="panel provider-panel">
+                <aside class="provider-sidebar">
+                    <h3>Verbindungen</h3>
+                    <div id="provider-list" class="provider-list"></div>
+                    <button type="button" id="provider-new" class="button secondary">Anbieter hinzufügen</button>
+                </aside>
+                <form id="provider-form" class="provider-form" autocomplete="off">
+                    <div class="provider-fields">
+                        <label>Anbieter<select id="provider-preset" required></select></label>
+                        <label>Profilname<input id="provider-name" maxlength="60" placeholder="z. B. Groq Free"></label>
+                        <label class="wide">API-Basisadresse<input id="provider-url" type="url" maxlength="500" placeholder="https://anbieter.example/v1"></label>
+                        <label class="wide">API-Schlüssel
+                            <span class="key-wrap">
+                                <input id="provider-key" type="password" autocomplete="new-password" spellcheck="false" maxlength="1200">
+                                <button type="button" id="key-reveal" class="button secondary" aria-pressed="false">Anzeigen</button>
+                            </span>
+                        </label>
+                        <label class="wide">Modell
+                            <span class="key-wrap">
+                                <input id="provider-model" list="provider-models" maxlength="250" spellcheck="false" placeholder="Modell-ID eingeben oder auswählen">
+                                <button type="button" id="provider-fetch" class="button secondary">Modelle abrufen</button>
+                            </span>
+                            <datalist id="provider-models"></datalist>
+                        </label>
+                        <div class="wide model-select" id="model-results" hidden>
+                            <label>Verfügbare Modelle<select id="provider-model-picker" size="5"></select></label>
+                            <label class="inline-check"><input type="checkbox" id="provider-free"> Nur ausgewiesene Gratis-Modelle</label>
+                        </div>
+                    </div>
+                    <p id="provider-hint" class="status-copy"></p>
+                    <p id="provider-status" class="provider-feedback" role="status"></p>
+                    <div class="tool-actions">
+                        <button class="button primary" type="submit" id="provider-save">Speichern und aktivieren</button>
+                        <button class="button secondary" type="button" id="provider-remove" hidden>Profil entfernen</button>
+                    </div>
+                </form>
+            </article>
+        </section>
+        <p id="action-feedback" class="action-feedback" role="status" hidden></p>
+    </main>
+
+    <footer class="site-footer">
+        <div class="shell footer-inner">
+            <span>Spreadwerk<span class="brand-dot">.</span></span>
+            <span>Lokale Anwendung · Papierguthaben in Euro</span>
+        </div>
+    </footer>
+</body>
+</html>

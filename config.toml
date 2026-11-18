@@ -1,0 +1,22 @@
+# Änderungen werden beim nächsten Start geladen.
+[paper]
+seed_symbol = "BTC"
+seed_venue = "Coinbase"
+slippage_bps = 5
+min_net_bps = 10
+
+[paper.fee_bps]
+Kraken = 80
+Coinbase = 60
+
+[ai]
+# off, ollama, bionic, lmstudio, nvidia oder custom
+provider = "off"
+# Der Modellname muss exakt mit der jeweiligen Modellliste übereinstimmen.
+model = ""
+# Für Bionic kann die lokal angezeigte /v1-Adresse hier gesetzt werden.
+base_url = ""
+# Optionaler Name einer Umgebungsvariablen, niemals der Schlüssel selbst.
+api_key_env = ""
+interval_seconds = 60
+timeout_seconds = 45

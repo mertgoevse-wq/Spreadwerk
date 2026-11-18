@@ -1,0 +1,164 @@
+"""Small OpenAI-compatible chat client. Responses are data, never commands."""
+import json
+import os
+from dataclasses import dataclass, field
+from http.client import HTTPException
+from ipaddress import ip_address
+from time import monotonic
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+
+class ProviderError(Exception):
+    """The provider configuration or request could not be completed."""
+
+
+@dataclass(frozen=True)
+class ProviderConfig:
+    base_url: str
+    model: str
+    api_key_env: str | None = None
+    timeout: float = 20.0
+    api_key: str | None = field(default=None, repr=False)
+
+    @classmethod
+    def ollama(cls, model: str, timeout: float = 20.0):
+        return cls("http://localhost:11434/v1", model, timeout=timeout)
+
+    @classmethod
+    def nvidia(cls, model: str, api_key_env: str = "NVIDIA_API_KEY", timeout: float = 20.0):
+        return cls("https://integrate.api.nvidia.com/v1", model, api_key_env, timeout)
+
+    @classmethod
+    def custom(cls, base_url: str, model: str, api_key_env: str | None = None, timeout: float = 20.0):
+        return cls(base_url, model, api_key_env, timeout)
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _loopback(hostname: str) -> bool:
+    if hostname in ("localhost", "localhost."):
+        return True
+    try:
+        return ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def validate_base_url(base_url: str) -> str:
+    """Accept HTTPS endpoints and plain HTTP on the local machine."""
+    try:
+        if (not isinstance(base_url, str) or len(base_url) > 512 or "\\" in base_url
+                or "?" in base_url or "#" in base_url
+                or any(not 33 <= ord(char) <= 126 for char in base_url)):
+            raise ValueError
+        parsed = urlsplit(base_url)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or parsed.port == 0 or "%" in parsed.netloc
+                or (parsed.scheme == "http" and not _loopback(parsed.hostname))):
+            raise ValueError
+        return base_url.rstrip("/")
+    except ValueError:
+        raise ProviderError("Die API-Basisadresse muss HTTPS verwenden. Lokal ist auch HTTP möglich.") from None
+
+
+def contains_api_key(text: str, key: str | None) -> bool:
+    return bool(key and (text == key or (len(key) >= 8 and key in text)))
+
+
+def _request_json(base_url: str, endpoint: str, *, api_key: str | None, timeout: float,
+                  limit: int, payload: bytes | None = None):
+    base_url = validate_base_url(base_url)
+    headers = {"Accept": "application/json"}
+    if api_key:
+        if not isinstance(api_key, str) or len(api_key) > 4096 or any(not 33 <= ord(char) <= 126 for char in api_key):
+            raise ProviderError("Der API-Schlüssel enthält ungültige Zeichen oder ist zu lang.")
+        headers["Authorization"] = "Bearer " + api_key
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+    request = Request(base_url + endpoint, data=payload, headers=headers)
+    handlers = [_NoRedirect()]
+    if _loopback(urlsplit(base_url).hostname):
+        handlers.append(ProxyHandler({}))
+    deadline = monotonic() + timeout
+    try:
+        with build_opener(*handlers).open(request, timeout=timeout) as response:
+            raw = bytearray()
+            while monotonic() < deadline and len(raw) <= limit:
+                chunk = response.read1(min(65_536, limit + 1 - len(raw)))
+                if not chunk:
+                    break
+                raw.extend(chunk)
+        if monotonic() >= deadline:
+            raise TimeoutError
+        if len(raw) > limit:
+            raise ProviderError("Provider-Antwort ist zu groß.")
+        return json.loads(raw)
+    except HTTPError as exc:
+        code = exc.code
+        exc.close()
+        if code in (401, 403):
+            raise ProviderError(f"Provider verweigert den Zugriff (HTTP {code}). Prüfe Schlüssel und Berechtigungen.") from None
+        if code == 429:
+            raise ProviderError("Anfragelimit des Providers erreicht (HTTP 429).") from None
+        raise ProviderError(f"Provider hat HTTP-Fehler {code} gemeldet.") from None
+    except (OSError, HTTPException):
+        raise ProviderError("Provider nicht erreichbar oder Zeitlimit überschritten.") from None
+    except (ValueError, RecursionError):
+        raise ProviderError("Provider hat eine ungültige Antwort geliefert.") from None
+
+
+def fetch_models(base_url: str, api_key: str | None = None) -> list:
+    """Read the provider's OpenAI model catalog using the same transport as chat."""
+    result = _request_json(base_url, "/models", api_key=api_key, timeout=8.0, limit=4_194_304)
+    if not isinstance(result, dict) or not isinstance(result.get("data"), list):
+        raise ProviderError("Der Provider hat keine gültige Modellliste geliefert.")
+    return result["data"]
+
+
+def chat_completion(config: ProviderConfig, messages: list[dict], *, max_tokens: int | None = None) -> str:
+    """Send a bounded request and return the model's text without executing it."""
+    try:
+        if not config.model.strip() or not (0 < config.timeout <= 300) or not messages:
+            raise ValueError
+        if max_tokens is not None and (type(max_tokens) is not int or not 1 <= max_tokens <= 4096):
+            raise ValueError
+        if not all(isinstance(m, dict) and m.get("role") in ("system", "user", "assistant")
+                   and isinstance(m.get("content"), str) for m in messages):
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        raise ProviderError("Ungültige Provider-Konfiguration oder Nachrichten.") from None
+
+    key = config.api_key
+    if not key and config.api_key_env:
+        key = os.environ.get(config.api_key_env)
+        if not key:
+            raise ProviderError("API-Schlüssel in der angegebenen Umgebungsvariable fehlt.")
+    body = {"model": config.model, "messages": messages, "stream": False}
+    if max_tokens is not None:
+        host = urlsplit(validate_base_url(config.base_url)).hostname
+        groq = host == "api.groq.com"
+        body["max_completion_tokens" if groq else "max_tokens"] = max_tokens
+        if groq and config.model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
+            body.update(reasoning_effort="low", response_format={"type": "json_object"})
+        elif _loopback(host) and config.model == "nvidia/nemotron-3-nano-4b":
+            body.update(max_tokens=min(max_tokens, 192), temperature=0,
+                        chat_template_kwargs={"enable_thinking": False})
+    payload = json.dumps(body).encode("utf-8")
+    if len(payload) > 1_048_576:
+        raise ProviderError("Provider-Anfrage ist zu groß.")
+    result = _request_json(config.base_url, "/chat/completions", api_key=key,
+                           timeout=config.timeout, limit=1_048_576, payload=payload)
+    try:
+        content = result["choices"][0]["message"]["content"]
+        if not isinstance(content, str) or contains_api_key(content, key):
+            raise ValueError
+        return content
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise ProviderError("Provider hat eine ungültige Antwort geliefert.") from None
+

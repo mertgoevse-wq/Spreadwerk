@@ -1,0 +1,735 @@
+"use strict";
+
+const byId = (id) => document.getElementById(id);
+const priceChart = byId("price-chart");
+const chartContext = priceChart.getContext("2d");
+const equityChart = byId("equity-chart");
+const equityContext = equityChart.getContext("2d");
+const symbolPicker = byId("symbol-picker");
+const tickerWindow = byId("ticker-window");
+const tickerTrack = byId("ticker-track");
+const tickerControl = byId("ticker-control");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const historyKey = "spreadwerk.market-history.v1";
+const historySeconds = 900;
+const defaultFreshSeconds = 4;
+const lineColors = ["#d8f682", "#aab8ff", "#ffa6ae", "#7fe3d5", "#eec695", "#dcb4ff"];
+const namedColors = { kraken: 1, bitstamp: 2, coinbase: 0, bitvavo: 3, binance: 4 };
+const venueNames = { kraken: "Kraken", bitstamp: "Bitstamp", coinbase: "Coinbase", bitvavo: "Bitvavo", binance: "Binance" };
+const money = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
+const signedMoney = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", signDisplay: "exceptZero" });
+const preciseMoney = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 4, signDisplay: "exceptZero" });
+const price = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 6 });
+const decimal = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
+const signedDecimal = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2, signDisplay: "exceptZero" });
+const percent = new Intl.NumberFormat("de-DE", { style: "percent", maximumFractionDigits: 3, signDisplay: "exceptZero" });
+const units = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 9 });
+const clock = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const minuteClock = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit" });
+const usualAssets = ["BTC", "ETH", "SOL", "XRP", "LINK"];
+const marketHistory = readHistory();
+let activeSymbol = "";
+let activeMinutes = 5;
+let tickerKeys = "";
+let tickerPrices = [];
+let state = null;
+let connected = false;
+let busy = false;
+let requesting = false;
+let lastSave = 0;
+let feedbackTimer;
+
+function node(tag, text, className) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = text;
+    return element;
+}
+
+function setText(id, value) {
+    const element = byId(id);
+    if (element.textContent !== value) element.textContent = value;
+}
+
+function present(id, text, tone) {
+    setText(id, text);
+    byId(id).dataset.tone = tone;
+}
+
+function nowSeconds() {
+    return Date.now() / 1000;
+}
+
+function formatNumber(value, formatter) {
+    return Number.isFinite(value) ? formatter.format(value) : "–";
+}
+
+function formatTime(timestamp) {
+    return Number.isFinite(timestamp) ? clock.format(timestamp * 1000) : "–";
+}
+
+function formatPrice(value) {
+    return formatNumber(value, value >= 20 ? money : price);
+}
+
+function movementTone(value) {
+    if (value > 0) return "good";
+    return value < 0 ? "bad" : "muted";
+}
+
+function pair(symbol) {
+    return symbol.replace(/(?:[-/]?EUR)$/i, "") + "/EUR";
+}
+
+function venueName(venue) {
+    return String(venueNames[venue.toLowerCase()] || venue);
+}
+
+function venueColor(venue) {
+    const name = venue.toLowerCase();
+    const index = namedColors[name] ?? Array.from(name).reduce((sum, item) => sum + item.charCodeAt(0), 0);
+    return lineColors[index % lineColors.length];
+}
+
+function validQuote(quote) {
+    return quote && typeof quote.venue === "string" && typeof quote.symbol === "string"
+        && Number.isFinite(quote.ts) && Number.isFinite(quote.ask) && Number.isFinite(quote.bid)
+        && quote.bid > 0 && quote.ask >= quote.bid;
+}
+
+function quoteIsFresh(quote, now) {
+    return connected && quote.ts >= now - (state.fresh_seconds || defaultFreshSeconds) && quote.ts <= now + 1;
+}
+
+function midprice(quote) {
+    return (quote.bid + quote.ask) / 2;
+}
+
+function readHistory() {
+    const history = new Map();
+    try {
+        const saved = JSON.parse(localStorage.getItem(historyKey));
+        if (!Array.isArray(saved)) return history;
+        const now = nowSeconds();
+        for (const series of saved.slice(0, 80)) {
+            if (!series || typeof series.symbol !== "string" || typeof series.venue !== "string" || !Array.isArray(series.points)) continue;
+            const points = series.points.slice(-500).filter((point) => point
+                && Number.isFinite(point.ts) && point.ts > now - historySeconds && point.ts <= now + 1
+                && Number.isFinite(point.price) && point.price > 0);
+            if (points.length) history.set(seriesKey(series), { venue: series.venue, symbol: series.symbol, points });
+        }
+    } catch {
+        // The chart still works when browser storage is unavailable.
+    }
+    return history;
+}
+
+function writeHistory() {
+    try {
+        localStorage.setItem(historyKey, JSON.stringify([...marketHistory.values()].slice(-36)));
+    } catch {
+        // Storage limits do not interrupt market display.
+    }
+}
+
+function seriesKey({ symbol, venue }) {
+    return JSON.stringify([symbol, venue]);
+}
+
+function recordQuotes(quotes, now) {
+    for (const [key, series] of marketHistory) {
+        series.points = series.points.filter((point) => point.ts >= now - historySeconds);
+        if (!series.points.length) marketHistory.delete(key);
+    }
+    for (const quote of quotes) {
+        if (quote.symbol !== activeSymbol && !usualAssets.includes(quote.symbol)) continue;
+        const key = seriesKey(quote);
+        const series = marketHistory.get(key) || { symbol: quote.symbol, venue: quote.venue, points: [] };
+        const last = series.points.at(-1);
+        if (!last || quote.ts - last.ts >= 1.8) {
+            series.points.push({ ts: quote.ts, price: midprice(quote) });
+            marketHistory.set(key, series);
+        }
+    }
+    if (now - lastSave > 15) {
+        lastSave = now;
+        writeHistory();
+    }
+}
+
+function setTicker(quotes) {
+    const ordered = [...quotes].sort((a, b) => assetRank(a.symbol) - assetRank(b.symbol)
+        || a.symbol.localeCompare(b.symbol) || a.venue.localeCompare(b.venue)).slice(0, 14);
+    const keys = JSON.stringify(ordered.map(seriesKey));
+    if (keys !== tickerKeys) {
+        tickerKeys = keys;
+        tickerPrices = [];
+        tickerTrack.replaceChildren();
+        tickerWindow.classList.toggle("is-moving", ordered.length > 0);
+        tickerControl.disabled = !ordered.length;
+        if (ordered.length) {
+            // Each half covers the viewport, even when only a few sources are live.
+            const repeats = Math.ceil(8 / ordered.length);
+            for (let half = 0; half < 2; half += 1) {
+                const group = node("div", undefined, "ticker-group");
+                if (half) group.setAttribute("aria-hidden", "true");
+                for (let repeat = 0; repeat < repeats; repeat += 1) {
+                    ordered.forEach((quote, index) => {
+                        const item = node("span", undefined, "ticker-item");
+                        if (repeat) item.setAttribute("aria-hidden", "true");
+                        const value = node("span", undefined, "ticker-price");
+                        item.append(node("span", pair(quote.symbol), "ticker-pair"), node("span", venueName(quote.venue), "ticker-venue"), value);
+                        group.append(item);
+                        tickerPrices.push({ value, index });
+                    });
+                }
+                tickerTrack.append(group);
+            }
+            tickerWindow.style.setProperty("--ticker-speed", Math.max(28, ordered.length * repeats * 4) + "s");
+        } else {
+            tickerTrack.append(node("span", "Warte auf Euro-Kurse der Börsen …", "ticker-placeholder"));
+        }
+    }
+    for (const { value, index } of tickerPrices) {
+        const text = formatPrice(midprice(ordered[index]));
+        if (value.textContent !== text) value.textContent = text;
+    }
+}
+
+function assetRank(symbol) {
+    const position = usualAssets.indexOf(pair(symbol).split("/")[0]);
+    return position === -1 ? usualAssets.length : position;
+}
+
+function updateSymbols(quotes) {
+    const symbols = [...new Set([...quotes.map((quote) => quote.symbol),
+        ...[...marketHistory.values()].map((series) => series.symbol), activeSymbol].filter(Boolean))];
+    symbols.sort((a, b) => assetRank(a) - assetRank(b) || a.localeCompare(b));
+    const existing = Array.from(symbolPicker.options, (option) => option.value);
+    if (symbols.length && existing.join("|") !== symbols.join("|")) {
+        symbolPicker.replaceChildren(...symbols.map((symbol) => {
+            const option = node("option", pair(symbol));
+            option.value = symbol;
+            return option;
+        }));
+    } else if (!symbols.length && !symbolPicker.disabled) {
+        symbolPicker.replaceChildren(node("option", "Warte auf Daten"));
+    }
+    symbolPicker.disabled = !symbols.length;
+    if (!symbols.includes(activeSymbol)) activeSymbol = symbols[0] || "";
+    if (activeSymbol) symbolPicker.value = activeSymbol;
+}
+
+function makePill(text, tone) {
+    const pill = node("span", text, "pill");
+    pill.dataset.tone = tone;
+    return pill;
+}
+
+function renderVenues(quotes, freshQuotes, account) {
+    const venues = Object.entries(state.venues || {});
+    const balances = new Map((account.balances || []).map((row) => [row.venue, row]));
+    const rows = venues.map(([venue, status]) => {
+        const available = freshQuotes.filter((quote) => quote.venue === venue);
+        const latest = Math.max(...quotes.filter((quote) => quote.venue === venue).map((quote) => quote.ts));
+        const row = node("div", undefined, "venue-row");
+        const id = node("div", undefined, "venue-id");
+        const badge = node("span", venueName(venue).charAt(0).toUpperCase(), "venue-icon");
+        badge.style.setProperty("--line-color", venueColor(venue));
+        badge.setAttribute("aria-hidden", "true");
+        const info = node("div", undefined, "venue-details");
+        const balance = balances.get(venue);
+        const cash = balance && Number.isFinite(balance.cash_eur) ? formatNumber(balance.cash_eur, money) + " frei" : "";
+        const instruments = available.length ? available.length + " EUR-" + (available.length === 1 ? "Paar" : "Paare") : "";
+        const listed = state.coverage?.[venue]?.listed;
+        const detail = [Number.isFinite(listed) ? available.length + " aktuell · " + listed + " gelistet" : instruments,
+            cash || (listed ? "Beobachtung" : "")].filter(Boolean).join(" · ");
+        const assets = Object.entries(balance?.assets || {}).filter(([, quantity]) => Number.isFinite(quantity) && quantity > 0);
+        info.append(node("strong", venueName(venue)), node("span", detail || (Number.isFinite(latest) ? "Letzter Kurs " + formatTime(latest) : "Warte auf Kurse")));
+        if (assets.length) info.append(node("span", assets.map(([symbol, quantity]) => formatNumber(quantity, units) + " " + pair(symbol).split("/")[0]).join(" · ")));
+        id.append(badge, info);
+        const upstream = typeof status === "string" ? status : "";
+        let label = upstream || "Verbindet";
+        if (!connected) label = "Unterbrochen";
+        else if (!available.length && label.startsWith("Live")) label = "Keine frischen Kurse";
+        const tone = available.length ? "good" : label === "Verbindet" ? "muted" : "warn";
+        const shortened = label.startsWith("Nicht verfügbar") ? "Nicht verfügbar" : label;
+        const pill = makePill(shortened, tone);
+        pill.title = label;
+        row.append(id, pill);
+        return row;
+    });
+    byId("venue-list").replaceChildren(...(rows.length ? rows : [node("p", "Keine Börsen in der lokalen Konfiguration.", "empty-note")]));
+    const count = new Set(freshQuotes.map((quote) => quote.venue)).size;
+    setText("venue-count", count + " / " + venues.length);
+    setText("venue-count-note", count ? "Kurse aus den letzten " + (state.fresh_seconds || defaultFreshSeconds) + " Sekunden" : "Warte auf aktuelle Kurse");
+}
+
+function cell(text, className) {
+    return node("td", text, className);
+}
+
+function emptyRow(columns, text) {
+    const row = node("tr");
+    const message = cell(text, "table-empty");
+    message.colSpan = columns;
+    row.append(message);
+    return row;
+}
+
+function ageText(timestamp, now) {
+    const age = Math.max(0, Math.floor(now - timestamp));
+    if (age >= 60) return Math.floor(age / 60) + " min";
+    return age + " s";
+}
+
+function renderQuotes(quotes, now, indications = []) {
+    setText("book-symbol", activeSymbol ? pair(activeSymbol) + " · beste verfügbare Preise je Börse" : "Euro-Kurse des gewählten Paars");
+    const books = quotes.filter((quote) => quote.symbol === activeSymbol).sort((a, b) => a.venue.localeCompare(b.venue));
+    const rows = books.map((quote) => {
+        const row = node("tr");
+        const fresh = quoteIsFresh(quote, now);
+        const age = cell(ageText(quote.ts, now) + (fresh ? "" : " · veraltet"));
+        age.dataset.tone = fresh ? "good" : "warn";
+        age.title = new Date(quote.ts * 1000).toLocaleString("de-DE");
+        row.append(cell(venueName(quote.venue)), cell(formatPrice(quote.ask), "number"), cell(formatPrice(quote.bid), "number"), age);
+        return row;
+    });
+    for (const quote of indications.filter((item) => item.symbol === activeSymbol)) {
+        const row = node("tr");
+        const age = cell(ageText(quote.received_at, now) + " · Referenz");
+        age.title = "Zeitpunkt des Abrufs. Der Börsenzeitstempel fehlt.";
+        row.append(cell(venueName(quote.venue)), cell(formatPrice(quote.ask), "number"),
+            cell(formatPrice(quote.bid), "number"), age);
+        rows.push(row);
+    }
+    byId("quotes").replaceChildren(...(rows.length ? rows : [emptyRow(4, "Für dieses Paar liegt derzeit kein Börsenkurs vor.")]));
+}
+
+function renderOpportunities(opportunities) {
+    const ranked = [...opportunities].sort((a, b) => Number(b.eligible) - Number(a.eligible) || (b.net_eur ?? -Infinity) - (a.net_eur ?? -Infinity));
+    const rows = ranked.slice(0, 10).map((opportunity) => {
+        const row = node("tr");
+        const verdict = cell();
+        const badge = makePill(opportunity.eligible ? "Ausführbar" : "Blockiert", opportunity.eligible ? "good" : "muted");
+        verdict.append(badge);
+        if (opportunity.reason) {
+            badge.title = opportunity.reason;
+            if (!opportunity.eligible) verdict.append(node("small", opportunity.reason, "table-subline"));
+        }
+        const net = cell(opportunity.quantity > 0 ? formatNumber(opportunity.net_eur, preciseMoney) : "–", "number");
+        net.dataset.tone = movementTone(opportunity.net_eur);
+        if (Number.isFinite(opportunity.net_bps)) {
+            const basisPoints = node("small", signedDecimal.format(opportunity.net_bps) + " Bp.", "table-subline");
+            basisPoints.title = "Basispunkte: 100 Basispunkte entsprechen 1 Prozentpunkt.";
+            net.append(basisPoints);
+        }
+        const asset = cell(pair(opportunity.symbol));
+        if (opportunity.quantity > 0) asset.append(node("small", units.format(opportunity.quantity), "table-subline"));
+        row.append(asset, cell(venueName(opportunity.buy) + " → " + venueName(opportunity.sell)), net, verdict);
+        return row;
+    });
+    byId("opportunities").replaceChildren(...(rows.length ? rows : [emptyRow(4, "Warte auf gleichzeitig aktuelle Kurse von mehreren Börsen.")]));
+    const best = [...opportunities].filter((entry) => Number.isFinite(entry.net_bps)).sort((a, b) => b.net_bps - a.net_bps)[0];
+    present("best-spread", best ? percent.format(best.net_bps / 10000) : "–", movementTone(best?.net_bps));
+    setText("best-note", best ? pair(best.symbol) + " · " + venueName(best.buy) + " → " + venueName(best.sell) : "Warte auf vergleichbare Kurse");
+}
+
+function renderAccount(account) {
+    setText("equity", formatNumber(account.equity_eur, money));
+    const initial = formatNumber(account.initial_eur, money);
+    const seeded = account.seeded && account.seed_symbol && account.seed_venue;
+    const equityNote = !Number.isFinite(account.equity_eur) && seeded ? "Kurs für Kontobewertung fehlt"
+        : seeded ? "Start " + initial + " · " + pair(account.seed_symbol).split("/")[0] + " bei " + venueName(account.seed_venue)
+            : "Startkapital " + initial;
+    setText("equity-note", equityNote);
+    present("pnl", formatNumber(account.pnl_eur, signedMoney), movementTone(account.pnl_eur));
+    setText("pnl-note", "Realisiert " + formatNumber(account.realized_eur, preciseMoney));
+    setText("cash", formatNumber(account.cash_eur, money));
+    const trades = Array.isArray(account.trades) ? account.trades : [];
+    setText("trade-count", String(account.trade_count ?? trades.length));
+    const rows = [...trades].sort((a, b) => b.ts - a.ts).slice(0, 12).map((trade) => {
+        const row = node("tr");
+        const net = cell(formatNumber(trade.net_eur, preciseMoney), "number");
+        net.dataset.tone = movementTone(trade.net_eur);
+        row.append(cell(formatTime(trade.ts)), cell(pair(trade.symbol)), cell(venueName(trade.buy) + " → " + venueName(trade.sell)), cell(formatNumber(trade.quantity, units), "number"), net);
+        return row;
+    });
+    byId("trades").replaceChildren(...(rows.length ? rows : [emptyRow(5, "Noch keine simulierten Abschlüsse.")]));
+    drawEquity(account);
+}
+
+function prepareCanvas(canvas, context) {
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (!context || !width || !height) return null;
+    const scale = Math.min(2, window.devicePixelRatio || 1);
+    const pixelWidth = Math.floor(width * scale);
+    const pixelHeight = Math.floor(height * scale);
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+    }
+    context.setTransform(scale, 0, 0, scale, 0, 0);
+    context.clearRect(0, 0, width, height);
+    return { width, height };
+}
+
+function drawEquity(account) {
+    const context = equityContext;
+    const bounds = prepareCanvas(equityChart, context);
+    if (!bounds) return;
+    const { width, height } = bounds;
+    const series = (account.history || []).filter((point) => Number.isFinite(point.equity_eur) && Number.isFinite(point.ts));
+    setText("equity-history-from", series.length ? "Zuletzt " + formatTime(series.at(-1).ts) : "Warte auf Bewertung");
+    if (!series.length) return;
+
+    const initial = account.initial_eur;
+    const values = series.map((point) => point.equity_eur);
+    if (Number.isFinite(initial)) values.push(initial);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const padding = Math.max(0.015, (max - min) * 0.1);
+    const start = series[0].ts;
+    const end = series.at(-1).ts;
+    const x = (timestamp) => end > start ? 4 + (timestamp - start) / (end - start) * (width - 8) : width - 4;
+    const y = (value) => height - 8 - (value - min + padding) / (max - min + padding * 2) * (height - 16);
+    if (Number.isFinite(initial)) {
+        context.lineWidth = 1;
+        context.strokeStyle = "#57657e";
+        context.setLineDash([3, 4]);
+        context.beginPath();
+        context.moveTo(0, y(initial));
+        context.lineTo(width, y(initial));
+        context.stroke();
+        context.setLineDash([]);
+    }
+    context.lineWidth = 1.6;
+    context.strokeStyle = "#aab8ff";
+    context.fillStyle = "#aab8ff";
+    context.beginPath();
+    let last;
+    for (const point of series) {
+        const method = !last || point.ts - last.ts > 25 ? "moveTo" : "lineTo";
+        context[method](x(point.ts), y(point.equity_eur));
+        last = point;
+    }
+    context.stroke();
+    context.beginPath();
+    context.arc(x(last.ts), y(last.equity_eur), 3, 0, Math.PI * 2);
+    context.fill();
+}
+
+function drawChart(now, series) {
+    const context = chartContext;
+    const bounds = prepareCanvas(priceChart, context);
+    if (!bounds) return;
+    const { width, height } = bounds;
+
+    const observations = series.flatMap((line) => line.points.map((point) => point.price));
+    const min = Math.min(...observations);
+    const max = Math.max(...observations);
+    const padding = Math.max((max - min) * 0.16, max * 0.00004);
+    const axisMin = min - padding;
+    const axisMax = max + padding;
+    const axisPrice = new Intl.NumberFormat("de-DE", {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: max >= 10 ? 2 : 6,
+    });
+    const earliest = Math.min(...series.map((line) => line.points[0].ts));
+    const start = Math.max(now - activeMinutes * 60, Math.min(now - 20, earliest - 1));
+    const left = 12;
+    const right = width - (observations.length ? (width < 500 ? 74 : 91) : 13);
+    const top = 17;
+    const bottom = height - 28;
+    const x = (timestamp) => left + (timestamp - start) / (now - start) * (right - left);
+    const y = (value) => bottom - (value - axisMin) / (axisMax - axisMin) * (bottom - top);
+
+    context.font = "10px Consolas, monospace";
+    context.textBaseline = "middle";
+    context.lineWidth = 1;
+    context.strokeStyle = "#293347";
+    context.fillStyle = "#a3adbd";
+    for (let index = 0; index <= 4; index += 1) {
+        const ordinate = top + (bottom - top) * index / 4;
+        context.beginPath();
+        context.moveTo(left, ordinate);
+        context.lineTo(right, ordinate);
+        context.stroke();
+        if (observations.length) context.fillText(axisPrice.format(axisMax - (axisMax - axisMin) * index / 4) + " €", right + 7, ordinate, width - right - 10);
+    }
+
+    const intervals = width < 480 ? 3 : 5;
+    for (let index = 0; index <= intervals; index += 1) {
+        const abscissa = left + (right - left) * index / intervals;
+        const timestamp = start + (now - start) * index / intervals;
+        context.beginPath();
+        context.moveTo(abscissa, top);
+        context.lineTo(abscissa, bottom);
+        context.stroke();
+        if (observations.length) {
+            const labels = now - start < 120 ? clock : minuteClock;
+            const text = labels.format(timestamp * 1000);
+            const labelX = Math.max(5, abscissa - context.measureText(text).width / 2);
+            context.fillText(text, labelX, height - 11);
+        }
+    }
+
+    context.save();
+    context.beginPath();
+    context.rect(left - 3, top - 4, right - left + 7, bottom - top + 8);
+    context.clip();
+    for (const line of series) {
+        const color = venueColor(line.venue);
+        context.strokeStyle = color;
+        context.fillStyle = color;
+        context.lineWidth = 1.8;
+        context.lineJoin = "round";
+        context.beginPath();
+        let previous;
+        for (const point of line.points) {
+            if (!previous || point.ts - previous.ts > 8) context.moveTo(x(point.ts), y(point.price));
+            else context.lineTo(x(point.ts), y(point.price));
+            previous = point;
+        }
+        context.stroke();
+        const last = line.points.at(-1);
+        context.beginPath();
+        context.arc(x(last.ts), y(last.price), 2.8, 0, Math.PI * 2);
+        context.fill();
+    }
+    context.restore();
+}
+
+function renderChart(now, freshQuotes) {
+    const series = [...marketHistory.values()]
+        .filter((line) => line.symbol === activeSymbol)
+        .map((line) => ({ venue: line.venue, points: line.points.filter((point) => point.ts >= now - activeMinutes * 60 && point.ts <= now) }))
+        .filter((line) => line.points.length);
+    const live = freshQuotes.filter((quote) => quote.symbol === activeSymbol).map(midprice).sort((a, b) => a - b);
+    const median = live.length ? (live[Math.floor((live.length - 1) / 2)] + live[Math.floor(live.length / 2)]) / 2 : undefined;
+    setText("chart-price", formatPrice(median));
+    setText("chart-context", live.length > 1 ? "Median aus " + live.length + " Börsen" : live.length ? "Mittelkurs einer Börse" : "Kein aktueller Kurs");
+    const lastSample = Math.max(...series.map((line) => line.points.at(-1).ts));
+    setText("chart-updated", Number.isFinite(lastSample) ? "Letzter Punkt " + formatTime(lastSample) : "");
+    const legend = series.map((line) => {
+        const item = node("span", undefined, "legend-item");
+        const marker = node("i");
+        item.style.setProperty("--line-color", venueColor(line.venue));
+        item.append(marker, node("span", venueName(line.venue)));
+        return item;
+    });
+    byId("chart-legend").replaceChildren(...(legend.length ? legend : [node("span", "Börsen erscheinen mit dem ersten Kurs")]));
+    byId("chart-empty").hidden = Boolean(series.length);
+    setText("chart-empty-title", activeSymbol ? "Kein Messpunkt in diesem Zeitraum" : "Warte auf erste Live-Kurse");
+    setText("chart-empty-text", activeSymbol ? "Neue Kurse erscheinen automatisch im Verlauf." : "Sobald Kurse eintreffen, entsteht hier der Verlauf.");
+    priceChart.setAttribute("aria-label", activeSymbol ? pair(activeSymbol) + " · mittlere Euro-Kurse je Börse · " + activeMinutes + " Minuten" : "Verlauf der mittleren Euro-Kurse je Börse");
+    drawChart(now, series);
+}
+
+const toolStatuses = {
+    idle: ["Bereit", "muted"],
+    ready: ["Bereit", "muted"],
+    running: ["Läuft", "good"],
+    loading: ["Lädt", "warn"],
+    queued: ["Wartet", "warn"],
+    done: ["Fertig", "good"],
+    complete: ["Fertig", "good"],
+    completed: ["Fertig", "good"],
+    ok: ["Fertig", "good"],
+    error: ["Fehler", "bad"],
+    unavailable: ["Nicht verfügbar", "warn"],
+    off: ["Aus", "muted"],
+    disabled: ["Aus", "muted"],
+};
+
+function renderToolStatus(id, value) {
+    const status = typeof value === "string" ? value : "idle";
+    present(id, ...(Object.hasOwn(toolStatuses, status) ? toolStatuses[status] : [status, "muted"]));
+}
+
+function renderTools() {
+    const research = state.research || {};
+    const ai = state.ai || {};
+    const calibration = state.calibration || {};
+    renderToolStatus("research-status", research.status);
+    if (research.status === "complete" && research.report?.evidence === "quote_replay_unavailable") present("research-status", "Keine Daten", "warn");
+    if (research.status === "complete" && research.report?.evidence === "quote_replay_partial") present("research-status", "Teildaten", "warn");
+    setText("research-message", research.message || "Starte eine Auswertung historischer Euro-Marktdaten.");
+    const report = research.report || {};
+    const rows = [];
+    for (const [key, label] of Object.entries({
+        observations: "Zeitgleiche Kurse",
+        processed_updates: "Verarbeitete Kursupdates",
+        training_rows: "Kalibrierungspunkte",
+        holdout_rows: "Prüfpunkte",
+        holdout_dates: "Prüftag (UTC)",
+        holdout_signals: "Prüfsignale",
+        holdout_positive_after_delay: "Alle Routen nach Kosten positiv",
+        paper_positive_after_delay: "Spielgeld-Börsen nach Kosten positiv",
+    })) {
+        const value = report[key];
+        const display = Number.isFinite(value) ? decimal.format(value) : Array.isArray(value) ? value.join(", ") : value;
+        if (typeof display === "string" && display) rows.push(node("dt", label), node("dd", display));
+    }
+    byId("research-report").replaceChildren(...rows);
+    byId("research-report").hidden = !rows.length;
+    const liveRows = [];
+    if (Number.isFinite(calibration.samples)) {
+        liveRows.push(node("dt", "Beobachtungen"), node("dd", decimal.format(calibration.samples)));
+        if (Number.isFinite(calibration.routes)) liveRows.push(node("dt", "Routen"), node("dd", decimal.format(calibration.routes)));
+        if (Number.isFinite(calibration.max_extra_bps)) liveRows.push(node("dt", "Maximaler Zusatzpuffer"), node("dd", decimal.format(calibration.max_extra_bps) + " Bp."));
+    }
+    byId("live-report").replaceChildren(...liveRows);
+    byId("live-calibration").hidden = !liveRows.length;
+    if (ai.configured) renderToolStatus("ai-status", ai.status);
+    else present("ai-status", "Nicht eingerichtet", "muted");
+    setText("ai-provider", ai.configured && ai.provider ? [ai.provider, ai.model].filter(Boolean).join(" · ") : "Anbieter auswählen");
+    setText("ai-message", ai.message || (ai.configured ? "Die KI kann den Marktstand einordnen." : "Lokalen oder externen KI-Anbieter in der Konfigurationsdatei aktivieren."));
+    byId("auto-button").setAttribute("aria-pressed", String(Boolean(ai.automatic)));
+    const active = ["running", "loading", "queued"];
+    byId("research-button").disabled = busy || !connected || active.includes(research.status);
+    byId("ai-button").disabled = busy || !connected || !ai.configured || active.includes(ai.status);
+    byId("auto-button").disabled = busy || !connected || !ai.configured;
+}
+
+function render() {
+    const now = nowSeconds();
+    const quotes = (state?.quotes || []).filter(validQuote);
+    const freshQuotes = quotes.filter((quote) => quoteIsFresh(quote, now));
+    recordQuotes(freshQuotes, now);
+    setTicker(freshQuotes);
+    const indications = connected ? (state?.indications || []) : [];
+    updateSymbols([...quotes, ...indications]);
+    renderChart(now, freshQuotes);
+    renderQuotes(quotes, now, indications);
+    present("feed-status", !connected ? (state ? "Verbindung unterbrochen" : "Dienst nicht erreichbar") : freshQuotes.length ? "Live-Kurse" : "Warte auf Kurse", freshQuotes.length ? "good" : "warn");
+
+    if (!state) return;
+    const account = state.account || {};
+    const running = Boolean(state.running);
+    const canRun = state.mode === "PAPER_ONLY";
+    const runLabel = !connected ? "Status unbekannt" : state.error ? "Störung" : running ? "Papierhandel aktiv" : "Papierhandel pausiert";
+    present("run-status", runLabel, !connected ? "warn" : state.error ? "bad" : running ? "good" : "muted");
+    byId("run-status").title = state.error || "";
+    byId("run-button").dataset.running = String(running);
+    setText("run-button-label", running ? "Papierhandel pausieren" : "Papierhandel starten");
+    byId("run-button").disabled = busy || !connected || !canRun;
+    renderAccount(account);
+    renderVenues(quotes, freshQuotes, account);
+    renderOpportunities(new Set(freshQuotes.map((quote) => quote.venue)).size > 1 ? (state.opportunities || []) : []);
+    renderTools();
+    const newest = Math.max(...freshQuotes.map((quote) => quote.ts));
+    setText("market-updated", Number.isFinite(newest) ? "Letzter Kurs " + formatTime(newest) : "Warte auf Marktdaten");
+    window.dispatchEvent(new CustomEvent("spreadwerk:state", { detail: state }));
+}
+
+async function refresh() {
+    if (requesting) return;
+    requesting = true;
+    try {
+        const response = await fetch("/api/state", { cache: "no-store", signal: AbortSignal.timeout(4000) });
+        if (!response.ok) throw new Error("Status nicht verfügbar");
+        state = await response.json();
+        connected = true;
+    } catch {
+        connected = false;
+    } finally {
+        requesting = false;
+    }
+    render();
+}
+
+function showFeedback(message, tone) {
+    const feedback = byId("action-feedback");
+    feedback.textContent = message;
+    feedback.dataset.tone = tone;
+    feedback.hidden = false;
+    clearTimeout(feedbackTimer);
+    feedbackTimer = setTimeout(() => { feedback.hidden = true; }, 7000);
+}
+
+async function act(path, body, success) {
+    if (busy || !connected) return;
+    busy = true;
+    render();
+    try {
+        const response = await fetch(path, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Bot-Request": "1" },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(8000),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || result.ok === false) throw new Error(result.error || result.message || "Aktion konnte nicht ausgeführt werden.");
+        showFeedback(success, "good");
+        await refresh();
+    } catch (error) {
+        showFeedback(error.message, "bad");
+    } finally {
+        busy = false;
+        render();
+    }
+}
+
+symbolPicker.addEventListener("change", () => {
+    activeSymbol = symbolPicker.value;
+    render();
+});
+
+for (const button of document.querySelectorAll(".range-control button")) {
+    button.addEventListener("click", () => {
+        for (const option of document.querySelectorAll(".range-control button")) {
+            option.setAttribute("aria-pressed", String(option === button));
+        }
+        activeMinutes = Number(button.dataset.minutes);
+        render();
+    });
+}
+
+tickerControl.addEventListener("click", () => {
+    const paused = tickerControl.getAttribute("aria-pressed") !== "true";
+    tickerControl.setAttribute("aria-pressed", String(paused));
+    tickerControl.setAttribute("aria-label", paused ? "Kursband fortsetzen" : "Kursband anhalten");
+    tickerWindow.dataset.paused = String(paused);
+});
+
+function updateMotion() {
+    tickerWindow.tabIndex = reducedMotion.matches ? 0 : -1;
+}
+reducedMotion.addEventListener("change", updateMotion);
+updateMotion();
+
+byId("run-button").addEventListener("click", () => {
+    const running = !state.running;
+    act("/api/run", { running }, running ? "Papierhandel gestartet." : "Papierhandel pausiert.");
+});
+byId("research-button").addEventListener("click", () =>
+    act("/api/optimize", { scope: byId("research-scope").value }, "Spielgeld-Selbstoptimierung gestartet."));
+byId("ai-button").addEventListener("click", () => act("/api/ai", { analyze: true }, "KI-Analyse angefragt."));
+byId("auto-button").addEventListener("click", () => {
+    const automatic = !state.ai.automatic;
+    act("/api/ai", { automatic }, automatic ? "Automatische KI-Analyse aktiviert." : "Automatische KI-Analyse deaktiviert.");
+});
+
+function updateNav() {
+    const section = location.hash || "#overview";
+    for (const link of document.querySelectorAll(".header-inner nav a")) {
+        if (link.hash === section) link.setAttribute("aria-current", "location");
+        else link.removeAttribute("aria-current");
+    }
+}
+
+window.addEventListener("hashchange", updateNav);
+window.addEventListener("pagehide", writeHistory);
+window.addEventListener("resize", () => {
+    const now = nowSeconds();
+    renderChart(now, (state?.quotes || []).filter((quote) => validQuote(quote) && quoteIsFresh(quote, now)));
+    if (state?.account) drawEquity(state.account);
+});
+updateNav();
+const updateClock = () => setText("clock", clock.format(new Date()));
+updateClock();
+setInterval(updateClock, 1000);
+refresh();
+setInterval(refresh, 1000);
