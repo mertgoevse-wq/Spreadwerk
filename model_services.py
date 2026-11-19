@@ -11,8 +11,12 @@ import sys
 from threading import Event, Lock, Thread
 import time
 
+from research_staging import ArchiveStaging
+
 
 ROOT = Path(__file__).resolve().parent
+VALID_SCOPES = ("core", "all_markets", "orderbook")
+VALID_FINBERT_LABELS = frozenset({"positive", "neutral", "negative"})
 
 
 def ml_python():
@@ -20,10 +24,62 @@ def ml_python():
     return str(local if local.is_file() else sys.executable)
 
 
+def _parse_iso_ts(value):
+    if not isinstance(value, str):
+        raise ValueError("Zeitstempel als ISO-8601-String erforderlich.")
+    instant = datetime.fromisoformat(value)
+    if instant.tzinfo is None:
+        raise ValueError("Zeitstempel ohne Zeitzone.")
+    return instant.timestamp()
+
+
+def validate_finbert_corpus(items):
+    """Validate and chronologically order labeled texts for FinBERT fine-tuning."""
+    if isinstance(items, (str, bytes)) or not hasattr(items, "__iter__"):
+        raise ValueError("Korpus muss eine Liste von JSON-Objekten sein.")
+    parsed = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Jeder Korpus-Eintrag muss ein JSON-Objekt sein.")
+        text = item.get("text")
+        if not isinstance(text, str) or not text.strip() or len(text) > 2048:
+            raise ValueError("Nachricht fehlt oder überschreitet 2048 Zeichen.")
+        label = item.get("label")
+        if not isinstance(label, str) or label.strip().lower() not in VALID_FINBERT_LABELS:
+            raise ValueError("Label muss positive, neutral oder negative sein.")
+        published_ts = _parse_iso_ts(item.get("published_at"))
+        available_ts = _parse_iso_ts(item.get("available_at"))
+        parsed.append((available_ts, max(published_ts, available_ts), {
+            "text": text.strip(),
+            "published_at": item["published_at"],
+            "available_at": item["available_at"],
+            "label": label.strip().lower(),
+        }))
+    parsed.sort(key=lambda row: row[0])
+    seen = set()
+    points = []
+    for _, effective_ts, normalized in parsed:
+        signature = " ".join(normalized["text"].casefold().split())
+        if signature in seen:
+            continue
+        seen.add(signature)
+        points.append((effective_ts, normalized))
+    points.sort(key=lambda row: row[0])
+    if len(points) < 30:
+        raise ValueError("Mindestens 30 eigene, unterschiedlich formulierte, zeitgestempelte Labels erforderlich.")
+    cut = len(points) * 4 // 5
+    start = points[cut][0]
+    train = [row for row in points if row[0] < start]
+    test = [row for row in points if row[0] >= start]
+    if len(train) < 20 or len(test) < 6 or len({row[1]["label"] for row in train}) < 2:
+        raise ValueError("Trainings- und Prüfgruppe brauchen getrennte Zeiten und mehrere Trainingsklassen.")
+    return [row[1] for row in points], {"total": len(points), "train": len(train), "test": len(test)}
+
+
 class ModelServices:
     def __init__(self, data_dir):
-        self.data_dir = data_dir
-        self.output = data_dir / "models"
+        self.data_dir = Path(data_dir)
+        self.output = self.data_dir / "models"
         self.lock = Lock()
         self.stopped = Event()
         self.live_queue = Queue(maxsize=2)
@@ -40,13 +96,26 @@ class ModelServices:
         self.news = deque(maxlen=32)
         self._read_report()
 
-    def _read_report(self):
+    def _read_json(self, filename):
         try:
-            report = json.loads((self.output / "crypto_daily.json").read_text(encoding="utf-8"))
+            payload = json.loads((self.output / filename).read_text(encoding="utf-8"))
+            return payload if isinstance(payload, dict) else None
         except (OSError, ValueError):
-            return
-        self.history["report"] = report
-        self.history["status"] = "complete"
+            return None
+
+    def _read_report(self):
+        report = self._read_json("crypto_daily.json")
+        experimental = self._read_json("experimental-both.json")
+        orderbook = self._read_json("crypto_orderbook_1m.json")
+        if report is not None:
+            self.history["report"] = report
+            self.history["status"] = "complete"
+            if isinstance(report.get("cleanup"), dict):
+                self.history["cleanup"] = report["cleanup"]
+        if experimental is not None:
+            self.history["experimental"] = experimental
+        if orderbook is not None:
+            self.history["orderbook"] = orderbook
 
     def start(self):
         if self.live_thread is None and ml_python() != sys.executable:
@@ -99,33 +168,89 @@ class ModelServices:
         if self.live_proc is None or second == self.last_sec or self.stopped.is_set():
             return
         self.last_sec = second
-        quote = next((row for row in frame if row["venue"] == "Binance" and row["symbol"] == "BTC"), {})
+        quotes = list(frame)
+        quote = next((row for row in quotes if row.get("venue") == "Binance" and row.get("symbol") == "BTC"), {})
         with self.lock:
             news = tuple(self.news)
-        data = {"second": second, "sentiment": news}
+        data = {"second": second, "sentiment": news, "multi_venue_quotes": len(quotes)}
         data.update({key: quote[key] for key in ("source_ts", "bid", "ask", "bid_size", "ask_size") if key in quote})
         try:
             self.live_queue.put_nowait(data)
         except Full:
             pass
 
-    def request_history(self):
+    def request_history(self, scope="all_markets", all_models=True, live_quotes=()):
+        if scope not in VALID_SCOPES:
+            raise ValueError(f"Unbekannter Modellumfang: {scope}")
         with self.lock:
             if self.stopped.is_set() or self.history["status"] == "running":
                 return False
-            self.history.update(status="running", message="CPU-Modell wird auf getrennten Zeitfenstern geprüft.")
-            self.train_thread = Thread(target=self._history, daemon=True, name="ml-study")
+            self.history.update(
+                status="running",
+                scope=scope,
+                all_models=bool(all_models),
+                progress={
+                    "type": "progress",
+                    "phase": "starting",
+                    "percent": 0,
+                    "completed": 0,
+                    "total": 0,
+                    "current_market": None,
+                },
+                message="CPU-Modell wird auf getrennten Zeitfenstern geprüft.",
+            )
+            self.train_thread = Thread(
+                target=self._history,
+                args=(scope, bool(all_models), tuple(live_quotes)),
+                daemon=True,
+                name="ml-study",
+            )
             self.train_thread.start()
             return True
 
-    def _history(self):
+    def _history(self, scope="all_markets", all_models=True, live_quotes=()):
         self.output.mkdir(parents=True, exist_ok=True)
+        child = None
         try:
+            args = ["strategy_lab.py", "--output", self.output, "--data-dir", self.data_dir, "--scope", scope]
+            if all_models:
+                args.append("--all-models")
+            if live_quotes:
+                args.append("--live-quotes-stdin")
+            spawn_options = {"stdout": PIPE, "stderr": STDOUT}
+            if live_quotes:
+                spawn_options["stdin"] = PIPE
             with (self.output / "train.log").open("w", encoding="utf-8") as log:
-                child = self._spawn("train_proc", "strategy_lab.py", "--output", self.output,
-                                    stdout=log, stderr=STDOUT)
+                child = self._spawn("train_proc", *args, **spawn_options)
                 if child is None:
                     return
+                if live_quotes and child.stdin is not None:
+                    try:
+                        child.stdin.write(json.dumps(list(live_quotes), allow_nan=False) + "\n")
+                        child.stdin.flush()
+                    except (OSError, ValueError):
+                        pass
+                    finally:
+                        try:
+                            child.stdin.close()
+                        except OSError:
+                            pass
+                if child.stdout is not None:
+                    try:
+                        for line in child.stdout:
+                            log.write(line)
+                            log.flush()
+                            stripped = line.strip()
+                            if stripped.startswith("{"):
+                                try:
+                                    payload = json.loads(stripped)
+                                except ValueError:
+                                    payload = None
+                                if isinstance(payload, dict) and payload.get("type") == "progress":
+                                    with self.lock:
+                                        self.history["progress"] = payload
+                    finally:
+                        child.stdout.close()
                 result = child.wait()
             with self.lock:
                 if result != 0:
@@ -133,11 +258,15 @@ class ModelServices:
                     return
                 self._read_report()
                 self.history["message"] = "Zeitlich getrennte Modellprüfung abgeschlossen."
+                if isinstance(self.history.get("progress"), dict):
+                    self.history["progress"] = {**self.history["progress"], "phase": "complete", "percent": 100}
         except OSError:
             with self.lock:
                 self.history.update(status="error", message="Python-Modellprozess konnte nicht gestartet werden.")
         finally:
-            self.train_proc = None
+            self._terminate(child)
+            with self.lock:
+                self.train_proc = None
 
     def snapshot(self):
         with self.lock:
@@ -176,6 +305,70 @@ class ModelServices:
         finally:
             self._terminate(self.sentiment_proc)
             self.sentiment_proc = None
+
+    def request_finbert_finetune(self, items):
+        """Validate a labeled corpus and launch FinBERT CPU fine-tuning in a staging-cleaned worker."""
+        validated, summary = validate_finbert_corpus(items)
+        with self.lock:
+            if self.stopped.is_set() or self.sentiment["status"] == "running":
+                return False
+            self.sentiment = {"status": "running", "mode": "fine_tune", **summary}
+            self.sentiment_thread = Thread(
+                target=self._finbert_finetune, args=(validated,), daemon=True, name="ml-finbert-finetune",
+            )
+            self.sentiment_thread.start()
+            return True
+
+    def _finbert_finetune(self, items):
+        self.output.mkdir(parents=True, exist_ok=True)
+        finetune_dir = self.output / "finbert-local"
+        staging = ArchiveStaging(self.data_dir)
+        child = None
+        try:
+            with staging.run(), staging.archive() as temp_jsonl:
+                temp_jsonl.write_text(
+                    "\n".join(json.dumps(item, ensure_ascii=False) for item in items) + "\n",
+                    encoding="utf-8",
+                )
+                with (self.output / "finbert-finetune.log").open("w", encoding="utf-8") as log:
+                    child = self._spawn(
+                        "sentiment_proc",
+                        "sentiment_worker.py",
+                        "--fine-tune",
+                        "--input",
+                        temp_jsonl,
+                        "--output",
+                        finetune_dir,
+                        stdout=PIPE,
+                        stderr=log,
+                    )
+                    if child is None:
+                        return
+                    output, _ = child.communicate(timeout=600)
+            cleanup = staging.audit()
+            if child.returncode != 0:
+                raise ValueError("FinBERT fine-tuning failed")
+            manifest = json.loads(output)
+            with self.lock:
+                self.sentiment = {
+                    "status": "complete",
+                    "mode": "fine_tune",
+                    "manifest": manifest,
+                    "cleanup": cleanup,
+                }
+        except (OSError, ValueError, RuntimeError, TimeoutExpired):
+            cleanup = staging.audit()
+            with self.lock:
+                self.sentiment = {
+                    "status": "error",
+                    "mode": "fine_tune",
+                    "cleanup": cleanup,
+                    "message": "FinBERT Fine-Tuning fehlgeschlagen. Details in data/models/finbert-finetune.log.",
+                }
+        finally:
+            self._terminate(child)
+            with self.lock:
+                self.sentiment_proc = None
 
     @staticmethod
     def _terminate(process):

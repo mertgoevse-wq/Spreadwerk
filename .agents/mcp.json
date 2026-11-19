@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "spreadwerk": {
+      "command": "python",
+      "args": [
+        "openclaw_mcp.py",
+        "--allow-paper-control"
+      ]
+    }
+  }
+}

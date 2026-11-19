@@ -92,3 +92,32 @@ class ArbitrageTests(unittest.TestCase):
         self.assertTrue(any(row["sell"] == "Bitstamp" for row in self.bot.observations))
         self.assertFalse(any(row["sell"] == "Bitstamp" for row in self.bot.opportunities))
         self.assertEqual(self.bot.snapshot()["trades"], [])
+
+    def test_snapshot_reports_blocked_by_cost_count_and_drawdown(self):
+        import sqlite3
+        from contextlib import closing
+
+        self.assertEqual(self.bot.snapshot()["max_drawdown_pct"], 0.0)
+        self.assertEqual(self.bot.snapshot()["max_drawdown_eur"], 0.0)
+        self.assertEqual(self.bot.snapshot()["blocked_by_cost_count"], 0)
+
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executemany(
+                "INSERT INTO paper_equity (ts, equity_eur) VALUES (?, ?)",
+                [(90, 25.0), (95, 30.0), (98, 25.0)],
+            )
+        dd_snap = self.bot.snapshot()
+        self.assertEqual(dd_snap["max_drawdown_eur"], 5.0)
+        self.assertAlmostEqual(dd_snap["max_drawdown_pct"], round((5.0 / 30.0) * 100.0, 6))
+
+        self.bot.update(frame(100), 100, running=True)
+        # 1% spread (< ~1.6% hurdle from 80+60+10+10 bps) is blocked by Gebühren und Puffer
+        self.bot.update(frame(101, kraken=100, coinbase=101), 101, running=True)
+        blocked_snap = self.bot.snapshot()
+        self.assertGreaterEqual(blocked_snap["blocked_by_cost_count"], 1)
+
+        # Price drop on seeded inventory increases drawdown and handles missing quotes safely
+        self.bot.update(frame(102, kraken=80, coinbase=80), 102, running=True)
+        dropped_snap = self.bot.snapshot()
+        self.assertGreater(dropped_snap["max_drawdown_pct"], 0.0)
+        self.assertGreater(dropped_snap["max_drawdown_eur"], 0.0)

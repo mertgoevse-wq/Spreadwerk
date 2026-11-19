@@ -1,27 +1,44 @@
-# Spreadwerk mit OpenClaw und anderen MCP-Clients verbinden
+# Spreadwerk mit OpenClaw, Freebuff, Codex, Claude & Laptop-KI verbinden
 
-Starte Spreadwerk mit `Spreadwerk.cmd`. Der Dienst läuft standardmäßig unter `http://127.0.0.1:8765`. Der MCP-Server `openclaw_mcp.py` verwendet Python ab 3.11 und wird vom jeweiligen Client als lokaler Prozess gestartet.
+Starte Spreadwerk mit `Spreadwerk.cmd` (oder `python app.py --open`). Der Dienst läuft standardmäßig auf `http://127.0.0.1:8766` (Port `8765` bleibt bewusst frei) und stellt auf **demselben Port** sowohl den Dashboard-/PWA-Dienst als auch eine OpenAI- und Anthropic-kompatible Loopback-API bereit. Zusätzlich startet `openclaw_mcp.py` (Python ab 3.11) als lokaler MCP-Server über Stdio.
 
-| Werkzeug | Antwort |
-| --- | --- |
-| `status` | Paper-Modus, Laufstatus, Anzahl simulierter Trades und öffentliche Kursabdeckung je Börse |
-| `research` | Laufstatus der historischen Auswertung und Modellstudie sowie Kennzahlen aus dem gespeicherten Prüfzeitraum |
-| `qualification` | Status der separaten Vorwärtsprüfung mit zeitlich passenden Kursen, Paper-Ausführungen und geschlossenen Zyklen |
+## MCP-Werkzeuge (`openclaw_mcp.py` & `.agents/mcp.json`)
 
-Die drei Standardwerkzeuge arbeiten ohne Argumente und lesen ausschließlich `GET /api/state` über `127.0.0.1`. Ihre Ergebnisse enthalten fest vorgegebene Statuswerte und Zähler. Die historische Auswertung zählt theoretische Signale, die Vorwärtsprüfung zählt simulierte Ausführungen. Die Werkzeuge stehen lokal bereit. Bei einem Cloud-Modell kann der MCP-Client die übermittelten Kennzahlen an seinen Modellanbieter weiterreichen.
+| Werkzeug | Modus | Antwort |
+| --- | --- | --- |
+| `status` | Read-only | Paper-Modus (`PAPER_ONLY`), Laufstatus, Anzahl simulierter Trades, öffentliche Kursabdeckung |
+| `research` | Read-only | Status der historischen Auswertung & Modellstudie, Holdout-Zähler, `cleanup_deleted` / `cleanup_remaining` sowie `strategy_markets` / `strategy_venues` / `strategy_models` |
+| `qualification` | Read-only | Status der separaten Vorwärtsprüfung (`aligned_frames`, `closed_cycles`, `trade_count`) |
+| `start_model_study` | Nur mit `--allow-paper-control` | Startet `POST /api/strategy` (Einklick-Training im Papiermodus) auf ausdrückliche Nutzeranfrage |
 
-## OpenClaw
+Im Projektstamm liegt [`.agents/mcp.json`](../.agents/mcp.json) bereits einsatzbereit vor:
 
-Die folgenden Befehle laufen in PowerShell im Spreadwerk-Ordner. Führe sie aus, wenn du den Server in dein aktives OpenClaw-Profil übernehmen möchtest.
+```json
+{
+  "mcpServers": {
+    "spreadwerk": {
+      "command": "python",
+      "args": [
+        "openclaw_mcp.py",
+        "--allow-paper-control"
+      ]
+    }
+  }
+}
+```
+
+## OpenClaw (MCP & Gateway)
+
+Die folgenden Befehle richten Spreadwerk in PowerShell im Projektordner für OpenClaw ein:
 
 ```powershell
 $spreadwerkPython = (Get-Command python -CommandType Application | Select-Object -First 1).Source
 $spreadwerkServer = (Resolve-Path .\openclaw_mcp.py).Path
-openclaw mcp add spreadwerk --command $spreadwerkPython --arg $spreadwerkServer --cwd $PWD.Path
+openclaw mcp add spreadwerk --command $spreadwerkPython --arg $spreadwerkServer --arg --allow-paper-control --cwd $PWD.Path
 openclaw mcp doctor spreadwerk --probe
 ```
 
-OpenClaw registriert die drei Werkzeuge als `spreadwerk__status`, `spreadwerk__research` und `spreadwerk__qualification`. Für einen eigenen OpenClaw-Agenten, der ausschließlich Spreadwerk liest, gehören diese drei Namen in `tools.allow`. Die folgende Konfiguration ist für ein separates lokales Profil gedacht. Bei einem vorhandenen Profil nutze dessen Agent- und Tool-Einstellungen für den betreffenden Agenten. [OpenClaw MCP-Dokumentation](https://docs.openclaw.ai/tools/mcp) · [OpenClaw Tool-Richtlinien](https://docs.openclaw.ai/gateway/config-tools/tool-policy)
+Für ein strikt schreibgeschütztes Profil lasse `--arg --allow-paper-control` weg; dann stehen ausschließlich `spreadwerk__status`, `spreadwerk__research` und `spreadwerk__qualification` zur Verfügung:
 
 ```json
 {
@@ -34,24 +51,22 @@ OpenClaw registriert die drei Werkzeuge als `spreadwerk__status`, `spreadwerk__r
 }
 ```
 
-Wenn du zusätzlich den Modellstudien-Start freigeben möchtest, ergänze `--allow-paper-control` in `mcp.servers.spreadwerk.args` hinter dem Skriptpfad. In OpenClaw füge `spreadwerk__start_model_study` zur Zulassungsliste hinzu. Falls du `toolFilter.include` verwendest, ergänze dort `start_model_study`. Das Werkzeug übergibt den Start der historischen Modellstudie auf ausdrückliche Anfrage an Spreadwerk. Prüfe den Verlauf mit `research` oder im Dashboard.
-
-Einmaliger Test im isolierten OpenClaw-Profil, mit laufendem Spreadwerk und lokal eingerichtetem Modell:
+Zusätzlich gibt es unter **KI-Anbieter** im Spreadwerk-Dashboard das Preset **OpenClaw Gateway (Lokal)** (`http://localhost:18789/v1`, empfohlenes Modell `qwen3:4b-instruct-2507-q4_K_M`).
 
 ```powershell
 openclaw agent --local --agent main --thinking off --timeout 240 --json --message "Rufe spreadwerk__qualification auf. Wie viele simulierte Ausführungen und geschlossene Zyklen meldet Spreadwerk?"
 ```
 
-## Modell für Intel Core i5-1245U, 16 GB RAM und Iris Xe
+## Empfohlenes Laptop-Modell für Intel Core i5-1240U, 16 GB RAM und Iris Xe
 
-Für gelegentliche Werkzeugabfragen ist `qwen3:4b-instruct-2507-q4_K_M` die getestete Wahl. Beginne mit einem kurzen Kontext und deaktiviertem Denken. Das senkt den Speicherbedarf und lässt mehr Spielraum für Windows und Spreadwerk. Der native Ollama-Anschluss von OpenClaw verwendet `http://127.0.0.1:11434`.
+Für lokale KI-Abfragen und zuverlässige Werkzeugnutzung auf einem Laptop mit **Intel Core i5-1240U, 16 GB RAM und Intel Iris Xe** ist `qwen3:4b-instruct-2507-q4_K_M` unter Ollama (`http://127.0.0.1:11434`) die getestete Empfehlung (~3,19 GB RAM, deaktiviertes Denken `thinking: false`, kurzer Kontext 4.096–8.192 Tokens).
 
 ```powershell
 ollama pull qwen3:4b-instruct-2507-q4_K_M
 ollama show qwen3:4b-instruct-2507-q4_K_M
 ```
 
-Konfiguration für ein separates Profil mit 8.192 Tokens Eingabekontext und kurzem Modell-Cache:
+Beispielkonfiguration für ein lokales OpenClaw-/Ollama-Profil:
 
 ```json
 {
@@ -70,50 +85,56 @@ Konfiguration für ein separates Profil mit 8.192 Tokens Eingabekontext und kurz
 }
 ```
 
-`ollama-local` ist der Platzhalter für den nativen lokalen Anschluss. `ollama ps` zeigt nach einem Modellaufruf den tatsächlichen Prozessor, die Kontextgröße und den Speicherbedarf. `qwen3:1.7b` benötigt weniger Platz auf der Festplatte. `qwen3.5:2b` kommt als weiterer Vergleichskandidat infrage. [Ollama-Konfiguration für OpenClaw](https://docs.openclaw.ai/providers/ollama/recipes) · [Qwen 3.5 in Ollama](https://ollama.com/library/qwen3.5:2b) · [Qwen 3-Modellgrößen in Ollama](https://ollama.com/library/qwen3/tags)
+### Messung auf dem Testrechner am 19. November 2026
 
-### Messung auf diesem Rechner am 19. November 2026
+- `qwen3:4b-instruct-2507-q4_K_M` (4.096 Kontext, 3,19 GB RAM): Wählte bei allen drei frei formulierten deutschen Fragen korrekt das passende MCP-Werkzeug und lieferte vollständige Antworten (Kaltstart 33,8 s, warm 17,0 s bzw. 15,6 s).
+- `qwen3.5:2b` Q8_0 (4.096 Kontext, 2,37 GB RAM): Wählte alle drei Werkzeuge korrekt, ließ aber bei der Vorwärtsprüfung eine Zahl aus (28,4 s kalt; 22,6 s / 19,5 s warm).
+- `qwen3:0.6b` Q4_K_M (4.096 Kontext, 1,02 GB RAM): Für frei formulierte deutsche Werkzeugfragen nicht zuverlässig genug.
 
-`qwen3:0.6b` Q4_K_M lief im nativen Ollama-Test mit 4.096 Tokens Kontext und rund 1,02 GB CPU-Speicher. Bei drei kurzen deutschen Fragen ohne explizite Werkzeugnamen wählte das Modell in keinem Fall eines der verfügbaren Werkzeuge. Mit genau einem angebotenen und ausdrücklich genannten Werkzeug lieferte es zwei echte Aufrufe. Der erste dauerte rund 8,9 Sekunden mit Modellstart, der zweite rund 2,1 Sekunden mit geladenem Modell. Für frei formulierte Abfragen fehlt diesem Modell damit die nötige Zuverlässigkeit.
+## Lokale OpenAI- & Anthropic-API auf demselben Port
 
-OpenClaw 2026.11.5 führte mit demselben Modell bei ausdrücklich genanntem `spreadwerk__status` einen echten MCP-Aufruf am laufenden Dashboard aus. Ollama zeigte bei 8.192 Tokens Kontext 1,5 GB Modellbelegung und 100 % CPU. Der Agent-Lauf dauerte rund 74 Sekunden, der gesamte einmalige Start einschließlich OpenClaw-Initialisierung rund 179 Sekunden. Die Zeiten gelten für den ausgelasteten Rechner während dieses Tests.
+Jeder HTTP-Client auf demselben Rechner (OpenClaw, Codex, Claude Code, Freebuff oder eigene Skripte) kann direkt gegen Spreadwerk (`http://127.0.0.1:8766`) sprechen — ohne separaten Proxy und ohne gespeicherte API-Schlüssel preiszugeben:
 
-`qwen3:4b-instruct-2507-q4_K_M` lief im direkten Ollama-Test mit 4.096 Tokens Kontext, 3,19 GB Modellbelegung und 100 % CPU. Bei denselben drei frei formulierten deutschen Fragen wählte es jeweils das passende MCP-Werkzeug und gab dessen Ergebnis korrekt wieder. Die vollständigen Antworten mit Werkzeugaufruf dauerten beim ersten Modellstart 33,8 Sekunden und bei geladenem Modell 17,0 beziehungsweise 15,6 Sekunden.
+- **`GET /v1/models`**: Liefert `spreadwerk-operator`, `spreadwerk-ml-lab` und `spreadwerk-arbitrage`.
+- **`POST /v1/chat/completions`** (OpenAI-Format): Akzeptiert `messages`, gibt eine OpenAI-kompatible `chat.completion`-Antwort mit aktuellem Paper-Status, Portfolio-, ML- und Prüfkonto-Kennzahlen zurück.
+- **`POST /v1/messages`** (Anthropic-Format): Akzeptiert `messages` und optional `system`, gibt eine Anthropic-kompatible `message`-Antwort zurück.
+- **Sichere Paper-Befehle per Prompt**: Explizite Steuerwünsche im Prompt (z. B. `train_models` / `alle modelle trainieren`, `start_paper`, `pause_paper`, `start_qualification`, `pause_qualification`, `start_research` oder `{"command": "..."}`) lösen die entsprechende Paper-Aktion aus und bestätigen sie. `Host` muss zwingend `127.0.0.1:<port>` sein; der Modus bleibt unveränderlich `PAPER_ONLY`.
 
-`qwen3.5:2b` Q8_0 benötigte bei 4.096 Tokens rund 2,37 GB CPU-Speicher und wählte alle drei Werkzeuge richtig. Zwei Antworten waren vollständig. Bei der Vorwärtsprüfung fehlte die Zahl der Ausführungen. Die vollständigen Aufrufe dauerten beim ersten Modellstart rund 28,4 Sekunden und bei geladenem Modell 22,6 beziehungsweise 19,5 Sekunden.
+```powershell
+# OpenAI-kompatible Statusabfrage
+Invoke-RestMethod -Uri "http://127.0.0.1:8766/v1/chat/completions" -Method Post -ContentType "application/json" -Body '{"model":"spreadwerk-operator","messages":[{"role":"user","content":"Statusbericht"}]}'
 
-## Codex und Claude Code
+# Anthropic-kompatible Statusabfrage
+Invoke-RestMethod -Uri "http://127.0.0.1:8766/v1/messages" -Method Post -ContentType "application/json" -Body '{"model":"spreadwerk-operator","max_tokens":512,"messages":[{"role":"user","content":"Zeige ML- und Prüfkonto-Status"}]}'
+```
 
-Beide Clients starten dieselbe Python-Datei. Nutze die Befehle im Spreadwerk-Ordner.
+## Codex, Claude Code, Claude Desktop und Freebuff
+
+### Codex CLI & Claude Code
 
 ```powershell
 $spreadwerkPython = (Get-Command python -CommandType Application | Select-Object -First 1).Source
 $spreadwerkServer = (Resolve-Path .\openclaw_mcp.py).Path
 
-codex mcp add spreadwerk -- $spreadwerkPython $spreadwerkServer
+codex mcp add spreadwerk -- $spreadwerkPython $spreadwerkServer --allow-paper-control
 codex mcp get spreadwerk
 
-claude mcp add --scope local --transport stdio spreadwerk -- $spreadwerkPython $spreadwerkServer
+claude mcp add --scope local --transport stdio spreadwerk -- $spreadwerkPython $spreadwerkServer --allow-paper-control
 claude mcp get spreadwerk
 ```
 
-Codex CLI und die Codex-App teilen die MCP-Einstellungen. Claude Code mit `--scope local` speichert die Verbindung für deine Nutzung dieses Projektordners. [Codex MCP](https://developers.openai.com/codex/mcp) · [Claude Code MCP](https://code.claude.com/docs/en/mcp)
+Für eine reine Leseanbindung `--allow-paper-control` einfach weglassen. Läuft Spreadwerk auf einem Vorschauport wie `8767`, `--port 8767` ergänzen.
 
-## Claude Desktop und Freebuff
+### Claude Desktop & Freebuff
 
-Dieser PowerShell-Befehl erzeugt die Konfiguration mit den vollständigen Pfaden deines Rechners als JSON.
+- **Freebuff CLI**: Erkennt [`.agents/mcp.json`](../.agents/mcp.json) im Projektordner automatisch; beim ersten Start den lokalen Python-Befehl bestätigen.
+- **Freebuff Desktop**: **Settings → MCP → Add server** öffnen und die Pfade über folgendes PowerShell-Snippet erzeugen:
+  ```powershell
+  $spreadwerkPython = (Get-Command python -CommandType Application | Select-Object -First 1).Source
+  $spreadwerkServer = (Resolve-Path .\openclaw_mcp.py).Path
+  @{ mcpServers = @{ spreadwerk = @{ command = $spreadwerkPython; args = @($spreadwerkServer, "--allow-paper-control") } } } |
+      ConvertTo-Json -Depth 5
+  ```
+- **Claude Desktop**: Denselben `spreadwerk`-Eintrag in `%APPDATA%\Claude\claude_desktop_config.json` unter `mcpServers` ergänzen und Claude Desktop neu starten.
 
-```powershell
-$spreadwerkPython = (Get-Command python -CommandType Application | Select-Object -First 1).Source
-$spreadwerkServer = (Resolve-Path .\openclaw_mcp.py).Path
-@{ mcpServers = @{ spreadwerk = @{ command = $spreadwerkPython; args = @($spreadwerkServer) } } } |
-    ConvertTo-Json -Depth 5
-```
-
-- **Claude Desktop**. Ergänze `spreadwerk` im vorhandenen `mcpServers`-Abschnitt von `%APPDATA%\Claude\claude_desktop_config.json`. Starte Claude Desktop anschließend vollständig neu. [MCP-Anleitung für Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers)
-- **Freebuff Desktop**. Öffne **Settings → MCP → Add server**, füge das erzeugte JSON ein und prüfe den angezeigten Python-Pfad sowie die drei Werkzeuge bei der Freigabe. [Freebuff Desktop MCP](https://freebuff.com/perspectives/docs/add-an-mcp-server-in-freebuff-desktop-settings)
-- **Freebuff CLI**. Speichere den Eintrag in `.agents/mcp.json` im Spreadwerk-Ordner und bestätige beim ersten Start den angezeigten lokalen Python-Befehl. Führe Freebuff aus diesem Ordner aus. [Freebuff CLI-Dokumentation](https://github.com/CodebuffAI/freebuff/blob/main/docs/agents-and-tools.md)
-
-Ein kurzer Test im jeweiligen Client lautet „Nutze das Spreadwerk-Werkzeug für die separate Vorwärtsprüfung. Wie viele Ausführungen und geschlossene Zyklen meldet es?“
-
-Bei der regulären Instanz auf Port 8765 genügt der Skriptpfad als einziges Argument. Für die getrennte Instanz auf Port 8766 verwende `[$spreadwerkServer, "--port", "8766"]` als Argumentliste. In einer JSON-Konfiguration wird `$spreadwerkServer` durch den absoluten Skriptpfad ersetzt. Die Befehle für Codex und Claude Code enden dann mit `$spreadwerkPython $spreadwerkServer --port 8766`.
+Testfrage für alle Clients: *„Nutze das Spreadwerk-Werkzeug für die separate Vorwärtsprüfung. Wie viele Ausführungen und geschlossene Zyklen meldet es?“*

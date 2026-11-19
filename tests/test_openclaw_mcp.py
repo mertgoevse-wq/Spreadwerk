@@ -1,4 +1,5 @@
 import gzip
+import io
 import json
 import subprocess
 import sys
@@ -6,6 +7,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from unittest import TestCase
+from unittest.mock import patch
+
+import openclaw_mcp
 
 ENTRYPOINT = Path(__file__).resolve().parents[1] / "openclaw_mcp.py"
 
@@ -136,3 +140,50 @@ class MCPTest(TestCase):
         self.assertEqual(started["result"]["structuredContent"], {"accepted": True})
         self.assertEqual(self.server.paths, ["/api/state", "/api/state"])
         self.assertEqual(self.server.posts, [("/api/strategy", "1", "application/json", b"{}")])
+
+    def test_research_enriches_safe_integer_strategy_and_cleanup_counts_without_leaks(self):
+        self.server.state["strategy"] = {
+            "history": {
+                "status": "complete",
+                "cleanup": {"deleted": 7, "remaining": 0, "verified": True},
+                "report": {
+                    "scope": "SENSITIVE_PROMPT",
+                    "markets": [{"symbol": "SENSITIVE_PROMPT", "ending": 888.1243}, {"symbol": "ETH"}],
+                    "venues_covered": ["Binance", "SENSITIVE_PROMPT", "Bitvavo"],
+                    "models_trained": ["LightGBM", "PyTorch LSTM", "FinRL PPO", "SENSITIVE_PROMPT"],
+                    "cleanup": {"deleted": 5, "remaining": 2},
+                },
+            }
+        }
+        _, reply = self.rpc(("tools/call", {"name": "research"}))
+        research = reply["result"]["structuredContent"]
+        self.assertEqual(research["model_study_status"], "complete")
+        self.assertEqual(research["cleanup_deleted"], 7)
+        self.assertEqual(research["cleanup_remaining"], 0)
+        self.assertEqual(research["strategy_markets"], 2)
+        self.assertEqual(research["strategy_venues"], 3)
+        self.assertEqual(research["strategy_models"], 4)
+        serialized = json.dumps(reply)
+        for secret in ("SENSITIVE_PROMPT", "888.1243"):
+            self.assertNotIn(secret, serialized)
+
+    def test_default_port_is_8766(self):
+        seen_ports = []
+        raw_stdin = io.BytesIO(
+            (json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "status"}}) + "\n").encode()
+        )
+        fake_stdin = type("FakeStdin", (), {"buffer": raw_stdin})()
+        fake_stdout = io.StringIO()
+
+        def fake_tool_result(port, name):
+            seen_ports.append((port, name))
+            return {"content": [{"type": "text", "text": "{}"}], "structuredContent": {}, "isError": False}
+
+        with (
+            patch.object(sys, "argv", ["openclaw_mcp.py"]),
+            patch.object(sys, "stdin", fake_stdin),
+            patch.object(sys, "stdout", fake_stdout),
+            patch.object(openclaw_mcp, "tool_result", side_effect=fake_tool_result),
+        ):
+            openclaw_mcp.main()
+        self.assertEqual(seen_ports, [(8766, "status")])

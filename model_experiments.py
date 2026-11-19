@@ -1,9 +1,11 @@
 """Research-only LSTM and FinRL/PPO comparisons on the same chronological holdout."""
 import argparse
+import contextlib
 from dataclasses import asdict
 from datetime import UTC, datetime
 import json
 from pathlib import Path
+import sys
 
 from model_data import public_dataset
 from model_features import BUY, causal_examples, prediction
@@ -121,10 +123,11 @@ def ppo_fit(bars, rules, train_rows, test_rows, directory, tag, *, strict_finrl=
         model.learn(total_timesteps=4096)
         engine = "Stable-Baselines3 PPO"
     else:
-        agent = DRLAgent(train)
-        model = agent.get_model("ppo", seed=41, verbose=0, policy_kwargs={"net_arch": [32, 32]},
-                                model_kwargs=task)
-        model = agent.train_model(model, tb_log_name="spreadwerk_paper", total_timesteps=4096)
+        with contextlib.redirect_stdout(sys.stderr):
+            agent = DRLAgent(train)
+            model = agent.get_model("ppo", seed=41, verbose=0, policy_kwargs={"net_arch": [32, 32]},
+                                    model_kwargs=task)
+            model = agent.train_model(model, tb_log_name="spreadwerk_paper", total_timesteps=4096)
         engine = "FinRL DRLAgent · Stable-Baselines3 PPO"
     test = MarketEnv(test_rows)
     observation, _ = test.reset(seed=41)
@@ -141,45 +144,104 @@ def ppo_fit(bars, rules, train_rows, test_rows, directory, tag, *, strict_finrl=
             "scaler_mean": scale.mean_.tolist(), "scaler_scale": scale.scale_.tolist()}, decisions
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=Path("data/models"))
-    parser.add_argument("--algorithm", choices=("lstm", "ppo", "both"), default="both")
-    parser.add_argument("--strict-finrl", action="store_true")
-    args = parser.parse_args()
-    bars, rules = public_dataset()["BTCEUR"]
+def run_experiments(bars, rules, directory, *, market="BTCEUR", algorithm="both",
+                    strict_finrl=False, tag=None, staging=None, progress=None):
+    """Fit LSTM and/or PPO models on the last chronological fold and save experimental report."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
     rows = list(causal_examples(bars, 4, 40))
     left, right = list(folds(len(rows)))[-1]
     test = rows[left:right]
     train = [row for row in rows[:left] if row[3] < test[0][0]]
+    if len(train) < 12:
+        raise ValueError("Mindestens 12 Trainingsbeispiele für LSTM erforderlich.")
     first, last = test[0][0] + 1, test[-1][0] + 1
-    args.output.mkdir(parents=True, exist_ok=True)
-    tag = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    tag = tag or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     risk = Risk()
     stress = Risk(fee_bps=20, slippage_bps=20)
     report = {
-        "mode": "RESEARCH", "market": "BTCEUR", "train": len(train), "test": len(test),
-        "test_from": iso(bars[first].start), "test_until": iso(bars[last].end),
-        "risk": asdict(risk), "baseline": {
+        "mode": "RESEARCH",
+        "market": market,
+        "train": len(train),
+        "test": len(test),
+        "test_from": iso(bars[first].start),
+        "test_until": iso(bars[last].end),
+        "risk": asdict(risk),
+        "baseline": {
             "cash_eur": 25,
             "passive": replay(bars, {first: BUY}, first, last, rules, risk, passive=True),
             "fixed_trend": replay(bars, fixed_trend(bars, first, last), first, last, rules, risk),
         },
     }
-    if args.algorithm in ("lstm", "both"):
-        meta, actions = lstm_fit(bars, rows, train, test, args.output, tag)
-        report["lstm"] = {**meta, "base": replay(bars, actions, first, last, rules, risk),
-                          "stress": replay(bars, actions, first, last, rules, stress)}
-    if args.algorithm in ("ppo", "both"):
-        meta, actions = ppo_fit(bars, rules, train, test, args.output, tag, strict_finrl=args.strict_finrl)
-        report["ppo"] = {**meta, "base": replay(bars, actions, first, last, rules, risk),
-                         # Replaying the same action sequence is a sensitivity check, not
-                         # an interactive PPO validation under a different wallet state.
-                         "same_actions_stress": replay(bars, actions, first, last, rules, stress)}
-    atomic_write(args.output / f"experimental-{args.algorithm}.json",
+
+    def _run():
+        if algorithm in ("lstm", "both"):
+            if progress is not None:
+                progress("lstm")
+            meta, actions = lstm_fit(bars, rows, train, test, directory, tag)
+            report["lstm"] = {
+                **meta,
+                "base": replay(bars, actions, first, last, rules, risk),
+                "stress": replay(bars, actions, first, last, rules, stress),
+            }
+        if algorithm in ("ppo", "both"):
+            if progress is not None:
+                progress("ppo")
+            meta, actions = ppo_fit(bars, rules, train, test, directory, tag, strict_finrl=strict_finrl)
+            report["ppo"] = {
+                **meta,
+                "base": replay(bars, actions, first, last, rules, risk),
+                # Replaying the same action sequence is a sensitivity check, not
+                # an interactive PPO validation under a different wallet state.
+                "same_actions_stress": replay(bars, actions, first, last, rules, stress),
+            }
+
+    if staging is not None:
+        with staging.archive() as temp_path:
+            payload = json.dumps(
+                [[row[0], [None if value != value else value for value in row[1]], row[2], row[3]]
+                 for row in rows],
+                allow_nan=False,
+            )
+            temp_path.write_text(payload, encoding="utf-8")
+            _run()
+    else:
+        _run()
+
+    atomic_write(directory / f"experimental-{algorithm}.json",
                  json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2))
-    print(json.dumps({"status": "complete", "train": len(train), "test": len(test), "models":
-                      {name: report[name]["engine"] for name in ("lstm", "ppo") if name in report}}), flush=True)
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=Path("data/models"))
+    parser.add_argument("--algorithm", choices=("lstm", "ppo", "both"), default="both")
+    parser.add_argument("--strict-finrl", action="store_true")
+    parser.add_argument("--market", default="BTCEUR")
+    args = parser.parse_args()
+    market = args.market
+    try:
+        dataset = public_dataset()
+        if market not in dataset:
+            raise ValueError(f"{market} nicht im Standard-Binance-Datensatz.")
+        bars, rules = dataset[market]
+    except (OSError, ValueError):
+        from model_data import multi_market_dataset
+        dataset, _, _ = multi_market_dataset(scope="core")
+        if market not in dataset:
+            market = next(iter(dataset))
+        bars, rules = dataset[market]
+    report = run_experiments(
+        bars, rules, args.output, market=market, algorithm=args.algorithm, strict_finrl=args.strict_finrl
+    )
+    print(json.dumps({
+        "status": "complete",
+        "market": report["market"],
+        "train": report["train"],
+        "test": report["test"],
+        "models": {name: report[name]["engine"] for name in ("lstm", "ppo") if name in report},
+    }), flush=True)
 
 
 if __name__ == "__main__":

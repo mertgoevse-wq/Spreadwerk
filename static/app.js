@@ -332,7 +332,13 @@ function renderOpportunities(opportunities) {
     byId("opportunities").replaceChildren(...(rows.length ? rows : [emptyRow(4, "Warte auf gleichzeitig aktuelle Kurse von mehreren Börsen.")]));
     const best = [...opportunities].filter((entry) => Number.isFinite(entry.net_bps)).sort((a, b) => b.net_bps - a.net_bps)[0];
     present("best-spread", best ? percent.format(best.net_bps / 10000) : "–", movementTone(best?.net_bps));
-    setText("best-note", best ? pair(best.symbol) + " · " + venueName(best.buy) + " → " + venueName(best.sell) : "Warte auf vergleichbare Kurse");
+    const blockedCount = state?.account?.blocked_by_cost_count;
+    const bestContext = best
+        ? pair(best.symbol) + " · " + venueName(best.buy) + " → " + venueName(best.sell)
+        : Number.isFinite(blockedCount) && blockedCount > 0
+            ? decimal.format(blockedCount) + " Routen nach Kosten/Puffer blockiert"
+            : "Warte auf vergleichbare Kurse";
+    setText("best-note", bestContext);
 }
 
 function renderAccount(account) {
@@ -344,7 +350,14 @@ function renderAccount(account) {
             : "Startkapital " + initial;
     setText("equity-note", equityNote);
     present("pnl", formatNumber(account.pnl_eur, signedMoney), movementTone(account.pnl_eur));
-    setText("pnl-note", "Realisiert " + formatNumber(account.realized_eur, preciseMoney));
+    const pnlParts = ["Realisiert " + formatNumber(account.realized_eur, preciseMoney)];
+    if (Number.isFinite(account.max_drawdown_pct)) {
+        pnlParts.push("Max. DD " + decimal.format(account.max_drawdown_pct) + " %");
+    }
+    if (Number.isFinite(account.blocked_by_cost_count)) {
+        pnlParts.push(decimal.format(account.blocked_by_cost_count) + " durch Kosten blockiert");
+    }
+    setText("pnl-note", pnlParts.join(" · "));
     setText("cash", formatNumber(account.cash_eur, money));
     const trades = Array.isArray(account.trades) ? account.trades : [];
     setText("trade-count", String(account.trade_count ?? trades.length));

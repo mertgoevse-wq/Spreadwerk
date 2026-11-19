@@ -6,7 +6,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from itertools import permutations
-from math import gcd, lcm
+from math import gcd, isfinite, lcm
 from pathlib import Path
 
 ZERO = Decimal(0)
@@ -354,6 +354,29 @@ class PaperArbitrage:
                 db.execute("DELETE FROM paper_equity WHERE ts < ?", (int(now) - 86_400,))
             self.last_history = now
 
+    @staticmethod
+    def _drawdown(history, equity):
+        series = [float(row["equity_eur"]) for row in history
+                  if isinstance(row.get("equity_eur"), (int, float)) and isfinite(row["equity_eur"])]
+        if equity is not None and isfinite(equity):
+            series.append(float(equity))
+        if not series:
+            return 0.0, 0.0
+        peak = series[0]
+        max_dd_eur = 0.0
+        max_dd_pct = 0.0
+        for value in series:
+            if value > peak:
+                peak = value
+            dd_eur = peak - value
+            if dd_eur > max_dd_eur:
+                max_dd_eur = dd_eur
+            if peak > 0:
+                dd_pct = (dd_eur / peak) * 100.0
+                if dd_pct > max_dd_pct:
+                    max_dd_pct = dd_pct
+        return round(max_dd_eur, 6), round(max_dd_pct, 6)
+
     def snapshot(self):
         with closing(sqlite3.connect(self.path)) as db:
             realized, count = db.execute("SELECT COALESCE(SUM(net_eur), 0), COUNT(*) "
@@ -363,11 +386,16 @@ class PaperArbitrage:
             history = [dict(ts=ts, equity_eur=equity) for ts, equity in reversed(db.execute(
                 "SELECT ts, equity_eur FROM paper_equity ORDER BY ts DESC LIMIT 360").fetchall())]
         equity = self._equity()
+        max_dd_eur, max_dd_pct = self._drawdown(history, equity)
+        blocked_by_cost_count = sum(1 for item in self.opportunities
+                                    if item.get("reason") == "Gebühren und Puffer")
         return dict(initial_eur=float(INITIAL), equity_eur=equity, realized_eur=realized,
                     pnl_eur=equity - float(INITIAL) if equity is not None else None,
                     cash_eur=float(sum(row["cash"] for row in self.balances.values())),
                     trade_count=count, seeded=self.seeded, seed_symbol=self.seed_symbol,
                     seed_venue=self.seed_venue, history=history, trades=trades,
+                    max_drawdown_pct=max_dd_pct, max_drawdown_eur=max_dd_eur,
+                    blocked_by_cost_count=blocked_by_cost_count,
                     balances=[dict(venue=name, cash_eur=float(row["cash"]),
                                    assets={symbol: float(qty) for symbol, qty in row["assets"].items()
                                            if qty > ZERO})

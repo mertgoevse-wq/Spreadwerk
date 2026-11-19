@@ -1,56 +1,58 @@
 # Spreadwerk
 
-Spreadwerk läuft lokal unter Windows. Das Dashboard ermittelt native EUR-Spotmärkte auf Kraken, Coinbase, Bitstamp, Bitvavo und Binance. Alle fünf Anbindungen können zeitgestempelte Orderbücher liefern. Binance und Bitvavo liefern solche Bücher für BTC, ETH, SOL, XRP und LINK. Weitere Paare und fehlende frische Bücher werden dort separat als Referenzkurse angezeigt. Das Paper-Konto startet mit 25 € virtuellem Guthaben.
+Spreadwerk ist eine lokale Spielgeld-, Paper-Arbitrage- und CPU-Modelllabor-Anwendung auf Branch `main`. Das Dashboard ermittelt native EUR-Spotmärkte auf **Kraken**, **Coinbase**, **Bitstamp**, **Bitvavo** und **Binance** mit öffentlichen Marktdaten, startet mit 25 € virtuellem Guthaben und bietet Desktop-Fenster (WebView2), Browser-Ansicht, installierbare PWA (`/manifest.webmanifest`) sowie lokale MCP- und OpenAI-/Anthropic-Endpunkte.
 
 ## Start
 
-1. Doppelklicke auf `Spreadwerk.cmd`. Spreadwerk öffnet ein eigenes Windows-Fenster.
-2. Wähle **Papierhandel starten**. Der Kursfeed und die Analyse laufen auch bei pausierter Simulation.
-3. Unter **Analyse** startet **Selbstoptimierung starten** die historische Kalibrierung, die Spielgeld-Simulation und bei eingerichteter KI auch die Analyse. Unter **KI-Anbieter** kannst du Verbindungen verwalten.
+1. **Windows-Desktop**: Doppelklicke auf `Spreadwerk.cmd` (öffnet WebView2-Fenster und lokalen Dienst unter `http://127.0.0.1:8766`; Port `8765` bleibt bewusst frei).
+2. **Browser / WebApp (PWA)**: Starte `./Spreadwerk.cmd --browser` oder `python app.py --open`. Über `/manifest.webmanifest` lässt sich das Dashboard auch als eigenständige Desktop- oder Android-WebApp installieren.
+3. **ML-Umgebung**: Für LightGBM, PyTorch LSTM, FinRL/PPO und FinBERT einmalig `Spreadwerk-ML.cmd` ausführen (Python 3.12 CPU in `.venv-ml`).
+4. **Getrennte Vorschau**: `Spreadwerk.cmd --port 8767 --data-dir data/preview` nutzt einen eigenen Datenordner, ohne die Hauptinstanz zu stören.
 
-Der Starter verwendet Python ab 3.11 und die Microsoft Edge WebView2 Runtime. Beim ersten Start richtet er die Desktop-Bibliotheken in `.venv` ein. Wenn das Fenster den lokalen Dienst gestartet hat, beendet das Schließen des Fensters auch diesen Dienst. Ein zuvor unabhängig gestarteter Dienst läuft weiter. Guthaben und KI-Profile bleiben im Datenordner erhalten.
+## Paper-Arbitrage (25 €) & Live-Prüfkonto
 
-Für die Browser-Ansicht starte `./Spreadwerk.cmd --browser` oder `python app.py --open`. Wenn der Browser-Modus einen Dienst gestartet hat, beendet **Strg+C** im Startfenster diesen Dienst.
+- **Hauptkonto (`data/paper.db`)**: Startet mit je 12,50 € auf Kraken und Coinbase, baut auf Coinbase einmalig einen virtuellen Startbestand auf und prüft nach zwei frischen Kursbestätigungen auf Netto-Spreads nach Gebühren (`0,80 %` Kraken, `0,60 %` Coinbase, `0,05 %` Slippage und Nettopuffer). Zusätzlich werden `max_drawdown_pct`, `max_drawdown_eur` und `blocked_by_cost_count` ausgewiesen.
+- **Separates Live-Prüfkonto (`data/qualification-v1.db`)**: Prüft BTC/EUR zwischen Binance und Bitvavo mit eigenen 25 € Spielgeld, berücksichtigt vollständige Hin- und Rückumläufe (`cycle_hurdle_bps = 65` Bp., `max_drawdown_eur`) und vergleicht laufend gegen passives Halten desselben Startbestands.
+- **Sicherheit**: Spreadwerk nutzt ausschließlich öffentliche Marktdaten und enthält keine Schnittstelle für Echtgeldorders (`mode = "PAPER_ONLY"`).
 
-## Was die 25 € abdecken
+## Historische Kalibrierung & KI-Modelllabor (Einklick-Training)
 
-Zu Beginn liegen je 12,50 € auf Kraken und Coinbase bereit. Die Simulation baut auf Coinbase einmalig einen virtuellen BTC-Bestand aus dem dortigen Guthaben auf. Anschließend kann sie bei ausreichenden EUR- und Coin-Beständen kaufen und verkaufen. Käufe und Verkäufe verwenden die besten sichtbaren Brief- und Geldkurse, die angezeigten Mengen und die Mindestgrößen. Eine simulierte Ausführung benötigt eine zweite frische Kursbestätigung. Die weiteren Börsen dienen der Beobachtung und, soweit historische Daten verfügbar sind, der Kalibrierung.
+Unter **KI-Modelllabor · Einklick-Training & Strategieprüfung** (`#strategy`) trainiert **Alle KI-Modelle trainieren (Historie + Echtzeit)** im gewählten Umfang (`all_markets`, `core`, `orderbook`) fünf CPU-Architekturen gemeinsam:
 
-Die Standardeinstellungen rechnen mit 0,80 % Kraken-Takergebühr, 0,60 % Coinbase-Exchange-Takergebühr, 0,05 % ungünstiger Preisabweichung pro Seite und einem zusätzlichen Nettopuffer. Die Preisdaten verfallen nach vier Sekunden. Eine angezeigte Kursdifferenz kann daher verworfen werden. Gebühren und Startmarkt stehen in `config.toml`. Der Startmarkt gilt beim erstmaligen Aufbau des Bestands. Guthaben und Paper-Abschlüsse bleiben in `data/paper.db` erhalten. [Kraken Pro Gebühren](https://www.kraken.com/pro/fees), [Coinbase Exchange Gebühren](https://help.coinbase.com/en/exchange/trading-and-funding/exchange-fees)
+1. **LightGBM**: Multi-Markt-Walk-Forward über entdeckte EUR-Paare auf Binance, Kraken, Coinbase, Bitstamp und Bitvavo (3 chronologische Prüffenster, Basis- & Stresskosten vs. EUR-Cash 25 €, Passiv und 20/80-Trend, inkl. Echtzeit-Kontext).
+2. **PyTorch LSTM + scikit-learn**: 12-Balken-Zeitreihenmodell mit trainingsseitigem `StandardScaler`.
+3. **FinRL / PPO**: Deep-Reinforcement-Learning-Agent (`DRLAgent` / Stable-Baselines3) im 25-€-Gymnasium-Simulator.
+4. **Orderbuch-Mikrostruktur**: Optionales Tardis-1m-Orderbucharchiv (`orderbook_lab.py`) und kontinuierliches 1s-Echtzeit-Schattenmodell (`model_live.py`).
+5. **FinBERT**: Lokale CPU-Analyse englischer Finanzschlagzeilen mit `ProsusAI/finbert` inkl. zeitgestempeltem Fine-Tuning (`sentiment_worker.py`).
 
-Ein Paper-Abschluss modelliert beide Seiten gemeinsam. Reale Börsen können eine Seite ablehnen, verzögern oder nur teilweise ausführen. Spreadwerk verwendet ausschließlich öffentliche Börsendaten und enthält keine Schnittstelle zum Platzieren von Echtgeldorders.
+**Verifizierte Rohdaten-Bereinigung**: Heruntergeladene Archive und temporäre Feature-Puffer werden über `ArchiveStaging` (`data/.research-staging`) unmittelbar nach Verarbeitung gelöscht, mit protokollierter Prüfung (`created`, `deleted`, `remaining == 0`, `verified == True`) sowie automatischer Garbage Collection veralteter Modellartefakte (`artifact_gc_deleted`). Details stehen in [docs/ML_LAB.md](docs/ML_LAB.md) und [docs/ORDERBOOK_LAB.md](docs/ORDERBOOK_LAB.md).
 
-## Historie und Live-Kalibrierung
+## KI-Anbieter, OpenClaw & lokale Agenten-API
 
-Der Schnelllauf plant die jüngsten vier öffentlichen Archivtage für fünf Kernpaare. Der erweiterte Modus plant bis zu 24 Monatsarchive für bis zu zwölf geeignete Paare. **Alle passenden EUR-Monatsarchive** plant sämtliche von den Metadaten bestätigten Paare aus den fünf angeschlossenen Börsen innerhalb der letzten zehn Jahre, sofern mindestens zwei Archive je Paar und Tag vorliegen. Diese Auswahl kann sehr lange laufen und lässt sich im Dashboard abbrechen. Öffentlich verfügbare Archive decken jeweils den Monatsersten ab. Der Fortschritt zeigt abgearbeitete Markt-Tage, gelesene Updates und ausstehende Daten.
+Unter **KI-Anbieter** lassen sich lokale und externe Modelle verwalten (Schlüssel unter Windows per DPAPI geschützt):
 
-Spreadwerk lernt den Preispuffer aus den früheren Tagen und prüft ihn auf dem letzten Tag. Die Wiedergabe prüft Volumen und Kurse nach 250 ms und ermittelt theoretische Signale. Die laufende Live-Kalibrierung misst aktuelle Kursbewegungen separat. Der Zeitplan stößt für neue Monatsarchive einen Schnelllauf an, solange Spreadwerk geöffnet ist. [Historische Datenquelle](https://docs.tardis.dev/downloadable-csv-files/overview)
-
-Heruntergeladene Roharchive landen in einem eigenen temporären Ordner. Spreadwerk entfernt die Dateien nach der Verarbeitung und prüft, wie viele verbleiben. Beim nächsten Start räumt es erkannte Reste eines unterbrochenen Laufs auf. Der abgeleitete Bericht `data/research_report.json` enthält die Löschprüfung. Eigene Originalarchive bleiben am angegebenen Speicherort erhalten.
-
-Für mehr Abdeckung unterstützt die Forschung Tardis-kompatible, komprimierte CSV-Dateien unter `data/historical_quotes/JJJJ-MM-TT/<börse>-COIN-EUR.csv.gz`. Die Live-Kalibrierung kann den Sicherheitspuffer je Route während des Betriebs erhöhen. Ihr rollendes Fenster wird bei jedem App-Neustart neu aufgebaut.
-
-## Separates Live-Prüfkonto
-
-Unter **Live-Prüfkonto** lässt sich eine feste BTC/EUR-Prüfung zwischen Binance und Bitvavo starten. Sie hat eigene 25 € Spielgeld und ein eigenes Orderjournal. Jede Seite braucht ein aktuelles Orderbuch mit Börsenzeitstempel. Die Prüfung berücksichtigt Mindestordervolumen, zwei Taker-Gebühren, modellierte Preisabweichung und den vorhandenen Bestand. Ein abgeschlossener Umlauf verlangt, dass der BTC-Bestand wieder am Ausgangsort liegt. Der passive Vergleich bewertet denselben Startbestand an der ursprünglichen Börse. Der Bericht zeigt dadurch separat, wie sich der Kontowert durch Kursbewegungen und durch die simulierte Handelsroute entwickelt. [Binance Spot-Gebühren](https://www.binance.com/en/fee/trading) · [Bitvavo Gebühren](https://bitvavo.com/de/fees)
-
-## KI verbinden
-
-Wähle unter **KI-Anbieter** eine Vorlage, gib bei Bedarf den API-Schlüssel ein und klicke **Modelle abrufen**. **Anzeigen** macht die aktuelle Eingabe sichtbar. Windows schützt gespeicherte Schlüssel im Benutzerkonto. Zum Wechsel des Modells wählst du dieselbe Verbindung aus und speicherst erneut.
-
-| Anbieter | Einrichtung |
+| Anbieter / Preset | Einrichtung |
 | --- | --- |
-| Groq | API-Schlüssel eingeben. `openai/gpt-oss-20b` nutzt bei Groq niedrigen Reasoning-Aufwand. Free-Kontingente hängen vom Konto ab. |
-| NVIDIA NIM | Der Modellkatalog ist öffentlich. Analysen benötigen einen NVIDIA-API-Schlüssel. |
-| BluesMinds | API-Schlüssel eingeben. Die Modellauswahl filtert auf Nemotron. |
-| OmniRoute | `http://localhost:20128/v1`. Schlüssel eintragen, falls das lokale Gateway einen verlangt. |
-| Kilo AI Gateway | Modelle mit veröffentlichtem Nullpreis oder Gratis-Kennung sind markiert. `kilo-auto/free` kann ohne Schlüssel verwendet werden. |
-| Ollama | `http://localhost:11434/v1`. `qwen3:4b-instruct` ist eine kompakte Alternative für kurze Analysen. |
-| Bionic und LM Studio | Lokalen API-Server aktivieren und die angezeigte `/v1`-Adresse verwenden. Auf dem Latitude 5530 wurde das quantisierte Nemotron 3 Nano 4B mit 2.048 Kontexttokens auf der CPU geprüft. |
-| Eigener Anbieter | Basisadresse einer OpenAI-kompatiblen API angeben. HTTP ist für lokale Endpunkte möglich. |
+| OpenClaw Gateway (Lokal) | `http://localhost:18789/v1` · Vorgeschlagen: `qwen3:4b-instruct-2507-q4_K_M` |
+| Ollama | `http://localhost:11434/v1` · Empfohlen für **Intel Core i5-1240U / 16 GB RAM / Iris Xe**: `qwen3:4b-instruct-2507-q4_K_M` (~3,19 GB RAM, `thinking: false`) |
+| Groq / NVIDIA NIM / BluesMinds | API-Schlüssel eintragen und **Modelle abrufen** |
+| Kilo AI Gateway / OmniRoute | `kilo-auto/free` oder lokales Gateway unter `http://localhost:20128/v1` |
+| Bionic / LM Studio / OpenAI / Gemini / Anthropic | Standard-OpenAI- oder Anthropic-API-Format bzw. lokale `/v1`-Adresse |
 
-Die KI erhält kompakte Kennzahlen und kann im Automatikmodus eine zulässige Spielgeldroute priorisieren oder bei einem anhaltenden Ausfall pausieren. Der Motor prüft jede Route erneut bei der Ausführung. Die Historienauswertung kalibriert die Handelsregeln. Dabei bleiben die Modellgewichte des KI-Anbieters unverändert. [Groq Modelle](https://console.groq.com/docs/models), [Kilo Gateway](https://kilo.ai/docs/gateway/models-and-providers), [Ollama Qwen3](https://ollama.com/library/qwen3), [Bionic API](https://lmstudio.ai/blog/muse-glimmer)
+### MCP & Loopback-API für Agenten
 
-Tests lassen sich mit `python -m unittest discover -s tests -v` ausführen.
+- **MCP (OpenClaw, Freebuff, Codex, Claude)**: Bereitgestellt durch `openclaw_mcp.py` und vorkonfiguriert in [`.agents/mcp.json`](.agents/mcp.json). Einrichtung siehe [docs/OPENCLAW.md](docs/OPENCLAW.md).
+- **OpenAI- & Anthropic-kompatible Endpunkte (derselbe Port, Loopback `127.0.0.1`)**:
+  - `GET /v1/models` (`spreadwerk-operator`, `spreadwerk-ml-lab`, `spreadwerk-arbitrage`)
+  - `POST /v1/chat/completions` (OpenAI-kompatibel)
+  - `POST /v1/messages` (Anthropic-kompatibel)
 
-Die neuen CPU-Modelle, die lokale API und die [Browservorschau](http://127.0.0.1:8766/#strategy) sind im [Modelllabor](docs/ML_LAB.md) beschrieben.
+## Verifikation
+
+```powershell
+python -m unittest discover -s tests -v
+node --check static/app.js
+node --check static/workbench.js
+```
+
+Weitere Hinweise zur Übergabe stehen in [docs/AGENT_HANDOFF.md](docs/AGENT_HANDOFF.md).

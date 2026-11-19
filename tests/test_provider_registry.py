@@ -158,6 +158,26 @@ class RegistryTests(unittest.TestCase):
             self.registry.save({"id": profile["id"], "label": "Aktualisiert"})
         self.assertEqual(ProviderRegistry(self.path).active_config()[0], "Aktualisiert")
 
+    def test_openclaw_and_ollama_presets_suggest_local_qwen_model(self):
+        snapshot = self.registry.snapshot()
+        presets = {preset["id"]: preset for preset in snapshot["presets"]}
+        self.assertIn("openclaw", presets)
+        self.assertEqual(presets["openclaw"]["base_url"], "http://localhost:18789/v1")
+        self.assertEqual(presets["openclaw"]["suggested"], "qwen3:4b-instruct-2507-q4_K_M")
+        self.assertEqual(presets["ollama"]["suggested"], "qwen3:4b-instruct-2507-q4_K_M")
+        self.assertIn("i5-1240U", presets["ollama"]["hint"])
+
+        saved = self.registry.save({
+            "preset": "openclaw",
+            "base_url": self.base,
+            "model": "tiny-chat",
+            "activate": True,
+        })
+        self.assertEqual(saved["preset"], "openclaw")
+        discovered = self.registry.discover({"id": saved["id"]})
+        self.assertEqual(discovered["models"], [{"id": "tiny-chat"}])
+        self.assertEqual(self.registry.active_config()[1].base_url, self.base)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,7 +24,7 @@ from app import (
 )
 from app import main as browser_main
 
-PORT = 8765
+PORT = 8766
 DATA_DIR = ROOT / "data"
 LOG = logging.getLogger("spreadwerk.desktop")
 

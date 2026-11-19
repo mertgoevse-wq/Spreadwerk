@@ -65,3 +65,6 @@ class QualificationTests(unittest.TestCase):
         self.assertEqual(state["stats"]["closed_cycles"], 1)
         self.assertGreater(state["stats"]["closed_cycle_net_eur"], 0)
         self.assertAlmostEqual(state["advantage_eur"], state["stats"]["closed_cycle_net_eur"])
+        self.assertEqual(state["cycle_hurdle_bps"], 65)
+        self.assertIsInstance(state["max_drawdown_eur"], float)
+        self.assertGreaterEqual(state["max_drawdown_eur"], 0.0)

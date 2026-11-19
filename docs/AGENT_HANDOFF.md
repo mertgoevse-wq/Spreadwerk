@@ -1,25 +1,47 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
-Stand 19. November 2026. Projektordner `C:\Users\Win11 Pro\Documents\ChatGPT\Tradingbot`. Die vorherige [Freebuff-Übergabe](../FREEBUFF_HANDOFF.md) erklärt das bestehende Binance/Bitvavo-Prüfkonto. Antigravity und Freebuff können diesen Ordner direkt öffnen. Die [MCP-Anleitung](OPENCLAW.md) hilft bei der Anbindung, die [API- und Modellanleitung](ML_LAB.md) bei der Bedienung.
+Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\Users\Win11 Pro\Documents\ChatGPT\Tradingbot`. Die vorherige [Freebuff-Übergabe](../FREEBUFF_HANDOFF.md) erklärt das bestehende Binance/Bitvavo-Prüfkonto. Die [MCP- und API-Anleitung](OPENCLAW.md) beschreibt OpenClaw, Codex, Claude und Freebuff; die [Modell- und API-Anleitung](ML_LAB.md) dokumentiert alle fünf KI-Architekturen und das Einklick-Training.
 
-## Aktueller Betrieb
+## Aktueller Betrieb & Konsolidierung auf `main`
 
-- Aktuelle Browservorschau auf [Port 8766](http://127.0.0.1:8766/#strategy), Datenordner `data/preview`. Windows-Fenster öffnen mit `Spreadwerk.cmd --port 8766 --data-dir data/preview`.
-- Die bisherige Instanz auf 8765 verwendet ihren bisherigen Datenordner. Sie wurde beim Bereitstellen der neuen Vorschau nicht beendet. Für die Standardinstanz die laufenden Jobs prüfen, regulär schließen und dann mit `Spreadwerk.cmd` neu starten.
-- `Spreadwerk-ML.cmd` richtet bei Bedarf die zusätzliche Python-3.12-CPU-Umgebung ein. Browser und WebView2-Ansicht haben denselben Stand im Workspace.
-- OpenClaw wurde im Projekt isoliert getestet. Das Nutzerprofil wurde nicht verändert. `qwen3:4b-instruct-2507-q4_K_M` lieferte in drei deutschen Toolaufgaben korrekte Ergebnisse. Auf diesem Laptop etwa 17 Sekunden für warme Aufrufe, etwa 3,19 GB Modellbelegung bei Kontext 4.096.
+- Alle Komponenten — Windows-Desktop (`Spreadwerk.cmd` / `desktop.py`), Browser- & PWA-Oberfläche (`/manifest.webmanifest`), Paper-Arbitrage (`arbitrage.py`), separates Prüfkonto (`qualification.py`), CPU-Modelllabor (`strategy_lab.py`, `model_experiments.py`, `model_services.py`), MCP-Server (`openclaw_mcp.py`) und lokale Agenten-API (`/v1/models`, `/v1/chat/completions`, `/v1/messages`) — sind im Branch `main` zusammengeführt.
+- Standardinstanz unter [http://127.0.0.1:8766](http://127.0.0.1:8766/#strategy) (Datenordner `data`; Port `8765` bleibt bewusst frei), optionale getrennte Vorschau z. B. unter [Port 8767](http://127.0.0.1:8767/#strategy) mit eigenem Datenordner (`Spreadwerk.cmd --port 8767 --data-dir data/preview`).
+- Vor jedem Neustart laufenden Port und Datenordner prüfen: Ein aktiver Archiv- oder Trainingslauf gehört zum jeweiligen Datenordner (`data/.research-staging`).
+- `Spreadwerk-ML.cmd` richtet bei Bedarf die Python-3.12-CPU-Umgebung in `.venv-ml` ein. Desktop-WebView2, Browser und installierbare PWA greifen auf denselben lokalen Dienst zu.
+- OpenClaw wurde lokal isoliert mit `qwen3:4b-instruct-2507-q4_K_M` getestet (ohne Änderung des Nutzerprofils): drei deutsche Werkzeugaufgaben korrekt gelöst, ~16–17 s für warme Aufrufe, ~3,19 GB RAM bei Kontext 4.096 auf Intel i5-1240U / 16 GB RAM / Iris Xe.
 
-## Training und Befund
+## Einklick-Training, 5 KI-Architekturen & verifizierte Bereinigung
 
-- `strategy_lab.py` trainiert LightGBM mit kausalen Features und drei chronologischen Prüffenstern. Basis und Stresskosten werden gegen EUR-Cash, passives Halten und eine 20/80-Trendregel verglichen. BTC/EUR und ETH/EUR mit je 2.148 Binance-Tageskerzen wurden geprüft. Beide blieben unter 25 € Startkapital in allen drei Prüffenstern. Kein Kandidat bestanden.
-- `orderbook_lab.py` prüft öffentliche Tardis-Binance-Quotes. Nach 267.252 Kursupdates blieben 1.440 lückenlose Minuten und 1.410 Feature-Beispiele. Basis-Endwerte 25,19 €, 25,00 €, 25,00 €. Der erste Teil hatte einen zum Ende markierten Kauf. Es gab keinen vollständigen Umlauf. Das temporäre Archiv wurde gelöscht. [Details](ORDERBOOK_LAB.md)
-- `model_live.py` sammelt in einem eigenen Prozess frequente Orderbuchbeobachtungen und bildet Labels verzögert. Das Modell entscheidet im Schattenmodus. `sentiment_worker.py` wertet englische Nachrichten auf der CPU aus und bietet Fine-Tuning für eigene zeitgestempelte Labels. Der öffentliche Tageslauf hat keine historische Newsquelle. `model_experiments.py` vergleicht LSTM und PPO. Der genutzte PPO-Adapter steht im jeweiligen Ergebnis.
-- Im Starttest auf 8766 wurden 442 frische Sekundenbeobachtungen und 30 vollständig beschriftete Beispiele gemessen. Die erste Fit-Charge benötigt 180 Beispiele. Eine Testmeldung wurde vom echten FinBERT-Worker als positiv mit 95,96 % Konfidenz eingestuft. Der Kaltlauf dauerte etwa 60 Sekunden.
-- Die [Video-Recherche](VIDEO_RESEARCH.md) enthält die veröffentlichte Kandidatenliste, nachweislich gelesene Untertitel und Quellenlücken. Aus ihr übernommen wurden der Vergleich mit Nichtstun und einer festen Regel, die Prüfung nach Kosten, zeitlich getrennte Validierung und Zurückhaltung bei unrealistischen historischen Ausführungen.
+- Im Dashboard unter **KI-Modelllabor · Einklick-Training & Strategieprüfung** (`#strategy`) startet **Alle KI-Modelle trainieren (Historie + Echtzeit)** (`POST /api/strategy`) ein einheitliches Training für den gewählten Marktumfang (`all_markets`, `core`, `orderbook`):
+  1. **LightGBM** (`strategy_lab.py`, `model_data.py`): Entdeckt EUR-Spotpaare über Binance, Kraken, Coinbase, Bitstamp und Bitvavo (inkl. kausaler Live-Spread-/Imbalance-Zusammenfassung aus laufenden Quotes) und prüft jeden Markt über drei chronologisch getrennte Prüffenster mit Basis- und Stresskosten gegen EUR-Cash (25 €), passives Halten und die 20/80-Trendregel.
+  2. **PyTorch LSTM + scikit-learn** (`model_experiments.py`): Trainiert das 12-Balken-Sequenzmodell mit trainingsseitig gefittetem `StandardScaler`.
+  3. **FinRL / PPO** (`model_experiments.py`): Trainiert `DRLAgent` / Stable-Baselines3 PPO auf demselben 25-€-Gymnasium-Simulator.
+  4. **Orderbuch-Mikrostruktur** (`orderbook_lab.py` & `model_live.py`): Prüft bei Umfang `orderbook` zusätzlich das öffentliche Tardis-1m-Archiv (`BTCEUR`) und speist parallel das 1s-Echtzeit-Schattenmodell (`model_live.py` inkl. `multi_venue_quotes`).
+  5. **FinBERT** (`sentiment_worker.py`): Wertet englische Finanzschlagzeilen lokal mit `ProsusAI/finbert` auf der CPU aus (440 MB, 1 h Halbwertszeit im Live-Modell) und unterstützt zeitgestempeltes Fine-Tuning.
+- **Verifizierte Rohdaten-Bereinigung**: `strategy_lab.py` nutzt `ArchiveStaging` (`data/.research-staging`), löscht temporäre Download- und Feature-Puffer direkt nach der Auswertung jedes Marktes (`created`, `deleted`, `recovered`, `remaining == 0`, `verified == True`) und bereinigt veraltete Modellartefakte (`artifact_gc_deleted`). Der Status erscheint als `#strategy-cleanup` direkt im Dashboard.
+- **Historische Referenzbefunde (unverändert als Baseline dokumentiert)**:
+  - Früherer 2-Markt-Tageslauf (`BTCEUR`, `ETHEUR`, je 2.148 Binance-Tageskerzen): Beide blieben in allen drei Prüffenstern unter 25 € Startkapital (`qualified=false`).
+  - Separater Tardis-1m-Orderbuchlauf (`data/models/crypto_orderbook_1m.json`): 267.252 Kursupdates, 1.440 lückenlose Minuten, 1.410 Feature-Beispiele; Basis-Endwerte 25,19 €, 25,00 €, 25,00 € (ein zum Ende markierter Kauf, kein vollständiger Umlauf, temporäres Archiv gelöscht).
+  - Starttest Live & FinBERT: 442 frische Sekundenbeobachtungen (erste Fit-Charge bei 180 Beispielen) und FinBERT-Testmeldung mit 95,96 % Konfidenz (Kaltlauf ~60 s).
+- Die [Video-Recherche](VIDEO_RESEARCH.md) dokumentiert die geprüfte Kandidatenliste, gelesene Untertitel und methodische Grundlagen (Vergleich gegen Nichtstun/feste Regel, Kosten- und Pufferprüfung, chronologische Trennung).
+
+## OpenClaw, MCP & Agenten-API
+
+- **MCP (Stdio)** via `openclaw_mcp.py` und vorgefertigter Projektdatei [`.agents/mcp.json`](../.agents/mcp.json) (mit `--allow-paper-control` für `start_model_study`) für OpenClaw, Freebuff, Codex, Claude Desktop und Claude Code. `research` meldet zusätzlich sichere Integer-Zähler `cleanup_deleted` und `cleanup_remaining`.
+- **Loopback-API auf demselben Port (`127.0.0.1`)**:
+  - `GET /v1/models` (`spreadwerk-operator`, `spreadwerk-ml-lab`, `spreadwerk-arbitrage`)
+  - `POST /v1/chat/completions` (OpenAI-kompatibel)
+  - `POST /v1/messages` (Anthropic-kompatibel)
+  - Alle Endpunkte erzwingen `Host == 127.0.0.1:<port>`, geben niemals gespeicherte API-Schlüssel zurück und arbeiten strikt im Modus `PAPER_ONLY`.
+- Unter **KI-Anbieter** steht zusätzlich das Preset `OpenClaw Gateway (Lokal)` (`http://localhost:18789/v1`) bereit; `Ollama` schlägt `qwen3:4b-instruct-2507-q4_K_M` vor.
 
 ## Reproduzierbar weiterarbeiten
 
-1. `python -m unittest discover -s tests -q` und `node --check static/workbench.js`.
-2. Auf 8766 den Modellstatus über `GET /api/state` prüfen. Historische Ergebnisse stehen unter `data/preview/models/crypto_daily.json`, der separate historische Orderbuchlauf unter `data/models/crypto_orderbook_1m.json`. Die Live-Modelle und FinBERT-Resultate sind zur Laufzeit sichtbar.
-3. Für eine Fortsetzung neue Prüffenster und ein neues Kandidaten-Release verwenden. Vergleiche realistische Auftragstiefe, Gebühren und Rebalancing, bevor ein vorwärts laufender Spielgeldversuch angepasst wird.
-4. Für Sentiment einen eigenen, zeitgestempelten Nachrichtensatz zusammenstellen und Labels prüfen. Für Aktien/ETFs gibt es einen CSV-Import mit Handelsgrenzen. Der nächste Integrationsschritt wäre ein zusätzlicher Papierdatenadapter für einen konkreten Broker.
+1. Syntax und Tests ausführen:
+   ```powershell
+   python -m unittest discover -s tests -v
+   node --check static/app.js
+   node --check static/workbench.js
+   ```
+2. Laufenden Dienst über `GET /api/state` (oder `GET /v1/models`) prüfen. Gespeicherte Modellberichte liegen unter `data/models/crypto_daily.json`, `data/models/experimental-both.json` und `data/models/crypto_orderbook_1m.json`.
+3. Bei Strategieänderungen neue Prüffenster, chronologische Trennung, Drawdown- und Kostenannahmen (`blocked_by_cost_count`, `max_drawdown_pct`, `cycle_hurdle_bps`) beibehalten. Forschungsmodelle werden niemals automatisch in die Orderausführung übernommen.

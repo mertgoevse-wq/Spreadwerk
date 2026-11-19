@@ -2,9 +2,15 @@
 <html lang="de">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="dark">
-    <title>Spreadwerk · Papierhandel</title>
+    <meta name="theme-color" content="#0d151d">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Spreadwerk · Papierhandel &amp; KI-Modelllabor</title>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230d151d'/%3E%3Crect x='14' y='24' width='8' height='22' rx='3' transform='skewX(-18)' fill='%239bf1c8'/%3E%3Crect x='29' y='14' width='8' height='36' rx='3' transform='skewX(-18)' fill='%239bf1c8'/%3E%3Crect x='44' y='28' width='8' height='16' rx='3' opacity='0.6' transform='skewX(-18)' fill='%239bf1c8'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="/style.css">
     <script src="/app.js" defer></script>
     <script src="/workbench.js" defer></script>
@@ -21,7 +27,7 @@
                 <a href="#overview" aria-current="location">Übersicht</a>
                 <a href="#markets">Märkte</a>
                 <a href="#analysis">Analyse</a>
-                <a href="#strategy">Strategien</a>
+                <a href="#strategy">KI-Labor</a>
                 <a href="#qualification">Prüfkonto</a>
                 <a href="#providers">KI-Anbieter</a>
             </nav>
@@ -285,21 +291,114 @@
             </div>
         </section>
         <section id="strategy" class="analysis-section" aria-labelledby="strategy-title">
-            <div class="section-title"><h2 id="strategy-title">Strategieprüfung</h2></div>
+            <div class="section-title">
+                <h2 id="strategy-title">KI-Modelllabor · Einklick-Training &amp; Strategieprüfung</h2>
+                <span>Forschung &amp; Spielgeld · Keine automatische Orderausführung</span>
+            </div>
             <article class="panel tool-panel strategy-panel">
-                <div class="panel-head">
-                    <div><h3>Simulation mit historischen Kursen</h3><p>Strategien nach Gebühren und Kursabweichungen prüfen</p></div>
-                    <button class="button primary" type="button" id="strategy-run" disabled>Strategien prüfen</button>
+                <div class="panel-head strategy-head">
+                    <div>
+                        <h3>Multi-Markt-Training, Deep Learning &amp; Orderbuch-Prüfung</h3>
+                        <p>Chronologische Walk-Forward-Prüfung gegen EUR-Cash (25 €), Passiv und 20/80-Trend nach Gebühren</p>
+                    </div>
+                    <div class="strategy-controls">
+                        <label class="strategy-scope-label" for="strategy-scope">
+                            <span>Trainingsumfang</span>
+                            <select id="strategy-scope">
+                                <option value="all_markets" selected>Alle Krypto-Märkte &amp; Börsen (Historie + Echtzeit)</option>
+                                <option value="core">Kernmärkte (BTC, ETH, SOL, XRP, LINK + Echtzeit)</option>
+                                <option value="orderbook">Inkl. Tardis 1m-Orderbuch-Archiv (BTC/EUR)</option>
+                            </select>
+                        </label>
+                        <button class="button primary" type="button" id="strategy-run" disabled>Alle KI-Modelle trainieren (Historie + Echtzeit)</button>
+                    </div>
                 </div>
                 <div class="tool-body strategy-body">
                     <p class="status-copy" id="strategy-status" role="status">Verbindet …</p>
+                    <div id="strategy-progress" class="training-progress" hidden>
+                        <div>
+                            <strong id="strategy-phase">KI-Training wird vorbereitet</strong>
+                            <span id="strategy-percent"></span>
+                        </div>
+                        <progress id="strategy-meter" max="100" aria-label="Fortschritt des KI-Modelltrainings"></progress>
+                        <p id="strategy-progress-detail" class="status-copy"></p>
+                    </div>
+                    <p id="strategy-cleanup" class="cleanup-badge status-copy" data-tone="muted" hidden></p>
+
+                    <div id="strategy-models-grid" class="models-grid" aria-label="KI-Modellarchitekturen">
+                        <article class="ml-card" data-model="lightgbm">
+                            <div class="ml-card-head">
+                                <div>
+                                    <span class="ml-card-tag">Tabellarisch · CPU</span>
+                                    <h4>LightGBM</h4>
+                                </div>
+                                <span class="pill" id="ml-lgbm-pill" data-tone="muted">Bereit</span>
+                            </div>
+                            <p class="ml-card-desc">Tabellarische Indikatoren &amp; Multi-Markt-Walk-Forward</p>
+                            <p class="ml-card-metric" id="ml-lgbm-metric">Noch kein Multi-Markt-Lauf gestartet.</p>
+                            <p class="ml-card-sub" id="ml-lgbm-sub">3 chronologische Prüffenster · Basis- &amp; Stresskosten</p>
+                        </article>
+
+                        <article class="ml-card" data-model="lstm">
+                            <div class="ml-card-head">
+                                <div>
+                                    <span class="ml-card-tag">Sequenzen · PyTorch</span>
+                                    <h4>PyTorch LSTM + scikit-learn</h4>
+                                </div>
+                                <span class="pill" id="ml-lstm-pill" data-tone="muted">Bereit</span>
+                            </div>
+                            <p class="ml-card-desc">Zeitreihen &amp; Candlesticks (StandardScaler, 12-Balken-Fenster)</p>
+                            <p class="ml-card-metric" id="ml-lstm-metric">Wird beim Einklick-Training mitgeprüft.</p>
+                            <p class="ml-card-sub" id="ml-lstm-sub">Chronologisches Prüffenster auf CPU</p>
+                        </article>
+
+                        <article class="ml-card" data-model="ppo">
+                            <div class="ml-card-head">
+                                <div>
+                                    <span class="ml-card-tag">Deep RL · Gymnasium</span>
+                                    <h4>FinRL / PPO</h4>
+                                </div>
+                                <span class="pill" id="ml-ppo-pill" data-tone="muted">Bereit</span>
+                            </div>
+                            <p class="ml-card-desc">Deep Reinforcement Learning Portfolio-Agent</p>
+                            <p class="ml-card-metric" id="ml-ppo-metric">Wird beim Einklick-Training mitgeprüft.</p>
+                            <p class="ml-card-sub" id="ml-ppo-sub">FinRL DRLAgent / Stable-Baselines3 auf 25 €-Simulator</p>
+                        </article>
+
+                        <article class="ml-card" data-model="orderbook">
+                            <div class="ml-card-head">
+                                <div>
+                                    <span class="ml-card-tag">Mikrostruktur · 1m &amp; 1s</span>
+                                    <h4>Orderbuch-Mikrostruktur</h4>
+                                </div>
+                                <span class="pill" id="ml-ob-pill" data-tone="muted">Wartet</span>
+                            </div>
+                            <p class="ml-card-desc">Tardis 1m &amp; 1s Echtzeit-Schattenmodell (Spread &amp; Imbalance)</p>
+                            <p class="ml-card-metric" id="ml-ob-metric">Beobachtet laufende Live-Orderbücher.</p>
+                            <p class="ml-card-sub" id="ml-ob-sub">Schattenmodus · keine automatische Order</p>
+                        </article>
+
+                        <article class="ml-card" data-model="finbert">
+                            <div class="ml-card-head">
+                                <div>
+                                    <span class="ml-card-tag">NLP · CPU-Worker</span>
+                                    <h4>FinBERT</h4>
+                                </div>
+                                <span class="pill" id="ml-finbert-pill" data-tone="muted">Bereit</span>
+                            </div>
+                            <p class="ml-card-desc"><code>ProsusAI/finbert</code> · 440 MB CPU-Finanztext-KI</p>
+                            <p class="ml-card-metric" id="ml-finbert-metric">Lokal auf der CPU bereit für Schlagzeilen.</p>
+                            <p class="ml-card-sub" id="ml-finbert-sub">Zeitgestempeltes Fine-Tuning &amp; 1h-Halbwertszeit</p>
+                        </article>
+                    </div>
+
                     <dl class="tool-report" id="strategy-summary"></dl>
                     <div id="strategy-results"></div>
                     <details class="sentiment-panel">
                         <summary>Nachrichtenstimmung mit FinBERT</summary>
                         <form id="sentiment-form">
                             <label for="sentiment-text">Englische Finanzschlagzeile</label>
-                            <textarea id="sentiment-text" maxlength="1000" rows="3" required></textarea>
+                            <textarea id="sentiment-text" maxlength="1000" rows="3" placeholder="z. B. Bitcoin spot ETF inflows surge as euro liquidity deepens" required></textarea>
                             <button class="button secondary" type="submit" id="sentiment-run">Stimmung prüfen</button>
                             <p class="status-copy" id="sentiment-status" role="status"></p>
                         </form>
@@ -359,6 +458,47 @@
                         <button class="button secondary" type="button" id="provider-remove" hidden>Profil entfernen</button>
                     </div>
                 </form>
+            </article>
+            <article class="panel agent-bridge-panel" id="agent-bridge" aria-labelledby="agent-bridge-title">
+                <div class="panel-head">
+                    <div>
+                        <h3 id="agent-bridge-title">OpenClaw, Laptop-KI (i5-1240U / 16 GB RAM) &amp; Agenten-API</h3>
+                        <p>Lokales Hardware-Profil, MCP-Werkzeuge und OpenAI-/Anthropic-Endpunkte auf demselben Port (<code>PAPER_ONLY</code>)</p>
+                    </div>
+                    <span class="pill" data-tone="good">127.0.0.1 · Loopback</span>
+                </div>
+                <div class="bridge-grid">
+                    <section class="bridge-card">
+                        <span class="ml-card-tag">Laptop-KI · Intel Iris Xe</span>
+                        <h4>Empfohlenes lokales Modell</h4>
+                        <p class="bridge-highlight"><code>qwen3:4b-instruct-2507-q4_K_M</code></p>
+                        <ul class="bridge-list">
+                            <li>Ollama-Laufzeit (<code>http://localhost:11434/v1</code>) · ca. <strong>3,19 GB RAM</strong></li>
+                            <li>Für i5-1240U / 16 GB RAM empfohlen: <code>thinking: false</code>, Kontext <code>4.096–8.192</code></li>
+                            <li>Zuverlässige deutsche Werkzeugwahl ohne Auslagerung in ~16–17 s warmer Laufzeit.</li>
+                        </ul>
+                    </section>
+                    <section class="bridge-card">
+                        <span class="ml-card-tag">MCP-Server · Stdio</span>
+                        <h4>OpenClaw, Freebuff, Codex &amp; Claude</h4>
+                        <p class="bridge-highlight"><code>openclaw_mcp.py</code></p>
+                        <ul class="bridge-list">
+                            <li>OpenClaw: <code>openclaw mcp add spreadwerk --command python --arg openclaw_mcp.py</code></li>
+                            <li>Mit Studienstart: Flag <code>--allow-paper-control</code> für <code>start_model_study</code></li>
+                            <li>Freebuff / Codex / Claude Code: vorkonfiguriert über <code>.agents/mcp.json</code>.</li>
+                        </ul>
+                    </section>
+                    <section class="bridge-card">
+                        <span class="ml-card-tag">Agenten-API · Derselbe Port</span>
+                        <h4>OpenAI &amp; Anthropic Loopback-API</h4>
+                        <p class="bridge-highlight"><code id="agent-api-origin">http://127.0.0.1:8766</code></p>
+                        <ul class="bridge-list">
+                            <li><code>GET /v1/models</code> — Agenten-Modelle (<code>spreadwerk-operator</code>, <code>spreadwerk-ml-lab</code>, <code>spreadwerk-arbitrage</code>)</li>
+                            <li><code>POST /v1/chat/completions</code> — OpenAI-kompatibel (OpenClaw, Codex, Freebuff)</li>
+                            <li><code>POST /v1/messages</code> — Anthropic-kompatibel (Claude Desktop &amp; Claude Code)</li>
+                        </ul>
+                    </section>
+                </div>
             </article>
         </section>
         <p id="action-feedback" class="action-feedback" role="status" hidden></p>

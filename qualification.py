@@ -138,10 +138,17 @@ class Qualification:
         cycles, cycle_net = self._cycles()
         baseline = self._baseline()
         equity = account["equity_eur"]
+        cycle_hurdle_bps = (
+            sum(PLAN["fee_bps"].values())
+            + 2 * PLAN["slippage_bps"]
+            + 2 * PLAN["min_net_bps"]
+        )
         return {
             "plan": PLAN, "running": self.running, "aligned": self.aligned,
             "stats": {**self.stats, "closed_cycles": cycles, "closed_cycle_net_eur": cycle_net},
             "account": {key: value for key, value in account.items() if key != "history"},
             "baseline_eur": baseline,
             "advantage_eur": equity - baseline if equity is not None and baseline is not None else None,
+            "cycle_hurdle_bps": cycle_hurdle_bps,
+            "max_drawdown_eur": account.get("max_drawdown_eur", 0.0),
         }

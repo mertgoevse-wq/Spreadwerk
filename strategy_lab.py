@@ -6,11 +6,13 @@ from datetime import UTC, datetime
 import hashlib
 import json
 from pathlib import Path
+import sys
 from tempfile import NamedTemporaryFile
 
-from model_data import BINANCE, csv_bars, fingerprint, public_dataset
+from model_data import BINANCE, csv_bars, fingerprint, multi_market_dataset, public_dataset
 from model_features import BUY, FEATURES, LABELS, SELL, causal_examples, prediction
 from model_portfolio import Risk, replay
+from research_staging import ArchiveStaging
 
 
 PROFILE = {
@@ -70,7 +72,7 @@ def fixed_trend(bars, first, last):
     }
 
 
-def evaluate(bars, rules, profile, directory, *, name, sentiment=()):
+def evaluate(bars, rules, profile, directory, *, name, sentiment=(), staging=None):
     risk = Risk()
     horizon = profile["horizon"]
     hurdle = 2 * (risk.fee_bps + risk.slippage_bps)
@@ -78,34 +80,51 @@ def evaluate(bars, rules, profile, directory, *, name, sentiment=()):
     if seconds and any(a.end != b.start or a.end - a.start != seconds for a, b in zip(bars, bars[1:])):
         raise ValueError("Unterbrochene Zeitreihe. Für das ausgewählte Profil sind zusammenhängende Balken nötig.")
     rows = list(causal_examples(bars, horizon, hurdle, sentiment))
-    outcomes = []
-    for left, right in folds(len(rows)):
-        test_first = rows[left][0]
-        train = [row for row in rows[:left] if row[3] < test_first]
-        test = rows[left:right]
-        labels = [row[2] for row in train]
-        model = fit_lightgbm([row[1] for row in train], labels)
-        outputs = model_predict(model, [row[1] for row in test])
-        signals = {row[0] + 1: prediction(output)[0] for row, output in zip(test, outputs)}
-        first, last = test_first + 1, test[-1][0] + 1
-        trend = fixed_trend(bars, first, last)
-        results = []
-        for case, cost in (("base", risk), ("stress", replace(risk, fee_bps=20, slippage_bps=20))):
-            trade = replay(bars, signals, first, last, rules, cost)
-            passive = replay(bars, {first: BUY}, first, last, rules, cost, passive=True)
-            fixed = replay(bars, trend, first, last, rules, cost)
-            results.append({"case": case, "strategy": trade, "passive": passive,
-                            "fixed_trend": fixed, "cash_eur": 25,
-                            "over_passive_eur": round(trade["ending_eur"] - passive["ending_eur"], 8)})
-        outcomes.append({
-            "training_until": iso(bars[train[-1][3]].start),
-            "test_from": iso(bars[first].start), "test_until": iso(bars[last].end),
-            "train_rows": len(train), "test_rows": len(test),
-            "accuracy_pct": round(100 * sum(signals[row[0] + 1] == row[2] for row in test) / len(test), 3),
-            "labels": {LABELS[key]: value for key, value in Counter(labels).items()},
-            "signals": {LABELS[key]: value for key, value in Counter(signals.values()).items()},
-            "results": results,
-        })
+
+    def _train_folds():
+        outcomes = []
+        model = None
+        for left, right in folds(len(rows)):
+            test_first = rows[left][0]
+            train = [row for row in rows[:left] if row[3] < test_first]
+            test = rows[left:right]
+            labels = [row[2] for row in train]
+            model = fit_lightgbm([row[1] for row in train], labels)
+            outputs = model_predict(model, [row[1] for row in test])
+            signals = {row[0] + 1: prediction(output)[0] for row, output in zip(test, outputs)}
+            first, last = test_first + 1, test[-1][0] + 1
+            trend = fixed_trend(bars, first, last)
+            results = []
+            for case, cost in (("base", risk), ("stress", replace(risk, fee_bps=20, slippage_bps=20))):
+                trade = replay(bars, signals, first, last, rules, cost)
+                passive = replay(bars, {first: BUY}, first, last, rules, cost, passive=True)
+                fixed = replay(bars, trend, first, last, rules, cost)
+                results.append({"case": case, "strategy": trade, "passive": passive,
+                                "fixed_trend": fixed, "cash_eur": 25,
+                                "over_passive_eur": round(trade["ending_eur"] - passive["ending_eur"], 8)})
+            outcomes.append({
+                "training_until": iso(bars[train[-1][3]].start),
+                "test_from": iso(bars[first].start), "test_until": iso(bars[last].end),
+                "train_rows": len(train), "test_rows": len(test),
+                "accuracy_pct": round(100 * sum(signals[row[0] + 1] == row[2] for row in test) / len(test), 3),
+                "labels": {LABELS[key]: value for key, value in Counter(labels).items()},
+                "signals": {LABELS[key]: value for key, value in Counter(signals.values()).items()},
+                "results": results,
+            })
+        return outcomes, model
+
+    if staging is not None:
+        with staging.archive() as temp_path:
+            serialized = json.dumps(
+                [[row[0], [None if value != value else value for value in row[1]], row[2], row[3]]
+                 for row in rows],
+                allow_nan=False,
+            )
+            temp_path.write_text(serialized, encoding="utf-8")
+            outcomes, model = _train_folds()
+    else:
+        outcomes, model = _train_folds()
+
     content = model.model_to_string()
     digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
     target = directory / f"{digest[:24]}.lightgbm.txt"
@@ -125,29 +144,178 @@ def evaluate(bars, rules, profile, directory, *, name, sentiment=()):
     }
 
 
-def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news=()):
-    profile = PROFILE[profile_id]
-    if csv_path is None:
-        if profile_id != "crypto_daily":
-            raise ValueError("Für dieses Profil eine eigene chronologische CSV angeben.")
-        dataset = public_dataset()
-    else:
-        if rules is None:
-            raise ValueError("Mindestmenge, Mindestwert und Mengenschritt des Handelsplatzes angeben.")
-        dataset = {csv_path.stem: (csv_bars(csv_path), rules)}
+def _extract_artifacts(payload, referenced):
+    if not isinstance(payload, dict):
+        return
+    for market in payload.get("markets") or ():
+        if isinstance(market, dict) and isinstance(market.get("artifact"), str):
+            referenced.add(market["artifact"])
+    deep = payload.get("deep_models")
+    if isinstance(deep, dict):
+        for key in ("lstm", "ppo"):
+            part = deep.get(key)
+            if isinstance(part, dict) and isinstance(part.get("artifact"), str):
+                referenced.add(part["artifact"])
+    for key in ("lstm", "ppo"):
+        part = payload.get(key)
+        if isinstance(part, dict) and isinstance(part.get("artifact"), str):
+            referenced.add(part["artifact"])
+
+
+def _gc_artifacts(directory, report, report_filename):
+    referenced = set()
+    _extract_artifacts(report, referenced)
+    for filename in ("crypto_daily.json", "experimental-both.json", "crypto_orderbook_1m.json", report_filename):
+        if filename == report_filename:
+            continue
+        candidate = directory / filename
+        if candidate.is_file():
+            try:
+                _extract_artifacts(json.loads(candidate.read_text(encoding="utf-8")), referenced)
+            except (OSError, ValueError):
+                pass
+    removed = 0
+    for pattern in ("*.lightgbm.txt", "*.lstm.pt", "*.ppo.zip"):
+        for artifact in directory.glob(pattern):
+            if artifact.name not in referenced:
+                artifact.unlink(missing_ok=True)
+                removed += 1
+    return removed
+
+
+def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news=(),
+        scope="core", train_all=False, data_dir=None, live_quotes=(), progress=None):
+    directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    evaluated = [evaluate(bars, limits, profile, directory, name=name, sentiment=news)
-                 for name, (bars, limits) in dataset.items()]
+    base_dir = Path(data_dir) if data_dir is not None else directory.parent
+    base_dir.mkdir(parents=True, exist_ok=True)
+    profile = PROFILE[profile_id]
+    if csv_path is None and scope not in ("core", "all_markets", "orderbook"):
+        raise ValueError(f"Unbekannter Modellumfang: {scope}")
+
+    def emit(phase, percent, completed, total, current_market=None):
+        if progress is not None:
+            progress({
+                "type": "progress",
+                "phase": phase,
+                "percent": round(float(percent), 1),
+                "completed": int(completed),
+                "total": int(total),
+                "current_market": current_market,
+            })
+
+    deep_models = None
+    orderbook_status = None
+    with ArchiveStaging(base_dir).run() as staging:
+        if csv_path is None:
+            if profile_id != "crypto_daily":
+                raise ValueError("Für dieses Profil eine eigene chronologische CSV angeben.")
+            emit("discovering", 5, 0, 1, None)
+            market_scope = "core" if scope == "orderbook" else scope
+            dataset, realtime_context, venues_covered = multi_market_dataset(
+                scope=market_scope, staging=staging, live_quotes=live_quotes,
+            )
+            if not dataset:
+                raise ValueError("Keine EUR-Märkte mit mindestens 220 zusammenhängenden Tageskerzen verfügbar.")
+        else:
+            if rules is None:
+                raise ValueError("Mindestmenge, Mindestwert und Mengenschritt des Handelsplatzes angeben.")
+            dataset = {csv_path.stem: (csv_bars(csv_path), rules)}
+            realtime_context = {}
+            venues_covered = []
+
+        orderbook_step = 1 if (scope == "orderbook" and csv_path is None) else 0
+        total_steps = len(dataset) + (2 if train_all else 0) + orderbook_step
+        evaluated = []
+        for index, (name, (bars, limits)) in enumerate(dataset.items()):
+            emit("lightgbm", 10 + 70 * index / max(total_steps, 1), index, total_steps, name)
+            evaluated.append(evaluate(bars, limits, profile, directory, name=name, sentiment=news, staging=staging))
+            emit("lightgbm", 10 + 70 * (index + 1) / max(total_steps, 1), index + 1, total_steps, name)
+
+        if train_all:
+            from model_experiments import run_experiments
+
+            primary_symbol = "BTCEUR" if "BTCEUR" in dataset else next(iter(dataset))
+            primary_bars, primary_rules = dataset[primary_symbol]
+            step_base = len(dataset)
+            exp_report = run_experiments(
+                primary_bars, primary_rules, directory,
+                market=primary_symbol, algorithm="both", staging=staging,
+                progress=lambda phase: emit(
+                    phase,
+                    10 + 70 * (step_base + (1 if phase == "ppo" else 0)) / max(total_steps, 1),
+                    step_base + (1 if phase == "ppo" else 0),
+                    total_steps,
+                    primary_symbol,
+                ),
+            )
+            deep_models = {
+                "market": primary_symbol,
+                "train": exp_report["train"],
+                "test": exp_report["test"],
+                "test_from": exp_report["test_from"],
+                "test_until": exp_report["test_until"],
+                "lstm": exp_report["lstm"],
+                "ppo": exp_report["ppo"],
+                "baseline": exp_report["baseline"],
+            }
+
+    staging_audit = staging.audit()
+    if not staging_audit["verified"] or staging_audit["remaining"] != 0:
+        raise RuntimeError(f"Die Löschung der temporären Forschungsdateien wurde nicht bestätigt: {staging_audit}")
+
+    if scope == "orderbook" and csv_path is None:
+        emit("orderbook", 88, max(0, total_steps - 1), max(1, total_steps), "BTCEUR")
+        try:
+            import orderbook_lab
+
+            ob_report = orderbook_lab.run(base_dir)
+            orderbook_status = {
+                "status": ob_report.get("status", "complete"),
+                "qualified": ob_report.get("qualified"),
+                "coverage": ob_report.get("coverage"),
+            }
+        except Exception as exc:
+            orderbook_status = {"status": "error", "error": str(exc)}
+
+    models_trained = ["LightGBM"]
+    if deep_models is not None:
+        models_trained.append("PyTorch LSTM")
+        ppo_engine = (deep_models.get("ppo") or {}).get("engine")
+        if ppo_engine:
+            models_trained.append(ppo_engine)
+    if orderbook_status is not None and orderbook_status.get("status") == "complete":
+        models_trained.append("LightGBM Orderbook 1m")
+
     report = {
-        "status": "complete", "profile": profile_id, "profile_label": profile["description"],
-        "ts": iso(datetime.now(UTC).timestamp()), "source": BINANCE if csv_path is None else "user_csv",
-        "features": list(FEATURES), "risk": asdict(Risk()), "initial_eur": 25,
-        "markets": evaluated, "qualified": any(item["qualified"] for item in evaluated),
+        "status": "complete",
+        "profile": profile_id,
+        "profile_label": profile["description"],
+        "ts": iso(datetime.now(UTC).timestamp()),
+        "source": BINANCE if csv_path is None else "user_csv",
+        "scope": scope if csv_path is None else "user_csv",
+        "venues_covered": list(venues_covered),
+        "models_trained": models_trained,
+        "realtime_context": realtime_context,
+        "deep_models": deep_models,
+        "features": list(FEATURES),
+        "risk": asdict(Risk()),
+        "initial_eur": 25,
+        "markets": evaluated,
+        "qualified": any(item["qualified"] for item in evaluated),
         "assumptions": ("Zeitlich getestete Schlusskurssignale mit Ausführung zum nächsten Eröffnungskurs. "
                         "Historische Orderbuch- und Nachrichtenfelder bleiben bei Bedarf leer. "
                         "Der Endwert bewertet Restbestände nach modellierten Verkaufskosten."),
     }
-    atomic_write(directory / f"{profile_id}.json", json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
+    if orderbook_status is not None:
+        report["orderbook"] = orderbook_status
+
+    emit("cleanup", 96, total_steps, max(1, total_steps), None)
+    report_filename = f"{profile_id}.json"
+    removed_count = _gc_artifacts(directory, report, report_filename)
+    report["cleanup"] = {**staging_audit, "artifact_gc_deleted": removed_count}
+    atomic_write(directory / report_filename, json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
+    emit("complete", 100, total_steps, max(1, total_steps), None)
     return report
 
 
@@ -158,6 +326,10 @@ def main():
     parser.add_argument("--csv", type=Path)
     parser.add_argument("--rules", type=Path, help="JSON mit step, min_base und min_quote als Dezimalstrings")
     parser.add_argument("--sentiment", type=Path, help="JSONL aus der FinBERT-Pipeline für genau diesen Markt")
+    parser.add_argument("--scope", choices=("core", "all_markets", "orderbook"), default="core")
+    parser.add_argument("--all-models", action="store_true")
+    parser.add_argument("--data-dir", type=Path, default=None)
+    parser.add_argument("--live-quotes-stdin", action="store_true")
     args = parser.parse_args()
     rules = json.loads(args.rules.read_text(encoding="utf-8")) if args.rules else None
     news = ()
@@ -166,8 +338,29 @@ def main():
         if not args.csv:
             parser.error("--sentiment benötigt eine symbolbezogene --csv")
         news = read_scores(args.sentiment)
-    report = run(args.output, profile_id=args.profile, csv_path=args.csv, rules=rules, news=news)
-    print(json.dumps({k: report[k] for k in ("status", "profile", "ts", "qualified")}), flush=True)
+    live_quotes = ()
+    if args.live_quotes_stdin:
+        raw = sys.stdin.read().strip()
+        if raw:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                live_quotes = tuple(parsed)
+    report = run(
+        args.output,
+        profile_id=args.profile,
+        csv_path=args.csv,
+        rules=rules,
+        news=news,
+        scope=args.scope,
+        train_all=args.all_models,
+        data_dir=args.data_dir,
+        live_quotes=live_quotes,
+        progress=lambda event: print(json.dumps(event, ensure_ascii=False), flush=True),
+    )
+    print(json.dumps({
+        k: report[k]
+        for k in ("status", "profile", "scope", "ts", "qualified", "venues_covered", "models_trained", "cleanup")
+    }, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":

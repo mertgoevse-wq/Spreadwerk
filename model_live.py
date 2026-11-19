@@ -25,9 +25,15 @@ class LiveFeatures:
         self.test = None
         self.samples = 0
         self.labeled = 0
+        self.multi_venue_quotes = 0
         self.probes = deque(maxlen=64)
 
     def observe(self, row):
+        if "multi_venue_quotes" in row:
+            raw_count = row["multi_venue_quotes"]
+            if (isinstance(raw_count, (int, float)) and not isinstance(raw_count, bool)
+                    and math.isfinite(raw_count) and raw_count >= 0):
+                self.multi_venue_quotes = int(raw_count)
         timestamp = int(row["second"])
         source_ts = float(row.get("source_ts") or 0)
         if not source_ts or not -1 <= timestamp - source_ts <= 3:
@@ -90,6 +96,7 @@ class LiveFeatures:
     def status(self, state, action, confidence):
         return {"status": state, "action": LABELS[action], "confidence": round(confidence, 4),
                 "samples": self.samples, "labeled": self.labeled, "validation": self.test,
+                "multi_venue_quotes": self.multi_venue_quotes,
                 "latency_ms": round(median(self.probes), 4) if self.probes else None, "mode": "SHADOW"}
 
 

@@ -39,11 +39,15 @@ def status(snapshot):
 def research(snapshot):
     state = obj(snapshot.get("research"))
     report = obj(state.get("report"))
-    model_study_state = obj(obj(snapshot.get("strategy")).get("history")).get("status")
+    history = obj(obj(snapshot.get("strategy")).get("history"))
+    model_study_state = history.get("status")
+    strategy_report = obj(history.get("report"))
+    strategy_cleanup = {**obj(strategy_report.get("cleanup")), **obj(history.get("cleanup"))}
+    cleanup_counts = counts(strategy_cleanup, "deleted", "remaining")
     activity = state.get("status")
     evidence = report.get("evidence")
     states = ("idle", "running", "complete", "error")
-    return {
+    result = {
         "status": activity if activity in states else "unknown",
         "model_study_status": model_study_state if model_study_state in states else "unavailable",
         "saved_report_available": bool(report),
@@ -53,6 +57,17 @@ def research(snapshot):
                  "paper_positive_after_delay"),
         "progress": counts(obj(state.get("progress")), "completed", "total"),
     }
+    if "deleted" in cleanup_counts:
+        result["cleanup_deleted"] = cleanup_counts["deleted"]
+    if "remaining" in cleanup_counts:
+        result["cleanup_remaining"] = cleanup_counts["remaining"]
+    if isinstance(strategy_report.get("markets"), list):
+        result["strategy_markets"] = len(strategy_report["markets"])
+    if isinstance(strategy_report.get("venues_covered"), list):
+        result["strategy_venues"] = len(strategy_report["venues_covered"])
+    if isinstance(strategy_report.get("models_trained"), list):
+        result["strategy_models"] = len(strategy_report["models_trained"])
+    return result
 
 
 def qualification(snapshot):
@@ -178,7 +193,7 @@ def rpc(message, port, paper_control):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=8765, help="Spreadwerk's loopback dashboard port")
+    parser.add_argument("--port", type=int, default=8766, help="Spreadwerk's loopback dashboard port")
     parser.add_argument("--allow-paper-control", action="store_true", help="Publish the optional paper model study tool")
     args = parser.parse_args()
     port = args.port

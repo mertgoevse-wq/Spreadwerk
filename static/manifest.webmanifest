@@ -1,0 +1,20 @@
+{
+  "name": "Spreadwerk · KI-Trading & Paper-Arbitrage",
+  "short_name": "Spreadwerk",
+  "description": "Lokales Spielgeld-Dashboard für Euro-Kryptomärkte, Paper-Arbitrage und CPU-KI-Modelllabor.",
+  "lang": "de",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d151d",
+  "theme_color": "#9bf1c8",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230d151d'/%3E%3Crect x='14' y='24' width='8' height='22' rx='3' transform='skewX(-18)' fill='%239bf1c8'/%3E%3Crect x='29' y='14' width='8' height='36' rx='3' transform='skewX(-18)' fill='%239bf1c8'/%3E%3Crect x='44' y='28' width='8' height='16' rx='3' opacity='0.6' transform='skewX(-18)' fill='%239bf1c8'/%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

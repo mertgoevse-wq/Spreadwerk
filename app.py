@@ -1,6 +1,7 @@
 """Spreadwerk's loopback dashboard and paper trading coordinator."""
 import argparse
 import gzip
+import inspect
 import json
 import logging
 import os
@@ -12,10 +13,12 @@ import webbrowser
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from math import isfinite
 from pathlib import Path
 from threading import Event, RLock, Thread, Timer
 from urllib.error import URLError
 from urllib.request import urlopen
+from uuid import uuid4
 
 from arbitrage import WATCH_FEES_BPS, PaperArbitrage
 from market import VENUES, MarketFeed
@@ -33,7 +36,24 @@ STATIC = {
     "/style.css": ("style.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
     "/workbench.js": ("workbench.js", "text/javascript"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
 }
+AGENT_MODELS = (
+    {"id": "spreadwerk-operator", "object": "model", "owned_by": "spreadwerk"},
+    {"id": "spreadwerk-ml-lab", "object": "model", "owned_by": "spreadwerk"},
+    {"id": "spreadwerk-arbitrage", "object": "model", "owned_by": "spreadwerk"},
+)
+_AGENT_COMMANDS = {
+    "start_paper": ("/api/run", {"running": True}),
+    "pause_paper": ("/api/run", {"running": False}),
+    "start_qualification": ("/api/qualification", {"running": True}),
+    "pause_qualification": ("/api/qualification", {"running": False}),
+    "start_research": ("/api/research", {}),
+}
+_AGENT_COMMAND_RE = re.compile(
+    r"\b(train_models|start_paper|pause_paper|start_qualification|pause_qualification|start_research)\b"
+)
+_STRATEGY_SCOPES = {"core", "all_markets", "orderbook"}
 LOG = logging.getLogger("spreadwerk")
 REPORT_FIELDS = ("timestamp", "message", "evidence", "markets", "observations", "training_rows",
                  "holdout_rows", "training_dates", "holdout_dates", "holdout_signals",
@@ -104,6 +124,63 @@ def open_running_dashboard(url):
 def available_sample_day():
     day = (datetime.now(UTC) - timedelta(hours=5, days=1)).date()
     return day.replace(day=1).isoformat()
+
+
+def _extract_message_text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(
+            part["text"]
+            for part in content
+            if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str)
+        )
+    return ""
+
+
+def _parse_agent_command(text):
+    decoder = json.JSONDecoder()
+    checked = 0
+    for idx, char in enumerate(text):
+        if char != "{":
+            continue
+        checked += 1
+        if checked > 16:
+            break
+        try:
+            payload, _ = decoder.raw_decode(text, idx)
+        except ValueError:
+            continue
+        if isinstance(payload, dict) and "command" in payload:
+            cmd = payload.get("command")
+            if cmd == "train_models":
+                scope = payload.get("scope", "all_markets")
+                all_models = payload.get("all_models", True)
+                if scope not in _STRATEGY_SCOPES or type(all_models) is not bool:
+                    return ("invalid", str(cmd), None)
+                return ("train_models", "/api/strategy", {"scope": scope, "all_models": all_models})
+            if isinstance(cmd, str) and cmd in _AGENT_COMMANDS:
+                path, args = _AGENT_COMMANDS[cmd]
+                return (cmd, path, dict(args))
+            return ("unsupported", str(cmd), None)
+
+    lowered = text.casefold()
+    match = _AGENT_COMMAND_RE.search(lowered)
+    if match:
+        cmd = match.group(1)
+        if cmd == "train_models":
+            return ("train_models", "/api/strategy", {"scope": "all_markets", "all_models": True})
+        path, args = _AGENT_COMMANDS[cmd]
+        return (cmd, path, dict(args))
+    if "alle modelle trainieren" in lowered or "alle ki-modelle trainieren" in lowered:
+        return ("train_models", "/api/strategy", {"scope": "all_markets", "all_models": True})
+    return None
+
+
+def _finite_or_none(value, digits=None):
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value):
+        return round(float(value), digits) if digits is not None else float(value)
+    return None
 
 
 class Application:
@@ -455,8 +532,12 @@ class Application:
                     return 503, {"message": "Prüfkonto momentan nicht erreichbar."}
             elif path == "/api/research" and not data:
                 self._start_research("recent")
-            elif path == "/api/strategy" and not data:
-                self.models.request_history()
+            elif path == "/api/strategy" and set(data) <= {"scope", "all_models"}:
+                scope = data.get("scope", "all_markets")
+                all_models = data.get("all_models", True)
+                if scope not in _STRATEGY_SCOPES or type(all_models) is not bool:
+                    return 400, {"message": "Ungültige Aktion."}
+                self._start_strategy(scope, all_models)
             elif (path == "/api/sentiment" and set(data) == {"text"}
                   and isinstance(data["text"], str) and 0 < len(data["text"].strip()) <= 1000):
                 if not self.models.request_sentiment(data["text"].strip()):
@@ -492,6 +573,251 @@ class Application:
             else:
                 return 400, {"message": "Ungültige Aktion."}
             return 202, {"ok": True}
+
+    def _start_strategy(self, scope, all_models):
+        live_quotes = list(self.frame.get("quotes", []))
+        request_fn = self.models.request_history
+        try:
+            params = inspect.signature(request_fn).parameters
+        except (TypeError, ValueError):
+            params = {}
+        if any(param.kind == inspect.Parameter.VAR_KEYWORD for param in params.values()):
+            request_fn(scope=scope, all_models=all_models, live_quotes=live_quotes)
+            return
+        kwargs = {}
+        if "scope" in params:
+            kwargs["scope"] = scope
+        if "all_models" in params:
+            kwargs["all_models"] = all_models
+        if "live_quotes" in params:
+            kwargs["live_quotes"] = live_quotes
+        if kwargs:
+            request_fn(**kwargs)
+        else:
+            request_fn()
+
+    def _safe_agent_metrics(self, snap, action_info=None):
+        account = snap.get("account") or {}
+        qual = snap.get("qualification") or {}
+        qual_stats = qual.get("stats") or {}
+        qual_acc = qual.get("account") or {}
+        strategy = snap.get("strategy") or {}
+        history = strategy.get("history") or {}
+        report = history.get("report") if isinstance(history.get("report"), dict) else {}
+        cleanup = history.get("cleanup") or report.get("cleanup") or {}
+        live = strategy.get("live") or {}
+        sentiment = strategy.get("sentiment") or {}
+        research = snap.get("research") or {}
+        res_report = research.get("report") if isinstance(research.get("report"), dict) else {}
+        opps = snap.get("opportunities") or []
+        best_opp = max(opps, key=lambda item: item.get("net_bps", float("-inf")), default=None)
+
+        metrics = {
+            "app": "spreadwerk",
+            "mode": "PAPER_ONLY",
+            "paper_running": bool(snap.get("running")),
+            "venues_live": sum(
+                1 for status in (snap.get("venues") or {}).values()
+                if isinstance(status, str) and status.startswith("Live")
+            ),
+            "quotes_count": len(snap.get("quotes") or ()),
+            "account": {
+                "initial_eur": _finite_or_none(account.get("initial_eur"), 2),
+                "equity_eur": _finite_or_none(account.get("equity_eur"), 4),
+                "realized_eur": _finite_or_none(account.get("realized_eur"), 4),
+                "pnl_eur": _finite_or_none(account.get("pnl_eur"), 4),
+                "cash_eur": _finite_or_none(account.get("cash_eur"), 4),
+                "trade_count": account.get("trade_count", 0),
+                "max_drawdown_eur": _finite_or_none(account.get("max_drawdown_eur", 0.0), 4),
+                "max_drawdown_pct": _finite_or_none(account.get("max_drawdown_pct", 0.0), 4),
+                "blocked_by_cost_count": account.get("blocked_by_cost_count", 0),
+            },
+            "best_opportunity": {
+                "symbol": best_opp.get("symbol"),
+                "buy": best_opp.get("buy"),
+                "sell": best_opp.get("sell"),
+                "net_bps": _finite_or_none(best_opp.get("net_bps"), 2),
+                "eligible": bool(best_opp.get("eligible")),
+                "reason": best_opp.get("reason"),
+            } if isinstance(best_opp, dict) else None,
+            "qualification": {
+                "running": bool(qual.get("running")),
+                "aligned": bool(qual.get("aligned")),
+                "aligned_frames": qual_stats.get("aligned_frames", 0),
+                "closed_cycles": qual_stats.get("closed_cycles", 0),
+                "closed_cycle_net_eur": _finite_or_none(qual_stats.get("closed_cycle_net_eur", 0.0), 6),
+                "cycle_hurdle_bps": qual.get("cycle_hurdle_bps"),
+                "max_drawdown_eur": _finite_or_none(qual.get("max_drawdown_eur", 0.0), 4),
+                "trade_count": qual_acc.get("trade_count", 0),
+                "equity_eur": _finite_or_none(qual_acc.get("equity_eur"), 4),
+                "advantage_eur": _finite_or_none(qual.get("advantage_eur"), 6),
+            },
+            "strategy": {
+                "history_status": history.get("status", "idle"),
+                "scope": report.get("scope") if isinstance(report.get("scope"), str) else None,
+                "qualified": bool(report.get("qualified")) if report else False,
+                "markets_count": len(report.get("markets") or ()) if report else 0,
+                "venues_covered": [v for v in (report.get("venues_covered") or ()) if isinstance(v, str)][:12],
+                "models_trained": [m for m in (report.get("models_trained") or ()) if isinstance(m, str)][:12],
+                "cleanup": {
+                    key: cleanup[key]
+                    for key in ("created", "deleted", "recovered", "remaining", "verified", "artifact_gc_deleted")
+                    if key in cleanup and (isinstance(cleanup[key], (int, bool)))
+                } if isinstance(cleanup, dict) else None,
+                "live_status": live.get("status", "idle"),
+                "live_action": live.get("action"),
+                "live_samples": live.get("samples"),
+                "live_labeled": live.get("labeled"),
+                "sentiment_status": sentiment.get("status", "idle"),
+                "sentiment_label": sentiment.get("label"),
+            },
+            "research": {
+                "status": research.get("status", "idle"),
+                "holdout_ready": bool(res_report.get("holdout_ready")) if res_report else False,
+                "training_rows": res_report.get("training_rows"),
+                "holdout_rows": res_report.get("holdout_rows"),
+                "holdout_signals": res_report.get("holdout_signals"),
+            },
+        }
+        if action_info is not None:
+            metrics["action"] = action_info
+        return metrics
+
+    @staticmethod
+    def _format_agent_reply(metrics):
+        acc = metrics["account"]
+        qual = metrics["qualification"]
+        strat = metrics["strategy"]
+        lines = []
+        action = metrics.get("action")
+        if action:
+            if action.get("accepted"):
+                lines.append(
+                    f"Aktion '{action['command']}' im PAPER_ONLY-Modus bestätigt (HTTP {action['status']})."
+                )
+            else:
+                reason = action.get("message") or "nicht ausgeführt"
+                lines.append(
+                    f"Aktion '{action['command']}' im PAPER_ONLY-Modus abgelehnt ({reason})."
+                )
+        eq_text = f"{acc['equity_eur']:.2f} EUR" if acc["equity_eur"] is not None else "offen"
+        dd_eur = acc["max_drawdown_eur"] if acc["max_drawdown_eur"] is not None else 0.0
+        dd_pct = acc["max_drawdown_pct"] if acc["max_drawdown_pct"] is not None else 0.0
+        blocked = acc["blocked_by_cost_count"] if acc["blocked_by_cost_count"] is not None else 0
+        hurdle = qual["cycle_hurdle_bps"] if qual["cycle_hurdle_bps"] is not None else "-"
+        paper_state = "läuft" if metrics["paper_running"] else "pausiert"
+        qual_state = "läuft" if qual["running"] else "pausiert"
+        lines.append(
+            f"Spreadwerk (PAPER_ONLY): Paper-Simulation {paper_state}, Kontowert {eq_text}, "
+            f"{acc['trade_count']} Trades, Max-Drawdown {dd_eur:.2f} EUR "
+            f"({dd_pct:.2f} %), kostenblockiert {blocked}."
+        )
+        lines.append(
+            f"Qualifikation {qual_state} ({qual['closed_cycles']} Umläufe, "
+            f"Zyklus-Hürde {hurdle} Bp.). "
+            f"ML-Labor: {strat['history_status']} ({strat['markets_count']} Märkte), "
+            f"Live-Schattenmodell: {strat['live_status']}."
+        )
+        lines.append("```json\n" + json.dumps(metrics, ensure_ascii=False, allow_nan=False) + "\n```")
+        return "\n".join(lines)
+
+    def agent_api_completion(self, protocol, body, trusted_header=True):
+        if protocol not in ("openai", "anthropic"):
+            return 400, {"error": {"message": "Unbekanntes API-Protokoll."}}
+        if not isinstance(body, dict):
+            return 400, {"error": {"message": "Ungültige Anfrage."}}
+        if "system" in body and body["system"] is not None and not isinstance(body["system"], (str, list)):
+            return 400, {"error": {"message": "Ungültiger system-Parameter."}}
+        messages = body.get("messages")
+        if not isinstance(messages, list) or not messages:
+            return 400, {"error": {"message": "messages muss eine nicht-leere Liste sein."}}
+
+        user_text = ""
+        for message in messages:
+            if not isinstance(message, dict) or message.get("role") not in ("system", "developer", "user", "assistant"):
+                return 400, {"error": {"message": "Ungültiges Nachrichtenformat."}}
+            if message["role"] == "user":
+                user_text = _extract_message_text(message.get("content"))
+        if not user_text.strip():
+            return 400, {"error": {"message": "Letzte Benutzernachricht fehlt oder ist leer."}}
+
+        raw_model = body.get("model")
+        model = (
+            raw_model.strip()[:256]
+            if isinstance(raw_model, str) and raw_model.strip()
+            else "spreadwerk-operator"
+        )
+
+        action_info = None
+        parsed = _parse_agent_command(user_text)
+        if parsed is not None:
+            cmd_name, cmd_path, cmd_payload = parsed
+            if cmd_name in ("invalid", "unsupported"):
+                action_info = {
+                    "command": cmd_payload or cmd_name,
+                    "accepted": False,
+                    "mode": "PAPER_ONLY",
+                    "message": "Befehl im PAPER_ONLY-Modus nicht unterstützt.",
+                }
+            else:
+                if not trusted_header:
+                    return 403, {
+                        "error": {
+                            "type": "permission_error",
+                            "message": "Steuerbefehle erfordern einen vertrauenswürdigen lokalen Client.",
+                        }
+                    }
+                cmd_status, cmd_result = self.command(cmd_path, cmd_payload)
+                action_info = {
+                    "command": cmd_name,
+                    "accepted": cmd_status in (200, 202) and cmd_result.get("ok") is True,
+                    "status": cmd_status,
+                    "mode": "PAPER_ONLY",
+                    **({"message": cmd_result["message"]} if isinstance(cmd_result.get("message"), str) else {}),
+                }
+
+        try:
+            snap = self.snapshot()
+        except sqlite3.Error:
+            return 503, {"error": {"message": "Paper-Konto momentan nicht erreichbar."}}
+
+        metrics = self._safe_agent_metrics(snap, action_info=action_info)
+        reply_text = self._format_agent_reply(metrics)
+        prompt_tokens = max(1, len(user_text) // 4)
+        completion_tokens = max(1, len(reply_text) // 4)
+
+        if protocol == "anthropic":
+            return 200, {
+                "id": f"msg_{uuid4().hex[:24]}",
+                "type": "message",
+                "role": "assistant",
+                "model": model,
+                "content": [{"type": "text", "text": reply_text}],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {
+                    "input_tokens": prompt_tokens,
+                    "output_tokens": completion_tokens,
+                },
+            }
+        return 200, {
+            "id": f"chatcmpl-{uuid4().hex[:24]}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": reply_text},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": prompt_tokens + completion_tokens,
+            },
+        }
 
     def snapshot(self):
         with self.lock:
@@ -568,6 +894,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(503, {"message": "Paper-Konto momentan nicht erreichbar."})
         elif self.path == "/api/providers":
             self._json(200, self.server.application.providers.snapshot())
+        elif self.path == "/v1/models":
+            self._json(200, {"object": "list", "data": list(AGENT_MODELS)})
         elif self.path == "/api/catalog":
             with self.server.application.lock:
                 catalog = self.server.application.frame.get("catalog", [])
@@ -590,22 +918,47 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._json(404, {"message": "Seite nicht vorhanden."})
 
-    def do_POST(self):
-        if (self.headers.get("Host") != self._own_host()
-                or self.headers.get("Origin") not in (None, f"http://{self._own_host()}")
-                or self.headers.get("X-Bot-Request") != "1"
-                or self.headers.get_content_type() != "application/json"):
-            self._json(403, {"message": "Nur Anfragen der lokalen Oberfläche sind erlaubt."})
-            return
+    def _drain_body(self, limit=262_144):
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 4096:
+        except ValueError:
+            length = 0
+        if 0 < length <= limit:
+            try:
+                self.rfile.read(length)
+            except (OSError, ValueError, TimeoutError):
+                pass
+        elif length > limit:
+            self.close_connection = True
+
+    def do_POST(self):
+        agent_api = self.path in ("/v1/chat/completions", "/v1/messages")
+        if (self.headers.get("Host") != self._own_host()
+                or self.headers.get("Origin") not in (None, f"http://{self._own_host()}")
+                or (not agent_api and self.headers.get("X-Bot-Request") != "1")
+                or self.headers.get_content_type() != "application/json"):
+            self._drain_body()
+            self._json(403, {"message": "Nur Anfragen der lokalen Oberfläche sind erlaubt."})
+            return
+        max_length = 65_536 if agent_api else 4096
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= max_length:
+                self._drain_body()
                 raise ValueError
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise ValueError
         except (ValueError, TimeoutError):
             self._json(400, {"message": "Ungültiger JSON-Inhalt."})
+            return
+        if agent_api:
+            protocol = "anthropic" if self.path == "/v1/messages" else "openai"
+            trusted = self.headers.get("Origin") is None or self.headers.get("X-Bot-Request") == "1"
+            status, result = self.server.application.agent_api_completion(
+                protocol, body, trusted_header=trusted,
+            )
+            self._json(status, result)
             return
         status, result = self.server.application.command(self.path, body)
         self._json(status, result)
@@ -629,7 +982,7 @@ def single_workspace(path):
 
 def main():
     parser = argparse.ArgumentParser(description="Spreadwerk – lokale EUR-Arbitrage-Simulation")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
     parser.add_argument("--config", type=Path)
     parser.add_argument("--open", action="store_true", help="Dashboard im Browser öffnen")
