@@ -1530,8 +1530,18 @@ class Handler(BaseHTTPRequestHandler):
             with self.server.application.lock:
                 frame = dict(self.server.application.frame)
             self._json(200, self.server.application.autopilot.universe.snapshot(frame))
-        elif self.path == "/api/universe/broad":
-            self._json(200, broad_universe.snapshot(self.server.application.data_dir))
+        elif self.path == "/api/universe/broad" or self.path.startswith("/api/universe/broad?"):
+            query = parse_qs(urlsplit(self.path).query)
+            payload = broad_universe.snapshot(self.server.application.data_dir)
+            if "budget" in query:
+                try:
+                    payload = {**payload, "allocation": broad_universe.allocate(
+                        payload, query["budget"][0],
+                        max_markets=int(query.get("limit", ["50"])[0]),
+                        paper_only=query.get("paper", ["0"])[0] == "1")}
+                except (TypeError, ValueError) as exc:
+                    return self._json(400, {"message": str(exc)})
+            self._json(200, payload)
         elif self.path == "/api/champions":
             self._json(200, self.server.application.autopilot.champions.summary())
         elif self.path == "/api/lifecycle":

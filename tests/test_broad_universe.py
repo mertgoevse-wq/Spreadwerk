@@ -1,7 +1,7 @@
 """Broad market selection converts USDT/USDC volumes to EUR without hiding risk."""
 import unittest
 
-from broad_universe import build_snapshot
+from broad_universe import allocate, build_snapshot
 
 
 def pair(base, quote, status="TRADING"):
@@ -37,6 +37,19 @@ class BroadUniverseTests(unittest.TestCase):
         self.assertNotIn("HYPEUSDT", markets)
         self.assertNotIn("OLDEUR", markets)
         self.assertEqual(payload["summary"]["by_quote"]["EUR"], 1)
+
+    def test_allocation_splits_budget_and_flags_simulated_quotes(self):
+        payload = {"markets": [
+            {"symbol": "BTC", "pair": "BTCEUR", "quote": "EUR", "score": 100,
+             "execution": "native_eur", "paper_eligible": True},
+            {"symbol": "ETH", "pair": "ETHUSDT", "quote": "USDT", "score": 50,
+             "execution": "conversion_required", "paper_eligible": False},
+        ]}
+        result = allocate(payload, 1000, max_markets=2, max_share=0.4)
+        self.assertEqual(result["deployed_eur"], 733.33)
+        self.assertEqual({row["symbol"] for row in result["allocations"]}, {"BTC", "ETH"})
+        paper = allocate(payload, 1000, max_markets=2, max_share=0.8, paper_only=True)
+        self.assertEqual([row["symbol"] for row in paper["allocations"]], ["BTC"])
 
     def test_without_eurusdt_no_usdt_market_is_selected(self):
         info = {"symbols": [pair("BTC", "EUR"), pair("ETH", "USDT")]}

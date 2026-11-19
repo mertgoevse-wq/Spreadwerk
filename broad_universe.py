@@ -118,6 +118,39 @@ def _fetch(url):
         return json.loads(response.read())
 
 
+def allocate(payload, budget_eur, *, max_markets=50, max_share=0.05, min_ticket=1.0,
+             paper_only=False):
+    """Split a research budget across the broad list; execution stays simulated."""
+    try:
+        budget = float(budget_eur)
+    except (TypeError, ValueError):
+        raise ValueError("Budget muss eine Zahl sein.") from None
+    if not isfinite(budget) or not 10 <= budget <= 1_000_000:
+        raise ValueError("Budget muss zwischen 10 und 1.000.000 EUR liegen.")
+    markets = [row for row in (payload.get("markets") or [])
+               if not paper_only or row.get("paper_eligible")]
+    selected = markets[:max(1, min(int(max_markets), MAX_MARKETS))]
+    if not selected:
+        return {"budget_eur": budget, "deployed_eur": 0.0, "cash_eur": budget, "allocations": []}
+    weights = [max(1.0, float(row.get("score") or 0)) for row in selected]
+    total = sum(weights)
+    cap = budget * max(0.01, min(float(max_share), 1.0))
+    allocations = []
+    for row, weight in zip(selected, weights):
+        amount = min(cap, budget * weight / total)
+        amount = round(amount, 2)
+        if amount < min_ticket:
+            continue
+        allocations.append({
+            "symbol": row["symbol"], "pair": row["pair"], "quote": row["quote"],
+            "amount_eur": amount, "share": round(amount / budget, 4),
+            "execution": row["execution"], "paper_eligible": row["paper_eligible"],
+        })
+    deployed = round(sum(row["amount_eur"] for row in allocations), 2)
+    return {"budget_eur": budget, "deployed_eur": deployed,
+            "cash_eur": round(budget - deployed, 2), "allocations": allocations}
+
+
 def snapshot(data_dir, *, force=False):
     path = Path(data_dir) / "broad-universe.json"
     try:

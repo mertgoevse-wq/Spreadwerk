@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-11-19T22:38:53+00:00",
+ "generated_at": "2026-11-19T22:48:20+00:00",
  "root": "Tradingbot",
  "stats": {
   "modules": 85,
@@ -33,7 +33,7 @@
   {
    "id": "app.py",
    "kind": "module",
-   "lines": 1664,
+   "lines": 1674,
    "functions": [
     "numeric",
     "ai_config",
@@ -189,7 +189,7 @@
   {
    "id": "broad_universe.py",
    "kind": "module",
-   "lines": 149,
+   "lines": 182,
    "functions": [
     "_number",
     "_ticker_map",
@@ -197,6 +197,7 @@
     "_potential",
     "build_snapshot",
     "_fetch",
+    "allocate",
     "snapshot"
    ],
    "classes": [],
@@ -628,7 +629,7 @@
   {
    "id": "model_services.py",
    "kind": "module",
-   "lines": 778,
+   "lines": 777,
    "functions": [
     "ml_python",
     "_parse_iso_ts",
@@ -1386,7 +1387,7 @@
   {
    "id": "tests/test_broad_universe.py",
    "kind": "module",
-   "lines": 51,
+   "lines": 64,
    "functions": [
     "pair"
    ],
