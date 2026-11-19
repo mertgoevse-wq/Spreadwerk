@@ -88,3 +88,34 @@ class AutopilotApiTests(unittest.TestCase):
         payload = json.loads(raw)
         self.assertTrue(payload["ok"])
         self.assertFalse(payload["autopilot"]["enabled"])
+
+    def test_swarm_routes_are_local_and_active_archive_keeps_its_own_job(self):
+        self.application.research.update(status="running", progress={"percent": 23})
+        status, _, raw = self._request("GET", "/api/swarm")
+        self.assertEqual((status, json.loads(raw)["status"]), (200, "IDLE"))
+        start = {"action": "start", "candidate_budget": 5, "symbols": ["BTCEUR"]}
+        status, _, _ = self._request("POST", "/api/swarm", start, {"Origin": "https://example.org"})
+        self.assertEqual(status, 403)
+        status, _, raw = self._request("POST", "/api/swarm", start)
+        self.assertEqual(status, 202)
+        run_id = json.loads(raw)["run_id"]
+        status, _, raw = self._request("GET", f"/api/swarm?run={run_id}")
+        self.assertEqual((status, json.loads(raw)["status"]), (200, "QUEUED"))
+        status, _, duplicate = self._request("POST", "/api/swarm", start)
+        self.assertEqual((status, json.loads(duplicate)["run_id"]), (202, run_id))
+        status, _, _ = self._request("POST", "/api/swarm", {"action": "start"})
+        self.assertEqual(status, 409)
+        status, _, _ = self._request("POST", "/api/swarm", {"action": "cancel"})
+        self.assertEqual(status, 202)
+        self.assertEqual(self.application.autopilot.swarm.snapshot()["status"], "CANCELLED")
+        self.assertEqual(self.application.research["status"], "running")
+        self.assertFalse(self.application.research_cancel.is_set())
+
+    def test_mcp_http_lists_swarm_tools_and_terminates_notification(self):
+        status, _, raw = self._request("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        self.assertEqual(status, 200)
+        tools = json.loads(raw)["result"]["tools"]
+        self.assertIn("swarm_status", {tool["name"] for tool in tools})
+        self.assertIn("start_strategy_swarm", {tool["name"] for tool in tools})
+        status, _, raw = self._request("POST", "/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self.assertEqual((status, raw), (202, b""))

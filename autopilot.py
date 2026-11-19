@@ -21,6 +21,7 @@ from jobs import (CANCELLED, COMPLETED, FAILED, PAUSED, QUEUED, RUNNING,
                   JobQueue)
 from lifecycle import Lifecycle
 from router import RouterError, TaskRouter
+from swarm_lab import SwarmLab
 from universe import Universe
 
 CYCLE_JOBS = (
@@ -79,6 +80,7 @@ class Autopilot:
         self.router = router or TaskRouter(self.data_dir, app.providers)
         self.champions = champions or ChampionStore(self.data_dir / "models")
         self.universe = Universe(self.data_dir)
+        self.swarm = SwarmLab(self.data_dir)
         self.stop_event = Event()
         self.thread = None
         self.lock = Lock()
@@ -167,6 +169,8 @@ class Autopilot:
     # ---------------------------------------------------------------- worker
     def _worker(self):
         while not self.stop_event.is_set():
+            if self.swarm.pending() and self._run_swarm_if_idle():
+                continue
             if not self.enabled:
                 self.stop_event.wait(2)
                 continue
@@ -194,6 +198,8 @@ class Autopilot:
                     while (not self.stop_event.is_set() and self.enabled
                            and time() < self._cooldown_until):
                         self.stop_event.wait(5)
+                        if self.swarm.pending() and self._run_swarm_if_idle():
+                            break
                     if self.enabled and not self.stop_event.is_set():
                         self.start_cycle()
                 else:
@@ -204,6 +210,21 @@ class Autopilot:
                 self.stop_event.wait(2)
                 continue
             self._execute(job)
+
+    def _run_swarm_if_idle(self):
+        lock = getattr(self.app, "lock", None)
+        with (lock if lock is not None else nullcontext()):
+            archive_busy = self._research_state().get("status") == "running"
+            models_busy = (self._models().get("history") or {}).get("status") == "running"
+            if archive_busy or models_busy:
+                self.swarm.waiting()
+                return False
+            catalog = list(getattr(self.app, "frame", {}).get("catalog") or ())
+            run = self.swarm.claim_pending()
+        if run is None:
+            return False
+        self.swarm.run_claimed(run, catalog, self.stop_event.is_set)
+        return True
 
     def _execute(self, job):
         self.queue.event(job["id"], job["cycle_id"], "info", f"{job['kind']} gestartet.")

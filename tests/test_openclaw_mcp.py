@@ -88,7 +88,7 @@ class MCPTest(TestCase):
         init, catalog = self.rpc(("tools/list", {}))
         self.assertEqual(init["result"]["protocolVersion"], "2025-11-25")
         tools = catalog["result"]["tools"]
-        self.assertEqual([tool["name"] for tool in tools], ["status", "research", "qualification"])
+        self.assertEqual([tool["name"] for tool in tools], ["status", "research", "qualification", "swarm_status"])
         self.assertTrue(all(tool["annotations"]["readOnlyHint"] for tool in tools))
         self.assertEqual(self.server.paths, [])
 
@@ -166,6 +166,17 @@ class MCPTest(TestCase):
         serialized = json.dumps(reply)
         for secret in ("SENSITIVE_PROMPT", "888.1243"):
             self.assertNotIn(secret, serialized)
+
+    def test_swarm_tools_limit_output_and_require_control_for_start(self):
+        self.server.state["swarm"] = {"status": "RUNNING", "totals": {"screened": 50, "failed": 0}, "error": "PRIVATE"}
+        call = ("tools/call", {"name": "start_strategy_swarm"})
+        _, status, denied = self.rpc(("tools/call", {"name": "swarm_status"}), call)
+        self.assertEqual(status["result"]["structuredContent"],
+                         {"status": "RUNNING", "mode": "PAPER_ONLY", "screened": 50, "failed": 0})
+        self.assertEqual(denied["error"]["code"], -32602)
+        _, accepted = self.rpc(call, paper_control=True)
+        self.assertTrue(accepted["result"]["structuredContent"]["accepted"])
+        self.assertEqual(self.server.posts, [("/api/swarm", "1", "application/json", b'{"action":"start"}')])
 
     def test_default_port_is_8766(self):
         seen_ports = []

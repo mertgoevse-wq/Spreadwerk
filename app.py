@@ -17,6 +17,7 @@ from math import isfinite
 from pathlib import Path
 from threading import Event, RLock, Thread, Timer
 from urllib.error import URLError
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 from uuid import uuid4
 
@@ -64,6 +65,8 @@ _AGENT_COMMANDS = {
     "start_research": ("/api/research", {}),
     "start_autopilot": ("/api/autopilot", {"action": "start"}),
     "stop_autopilot": ("/api/autopilot", {"action": "stop"}),
+    "start_swarm": ("/api/swarm", {"action": "start"}),
+    "stop_swarm": ("/api/swarm", {"action": "cancel"}),
 }
 _AGENT_COMMAND_RE = re.compile(
     r"\b(train_models|start_paper|pause_paper|start_qualification|pause_qualification|start_research|"
@@ -345,6 +348,7 @@ class Application:
                             and time.monotonic() >= self.next_ai):
                         self._automatic_ai()
                     if (self.optimizer["enabled"] and not self.autopilot.enabled
+                            and not self.autopilot.swarm.running.is_set()
                             and time.monotonic() >= self.next_research_check
                             and frame.get("catalog") and self.research["status"] != "running"):
                         self.next_research_check = time.monotonic() + 600
@@ -860,6 +864,24 @@ class Application:
         except Exception as exc:
             return 502, {"message": str(exc)[:500]}
 
+    def swarm_command(self, data):
+        try:
+            action = data.get("action")
+            if action == "start" and set(data) <= {"action", "candidate_budget", "symbols", "start", "end"}:
+                run_id = self.autopilot.swarm.start(**{key: value for key, value in data.items() if key != "action"})
+                self.autopilot.start_worker()
+                return 202, {"ok": True, "run_id": run_id}
+            if data == {"action": "cancel"}:
+                return 202, {"ok": True, "cancelled": self.autopilot.swarm.cancel()}
+            return 400, {"message": "Unbekannte Schwarm-Aktion."}
+        except ValueError as exc:
+            return 400, {"message": str(exc)}
+        except RuntimeError as exc:
+            return 409, {"message": str(exc)}
+        except sqlite3.Error:
+            LOG.exception("Schwarm-Auftrag fehlgeschlagen")
+            return 503, {"message": "Schwarm-Labor momentan nicht erreichbar."}
+
     def command(self, path, data):
         if path.startswith("/api/providers/"):
             return self.provider_command(path, data)
@@ -869,7 +891,12 @@ class Application:
             return self.lifecycle_command(data)
         if path == "/api/router":
             return self.router_command(data)
+        if path == "/api/swarm":
+            return self.swarm_command(data)
         with self.lock:
+            if (self.autopilot.swarm.running.is_set()
+                    and (path in ("/api/research", "/api/strategy") or path == "/api/optimize" and "scope" in data)):
+                return 409, {"message": "Ein Schwarm-Lauf belegt das Archiv- und Trainingsfenster."}
             if path == "/api/run" and data.keys() == {"running"} and type(data["running"]) is bool:
                 if data["running"] and self.error:
                     return 409, {"message": self.error}
@@ -1078,6 +1105,7 @@ class Application:
             "candidate": champion.get("symbol"),
             "candidate_score_eur": _finite_or_none(champion.get("score_eur"), 4),
         }
+        metrics["swarm"] = openclaw_mcp.swarm_status(snap)
         if action_info is not None:
             metrics["action"] = action_info
         return metrics
@@ -1245,6 +1273,7 @@ class Application:
                         allocation=allocation_snap,
                         live_gate=live_gate_snap,
                         autopilot=self.autopilot.snapshot(),
+                        swarm=self.autopilot.swarm.snapshot(),
                         universe=self.autopilot.universe.snapshot(universe_frame),
                         lifecycle=self.autopilot.lifecycle.snapshot(),
                         champions=self.autopilot.champions.summary())
@@ -1271,9 +1300,17 @@ class Handler(BaseHTTPRequestHandler):
         compressed = len(body) > 16_384 and accept_gzip
         if compressed:
             body = gzip.compress(body, compresslevel=1)
+        chunked = self.path == "/mcp" and self.request_version == "HTTP/1.1"
+        if chunked:
+            self.protocol_version = "HTTP/1.1"
+            self.close_connection = True
         self.send_response(status)
         self.send_header("Content-Type", f"{mime}; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
+        if chunked:
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Connection", "close")
+        else:
+            self.send_header("Content-Length", str(len(body)))
         if compressed:
             self.send_header("Content-Encoding", "gzip")
             self.send_header("Vary", "Accept-Encoding")
@@ -1285,7 +1322,12 @@ class Handler(BaseHTTPRequestHandler):
                          "object-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'")
         self.end_headers()
         try:
-            self.wfile.write(body)
+            if chunked:
+                if body:
+                    self.wfile.write(f"{len(body):x}\r\n".encode("ascii") + body + b"\r\n")
+                self.wfile.write(b"0\r\n\r\n")
+            else:
+                self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             pass
 
@@ -1296,6 +1338,33 @@ class Handler(BaseHTTPRequestHandler):
 
     def _own_host(self):
         return f"{HOST}:{self.server.server_port}"
+
+    def _swarm_status(self):
+        try:
+            params = parse_qs(urlsplit(self.path).query, strict_parsing=True, max_num_fields=2)
+            if set(params) - {"run", "market"} or any(len(values) != 1 for values in params.values()):
+                raise ValueError
+            run_id = params.get("run", [None])[0]
+            market = params.get("market", [None])[0]
+            if run_id and not re.fullmatch(r"[a-f0-9]{32}", run_id):
+                raise ValueError
+            if market and not re.fullmatch(r"[A-Za-z]+:[A-Z0-9]{1,30}EUR", market):
+                raise ValueError
+            swarm = self.server.application.autopilot.swarm
+            if market:
+                result = swarm.market_report(market, run_id=run_id)
+            else:
+                result = swarm.snapshot(run_id=run_id, details=True)
+                if run_id and result["status"] == "IDLE":
+                    result = None
+            if result is None:
+                self._json(404, {"message": "Bericht nicht gefunden."})
+            else:
+                self._json(200, result)
+        except ValueError:
+            self._json(400, {"message": "Ungültige Schwarm-Abfrage."})
+        except sqlite3.Error:
+            self._json(503, {"message": "Schwarm-Labor momentan nicht erreichbar."})
 
     def do_GET(self):
         if self.headers.get("Host") != self._own_host():
@@ -1324,6 +1393,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._reply(200, report, "application/json")
         elif self.path == "/api/autopilot":
             self._json(200, self.server.application.autopilot.snapshot())
+        elif self.path == "/api/swarm" or self.path.startswith("/api/swarm?"):
+            self._swarm_status()
         elif self.path == "/api/autopilot/report":
             try:
                 report = (self.server.application.data_dir / "autopilot" / "latest.json").read_bytes()

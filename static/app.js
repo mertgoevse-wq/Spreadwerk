@@ -662,6 +662,46 @@ function renderAutopilot() {
     }
 }
 
+function renderSwarm() {
+    const run = state.swarm;
+    const button = byId("swarm-run");
+    if (!run) {
+        button.disabled = true;
+        setText("swarm-status", "Der laufende Dienst stellt das Schwarm-Labor noch nicht bereit.");
+        return;
+    }
+    const active = ["QUEUED", "RUNNING", "CANCELLING"].includes(run.status);
+    const progress = run.progress || {};
+    const totals = run.totals || {};
+    const total = progress.markets_total || 0;
+    const marketProgress = (progress.evaluation?.percent || 0) / 100;
+    button.disabled = busy || !connected || run.status === "CANCELLING";
+    button.textContent = active ? "Schwarm anhalten" : "Schwarm starten";
+    byId("swarm-meter").value = total ? 100 * ((progress.markets_completed || 0) + marketProgress) / total : 0;
+    const phases = { IDLE: `${decimal.format(run.candidate_budget_default)} Varianten eingeplant pro Lauf`,
+        QUEUED: "Eingeplant", RUNNING: "Läuft", CANCELLING: "Wird angehalten",
+        COMPLETE: "Abgeschlossen", PARTIAL: "Teilweise abgeschlossen", NO_EVIDENCE: "Keine auswertbaren Ergebnisse",
+        FAILED: "Fehlgeschlagen", CANCELLED: "Angehalten" };
+    setText("swarm-status", [phases[run.status], active && progress.message, run.error].filter(Boolean).join(" · "));
+    const detail = byId("swarm-data");
+    detail.hidden = !run.id;
+    const counts = progress.evaluation?.counts || {};
+    const currentScreened = active && totals.markets === progress.markets_completed ? counts.screened || 0 : 0;
+    const screened = (totals.screened || 0) + currentScreened;
+    const coverage = active && progress.requested_start && progress.requested_end
+        ? `${progress.requested_start} bis ${progress.requested_end} (exklusiv)`
+        : run.observed_from && run.observed_until ? `${run.observed_from} bis ${run.observed_until} (exklusiv)` : "";
+    setText("swarm-data", [active && progress.market, coverage,
+        total && `${totals.markets || 0}/${total} Märkte bearbeitet`,
+        ...(run.request ? [`${decimal.format(screened)}/${decimal.format(run.request.candidate_budget)} gesichtet`,
+            `${totals.finalists || 0} Finalisten · ${totals.holdout_evaluated || 0} im Abschlusstest`] : []),
+        totals.holdout_evaluated && `${totals.passed_at_25} bestehen bei 25 €`,
+        totals.reused && `${totals.reused} frühere Ergebnisse wiederverwendet`].filter(Boolean).join(" · "));
+    const report = byId("swarm-report");
+    report.hidden = !run.id;
+    if (run.id) report.href = `/api/swarm?run=${encodeURIComponent(run.id)}`;
+}
+
 function render() {
     const now = nowSeconds();
     const quotes = (state?.quotes || []).filter(validQuote);
@@ -686,6 +726,7 @@ function render() {
     byId("run-button").disabled = busy || !connected || !canRun;
     renderAccount(account);
     renderAutopilot();
+    renderSwarm();
     renderVenues(quotes, freshQuotes, account);
     renderOpportunities(new Set(freshQuotes.map((quote) => quote.venue)).size > 1 ? (state.opportunities || []) : []);
     renderTools();
@@ -778,6 +819,11 @@ byId("autopilot-button").addEventListener("click", () => {
     const enabled = Boolean(state.autopilot && state.autopilot.enabled);
     act("/api/autopilot", { action: enabled ? "stop" : "start", scope: "core", all_models: false, continuous: true },
         enabled ? "Autopilot gestoppt." : "Autopilot gestartet.");
+});
+byId("swarm-run").addEventListener("click", () => {
+    const stopping = ["QUEUED", "RUNNING"].includes(state.swarm.status);
+    act("/api/swarm", { action: stopping ? "cancel" : "start" },
+        stopping ? "Schwarm wird angehalten." : "Schwarm eingeplant.");
 });
 byId("research-button").addEventListener("click", () =>
     act("/api/optimize", { scope: byId("research-scope").value }, "Spielgeld-Selbstoptimierung gestartet."));

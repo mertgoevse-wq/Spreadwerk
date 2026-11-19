@@ -9,6 +9,8 @@ Spreadwerk ist eine lokale Spielgeld-, Paper-Arbitrage-, Mikro-Kapital- und CPU-
 3. **ML-Umgebung**: Für LightGBM, PyTorch LSTM, FinRL/PPO und FinBERT einmalig `Spreadwerk-ML.cmd` ausführen (Python 3.12 CPU in `.venv-ml`).
 4. **Getrennte Vorschau**: `Spreadwerk.cmd --port 8767 --data-dir data/preview` nutzt einen eigenen Datenordner, ohne die Hauptinstanz zu stören.
 
+**Strategie-Schwarm** im KI-Labor startet einen lokalen Paper-Backtest mit bis zu 300.000 Konfigurationen im Standardlauf. Datenquellen, Fortschritt, Gebühren und Abschlusstests sind im [Schwarm-Labor](docs/SWARM_LAB.md) dokumentiert.
+
 ## Paper-Arbitrage (25 €) & Live-Prüfkonto
 
 - **Hauptkonto (`data/paper.db`)**: Startet mit je 12,50 € auf Kraken und Coinbase, baut auf Coinbase einmalig einen virtuellen Startbestand auf und prüft nach zwei frischen Kursbestätigungen auf Netto-Spreads nach Gebühren (`0,80 %` Kraken, `0,60 %` Coinbase, `0,05 %` Slippage und Nettopuffer). Zusätzlich werden `max_drawdown_pct`, `max_drawdown_eur` und `blocked_by_cost_count` ausgewiesen.

@@ -18,7 +18,7 @@ if /i "%~1"=="--browser" goto browser
 if /i "%~1"=="--open" goto browser
 if /i "%~1"=="--help" goto browser
 
-"%SW_PYTHON%" -c "from importlib.metadata import version; from websockets.sync.client import connect; import webview; assert 15 <= int(version('websockets').split('.')[0]) < 18; assert version('pywebview') == '6.2.1'" >nul 2>&1
+"%SW_PYTHON%" -c "from importlib.metadata import version; from websockets.sync.client import connect; import numpy, webview; assert 15 <= int(version('websockets').split('.')[0]) < 18; assert version('pywebview') == '6.2.1'" >nul 2>&1
 if errorlevel 1 (
     echo Spreadwerk richtet einmalig die Desktop-Bibliotheken ein ...
     "%SW_PYTHON%" -m pip install -r requirements-desktop.txt
@@ -30,7 +30,7 @@ if errorlevel 1 goto failed
 exit /b 0
 
 :browser
-"%SW_PYTHON%" -c "from importlib.metadata import version; from websockets.sync.client import connect; assert 15 <= int(version('websockets').split('.')[0]) < 18" >nul 2>&1
+"%SW_PYTHON%" -c "from importlib.metadata import version; from websockets.sync.client import connect; import numpy; assert 15 <= int(version('websockets').split('.')[0]) < 18" >nul 2>&1
 if errorlevel 1 (
     "%SW_PYTHON%" -m pip install -r requirements.txt
     if errorlevel 1 goto failed

@@ -23,6 +23,8 @@ Spreadwerk trennt Aufgaben explizit nach Latenz und Modellstärke:
 
 ## MCP-Werkzeuge (`openclaw_mcp.py` & `.agents/mcp.json`)
 
+Für das Schwarm-Labor meldet `swarm_status` Status und messbare Zähler. Mit aktivierter Paper-Steuerung plant `start_strategy_swarm` den lokalen Standardlauf ein. OpenAI- und Anthropic-kompatible Nachrichten können explizit `{"command":"start_swarm"}` oder `{"command":"stop_swarm"}` übergeben. [Schwarm-API und Datenquellen](SWARM_LAB.md)
+
 | Werkzeug | Modus | Antwort |
 | --- | --- | --- |
 | `status` | Read-only | Paper-Modus (`PAPER_ONLY`), Laufstatus, Anzahl simulierter Trades, öffentliche Kursabdeckung |

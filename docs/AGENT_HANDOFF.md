@@ -2,6 +2,13 @@
 
 Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\Users\Win11 Pro\Documents\ChatGPT\Tradingbot`. Die vorherige [Freebuff-Übergabe](../FREEBUFF_HANDOFF.md) erklärt das bestehende Binance/Bitvavo-Prüfkonto. Die [MCP- und API-Anleitung](OPENCLAW.md) beschreibt OpenClaw, Codex, Claude und Freebuff; die [Modell- und API-Anleitung](ML_LAB.md) dokumentiert alle fünf KI-Architekturen, das Trainings-Register und den Allokator; die [Open-Source-Methodenrecherche](GITHUB_RESEARCH.md) ordnet Freqtrade/FreqAI, Hummingbot und FinRL ein.
 
+## Spreadwerk 3.0 · Strategie-Schwarm
+
+- [Schwarm-Labor](SWARM_LAB.md) dokumentiert den Einklick-Lauf, die vier öffentlichen EUR-Tagesdatenquellen, die Auswahl aus 300.000 Konfigurationen und die Loopback- und MCP-Schnittstellen. [Video-Auswertung](VIDEO_BPn8QK7epbs.md) belegt die Herkunft der ATR- und Grid-Varianten.
+- Der Schwarm und die bestehende Historienauswertung nutzen getrennte Daten. Der Schwarm wartet auf laufende Archiv- und Modelljobs. Fortschritt und marktspezifische Holdout-Sperren liegen in `data/swarm/ledger.db`. Ein weiterer Abschlusstest benötigt mindestens 32 neue geschlossene Tageskerzen, wenn das normale Fenster das bereits ausgewertete Intervall schneidet.
+- Port `8766` bediente beim Abnahmetest weiter den Archivlauf in `data`, zuletzt mit 112 von 288 Markt-Tagen. Die Tests des neuen Auftrags liefen auf separaten Loopback-Ports mit eigenen Datenordnern.
+- Zwei reale Probeläufe prüften je 300.000 BTC/EUR- und ETH/EUR-Konfigurationen. Der aktuelle ETH-Lauf erreichte 128 genaue Replays und 16 Abschlusstests aus vier Börsen. Kein Kandidat bestand die Weitergabe-Kriterien bei 25 €. Details stehen im [Abnahmebericht des Schwarm-Labors](SWARM_LAB.md#gemessene-probeläufe-am-19-november-2026).
+
 ## Aktueller Betrieb & Konsolidierung auf `main`
 
 - Alle Komponenten — Windows-Desktop (`Spreadwerk.cmd` / `desktop.py`), Browser- & PWA-Oberfläche (`/manifest.webmanifest`), Paper-Arbitrage (`arbitrage.py`), separates Prüfkonto (`qualification.py`), CPU-Modelllabor (`strategy_lab.py`, `model_experiments.py`, `model_services.py`), Mikro-Kapital-Allokator (`allocator.py`), 5-Gate-Schutzschleuse (`live_gate.py`), Multi-Rollen-Provider-Verwaltung (`provider_registry.py`, `model_advisor.py`), MCP-Server (`openclaw_mcp.py`) und lokale Agenten-API (`/v1/models`, `/v1/chat/completions`, `/v1/messages`) — sind im Branch `main` zusammengeführt.

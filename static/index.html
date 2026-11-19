@@ -433,6 +433,22 @@
                     <dl class="tool-report" id="strategy-summary"></dl>
                     <div id="strategy-results"></div>
 
+                    <section class="strategy-subpanel" id="swarm-panel" aria-labelledby="swarm-title">
+                        <div class="subpanel-head">
+                            <div>
+                                <h4 id="swarm-title">Strategie-Schwarm</h4>
+                                <p>Öffentliche EUR-Spotarchive · CPU-Backtests mit Spielgeld</p>
+                            </div>
+                            <button class="button secondary" type="button" id="swarm-run" disabled>Schwarm starten</button>
+                        </div>
+                        <div class="training-progress">
+                            <progress id="swarm-meter" max="100" value="0" aria-label="Schwarm-Fortschritt"></progress>
+                            <p id="swarm-status" class="status-copy" role="status">Verbindet …</p>
+                            <p id="swarm-data" class="status-copy" hidden></p>
+                            <p><a id="swarm-report" class="text-link" href="/api/swarm" hidden>Ergebnisse und Quellen (JSON)</a></p>
+                        </div>
+                    </section>
+
                     <div class="strategy-subpanel" id="strategy-ledger-panel">
                         <div class="subpanel-head">
                             <div>

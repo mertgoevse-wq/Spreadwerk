@@ -14,6 +14,7 @@ VENUES = ("Binance", "Bitstamp", "Bitvavo", "Coinbase", "Kraken")
 MAX_REQUEST = 65_536
 MAX_SNAPSHOT = 4_194_304
 STUDY_TOOL = "start_model_study"
+SWARM_TOOL = "start_strategy_swarm"
 DASHBOARD_ERRORS = (OSError, ValueError, EOFError, HTTPException, RecursionError, zlib.error)
 
 
@@ -23,6 +24,14 @@ def obj(value):
 
 def counts(value, *fields):
     return {name: value[name] for name in fields if type(value.get(name)) is int and value[name] >= 0}
+
+
+def swarm_status(snapshot):
+    swarm = obj(snapshot.get("swarm"))
+    states = ("IDLE", "QUEUED", "RUNNING", "CANCELLING", "CANCELLED", "COMPLETE", "PARTIAL", "NO_EVIDENCE", "FAILED")
+    return {"mode": "PAPER_ONLY", "status": swarm.get("status") if swarm.get("status") in states else "unknown",
+            **counts(obj(swarm.get("totals")), "markets", "bars", "screened", "finalists",
+                     "holdout_evaluated", "passed_at_25", "reused", "failed")}
 
 
 def status(snapshot):
@@ -103,6 +112,7 @@ TOOLS = {
     "status": (status, "Read Spreadwerk paper-simulation status, public feed coverage and simulated trade count."),
     "research": (research, "Read historical research activity, model study status and saved holdout replay-signal counts."),
     "qualification": (qualification, "Read separate forward paper qualification status, aligned frames, fills and closed cycles."),
+    "swarm_status": (swarm_status, "Read the CPU strategy swarm status and completed counts in PAPER_ONLY mode."),
 }
 
 
@@ -148,9 +158,10 @@ def tool_result(port, name):
         snapshot = load_snapshot(port)
     except DASHBOARD_ERRORS:
         return tool_error("Der lokale Spreadwerk-Paper-Status ist nicht erreichbar. Prüfe den Dashboard-Start und Port.")
-    if name == STUDY_TOOL:
+    if name in (STUDY_TOOL, SWARM_TOOL):
+        path, body = ("/api/swarm", b'{"action":"start"}') if name == SWARM_TOOL else ("/api/strategy", b"{}")
         try:
-            if dashboard_json(port, "/api/strategy", 202, body=b"{}").get("ok") is not True:
+            if dashboard_json(port, path, 202, body=body).get("ok") is not True:
                 raise ValueError("Unexpected response")
         except DASHBOARD_ERRORS:
             return tool_error("Der Studienstart wurde nicht bestätigt. Prüfe den Status im Spreadwerk-Dashboard.")
@@ -191,13 +202,18 @@ def rpc(message, port, paper_control):
                             for name, (_, description) in TOOLS.items()]}
         if paper_control:
             result["tools"].append({
+                "name": SWARM_TOOL, "inputSchema": schema,
+                "description": "Queue the local strategy swarm against public archives after an explicit user request. Paper research only.",
+                "annotations": {**hints, "readOnlyHint": False, "openWorldHint": True},
+            })
+            result["tools"].append({
                 "name": STUDY_TOOL, "inputSchema": schema,
                 "description": "Start Spreadwerk's historical paper model study after an explicit user request.",
                 "annotations": {**hints, "readOnlyHint": False, "idempotentHint": False, "openWorldHint": True},
             })
     elif method == "tools/call":
         name = params.get("name")
-        allowed = isinstance(name, str) and (name in TOOLS or (name == STUDY_TOOL and paper_control))
+        allowed = isinstance(name, str) and (name in TOOLS or (name in (STUDY_TOOL, SWARM_TOOL) and paper_control))
         if not allowed or params.get("arguments", {}) != {}:
             return failure(-32602, "Expected a listed tool with no arguments")
         result = tool_result(port, name)

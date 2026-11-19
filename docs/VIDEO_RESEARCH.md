@@ -4,9 +4,11 @@ Stand 19. November 2026. Die [Videoliste](video_research_manifest.csv) enthält 
 
 <!-- caption-checkpoint -->
 
-**100 Videos erfasst, 85 Transkripte abgerufen.** Für 5 Videos wurde das vollständige Transkript gelesen, für 26 wurden relevante Passagen gelesen. Bei 54 wurde der vollständige Text per Stichwortsuche gesichtet. Für 15 Videos liegt in diesem Stand kein lesbarer Text vor. Bei 10 davon war der CLI-Abruf noch nicht abgeschlossen.
+**100 Videos erfasst, 85 Transkripte abgerufen.** Für 6 Videos wurde das vollständige Transkript gelesen, für 25 wurden relevante Passagen gelesen. Bei 54 wurde der vollständige Text per Stichwortsuche gesichtet. Für 15 Videos liegt in diesem Stand kein lesbarer Text vor. Bei 10 davon war der CLI-Abruf noch nicht abgeschlossen.
 
 ## Ausgewertete Transkripte
+
+Für das Grid-Experiment von CoinCheck TV liegt eine [vollständige Transkript-Auswertung mit Zeitmarken](VIDEO_BPn8QK7epbs.md) vor.
 
 | Datum, Kanal und Video | Aussage im Transkript | Was sich für Spreadwerk daraus ableiten lässt |
 |---|---|---|
