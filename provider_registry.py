@@ -29,6 +29,12 @@ class Preset:
 
 
 PRESETS = {preset.id: preset for preset in (
+    Preset("freellmapi", "FreeLLMAPI", "http://localhost:3001/v1", False,
+           "Lokaler oder eigener FreeLLMAPI-Endpunkt (Standard http://localhost:3001/v1, editierbar). Schlüssel startet meist mit freellmapi-.",
+           "auto"),
+    Preset("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", True,
+           "OpenRouter-Gateway mit Gratis- (:free) und Cloud-Modellen.",
+           "openrouter/free"),
     Preset("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", True,
            "Der Modellkatalog ist öffentlich. Für Analysen brauchst du einen NVIDIA-API-Schlüssel."),
     Preset("bluesminds", "BluesMinds", "https://api.bluesminds.com/v1", True,
@@ -57,7 +63,14 @@ PRESETS = {preset.id: preset for preset in (
     Preset("custom", "Eigener Provider", "", hint="Verwende die Basisadresse einer OpenAI-kompatiblen API."),
 )}
 
-_FIXED_ENDPOINTS = {"nvidia", "bluesminds", "groq", "kilo", "openai", "gemini", "anthropic"}
+_FIXED_ENDPOINTS = {"openrouter", "nvidia", "bluesminds", "groq", "kilo", "openai", "gemini", "anthropic"}
+VALID_ROLES = ("fast_decision", "trainer", "analyst")
+_SAVE_ROLE_CHOICES = frozenset(VALID_ROLES) | {"both", "none", ""}
+_FAST_PRESETS = frozenset({"ollama", "bionic", "lmstudio", "openclaw"})
+_TRAINER_PRESETS = frozenset({
+    "openrouter", "nvidia", "freellmapi", "omniroute", "groq", "kilo", "openai", "anthropic", "gemini",
+})
+_CLOUD_GATEWAY_PRESETS = _TRAINER_PRESETS | {"bluesminds", "custom", "anthropic_custom"}
 _MAX_PROFILES = 64
 _MAX_FILE_BYTES = 1_048_576
 
@@ -104,12 +117,16 @@ def _text(value, limit: int) -> str:
     return value.strip()
 
 
-def _kilo_is_free(model_id: str, pricing) -> bool:
-    explicitly_free = model_id.endswith(":free") or model_id == "kilo-auto/free"
+def _is_free_model(model_id: str, pricing) -> bool:
+    explicitly_free = model_id.endswith(":free") or model_id in {"kilo-auto/free", "openrouter/free"}
     if not isinstance(pricing, dict):
         return explicitly_free
     try:
-        prices = {name: Decimal(str(value)) for name, value in pricing.items() if name != "discount"}
+        prices = {
+            name: Decimal(str(value))
+            for name, value in pricing.items()
+            if name != "discount" and value is not None
+        }
     except InvalidOperation:
         return False
     return (explicitly_free or {"prompt", "completion"} <= prices.keys()) and all(
@@ -124,6 +141,7 @@ class ProviderRegistry:
         self._profiles = {}
         self._keys = {}
         self._active = None
+        self._roles = {role: None for role in VALID_ROLES}
         self._read_failed = False
         self._load()
 
@@ -156,13 +174,23 @@ class ProviderRegistry:
             active = state["active"]
             if active is not None and active not in profiles:
                 raise ValueError
-            self._profiles, self._keys, self._active = profiles, keys, active
+            raw_roles = state.get("roles")
+            roles = {role: None for role in VALID_ROLES}
+            if raw_roles is not None:
+                if not isinstance(raw_roles, dict) or not set(raw_roles) <= set(VALID_ROLES):
+                    raise ValueError
+                for role in VALID_ROLES:
+                    assigned = raw_roles.get(role)
+                    if assigned is not None and assigned not in profiles:
+                        raise ValueError
+                    roles[role] = assigned
+            self._profiles, self._keys, self._active, self._roles = profiles, keys, active, roles
         except FileNotFoundError:
             pass
         except (OSError, ValueError, KeyError, TypeError, ProviderError, RecursionError):
             self._read_failed = True
 
-    def _write(self, profiles, active):
+    def _write(self, profiles, active, roles):
         if self._read_failed:
             raise ProviderError("Die Datei mit den Provider-Profilen konnte nicht gelesen werden.")
         temp_path = None
@@ -171,8 +199,17 @@ class ProviderRegistry:
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self._path.parent,
                                              prefix=".provider_profiles-", delete=False) as handle:
                 temp_path = Path(handle.name)
-                json.dump({"version": 1, "active": active, "profiles": list(profiles.values())}, handle,
-                          ensure_ascii=False, indent=2)
+                json.dump(
+                    {
+                        "version": 1,
+                        "active": active,
+                        "roles": dict(roles),
+                        "profiles": list(profiles.values()),
+                    },
+                    handle,
+                    ensure_ascii=False,
+                    indent=2,
+                )
                 handle.flush()
                 os.fsync(handle.fileno())
             # On Windows, another process may briefly open the file without allowing replacement.
@@ -194,13 +231,15 @@ class ProviderRegistry:
     def _public_profile(self, profile: dict) -> dict:
         info = {field: profile[field] for field in ("id", "label", "preset", "base_url", "model")}
         info["key_set"] = bool(self._keys.get(profile["id"]))
+        info["roles"] = [role for role in VALID_ROLES if self._roles.get(role) == profile["id"]]
         return info
 
     def snapshot(self) -> dict:
         with self._lock:
             return {"presets": [asdict(preset) for preset in PRESETS.values()],
                     "profiles": [self._public_profile(profile) for profile in self._profiles.values()],
-                    "active": self._active}
+                    "active": self._active,
+                    "roles": dict(self._roles)}
 
     def _existing(self, profile_id):
         if profile_id is None:
@@ -258,9 +297,57 @@ class ProviderRegistry:
         if PRESETS[profile["preset"]].key_required and not key:
             raise ValueError("Für diesen Provider fehlt der API-Schlüssel.")
 
+    @classmethod
+    def _is_ready(cls, profile, key) -> bool:
+        try:
+            cls._require_ready(profile, key)
+            return True
+        except ValueError:
+            return False
+
+    @staticmethod
+    def _validated_role_choice(data: dict) -> str:
+        raw_role = data.get("role", "")
+        if raw_role is None:
+            return ""
+        if not isinstance(raw_role, str):
+            raise ValueError("Ungültige Anbieter-Rolle.")
+        role_choice = raw_role.strip()
+        if role_choice not in _SAVE_ROLE_CHOICES:
+            raise ValueError("Ungültige Anbieter-Rolle.")
+        return role_choice
+
+    @staticmethod
+    def _updated_roles(current_roles: dict, profile: dict, ready: bool, role_choice: str) -> dict:
+        profile_id = profile["id"]
+        roles = dict(current_roles)
+        if role_choice == "none" or not ready:
+            for role in VALID_ROLES:
+                if roles.get(role) == profile_id:
+                    roles[role] = None
+            return roles
+        if role_choice in ("fast_decision", "trainer", "analyst", "both"):
+            for role in VALID_ROLES:
+                if roles.get(role) == profile_id:
+                    roles[role] = None
+            if role_choice == "both":
+                roles["fast_decision"] = profile_id
+                roles["trainer"] = profile_id
+            else:
+                roles[role_choice] = profile_id
+            return roles
+        if not any(assigned == profile_id for assigned in roles.values()):
+            preset_id = profile["preset"]
+            if preset_id in _FAST_PRESETS and roles.get("fast_decision") is None:
+                roles["fast_decision"] = profile_id
+            elif preset_id in _TRAINER_PRESETS and roles.get("trainer") is None:
+                roles["trainer"] = profile_id
+        return roles
+
     def save(self, data: dict) -> dict:
         if not isinstance(data, dict) or not isinstance(data.get("activate", False), bool):
             raise ValueError("Ungültige Provider-Einstellungen.")
+        role_choice = self._validated_role_choice(data)
         with self._lock:
             existing = self._existing(data.get("id"))
             if existing is None and len(self._profiles) >= _MAX_PROFILES:
@@ -274,6 +361,8 @@ class ProviderRegistry:
             if data.get("activate"):
                 self._require_ready(profile, key)
                 active = profile_id
+            ready = self._is_ready(profile, key)
+            roles = self._updated_roles(self._roles, profile, ready, role_choice)
             if changed and key and os.name == "nt":
                 try:
                     blob = _dpapi(key.encode("ascii"), _profile_entropy(profile), protect=True)
@@ -283,8 +372,8 @@ class ProviderRegistry:
             elif not changed and existing and "protected_key" in existing:
                 profile["protected_key"] = existing["protected_key"]
             profiles = {**self._profiles, profile_id: profile}
-            self._write(profiles, active)
-            self._profiles, self._active = profiles, active
+            self._write(profiles, active, roles)
+            self._profiles, self._active, self._roles = profiles, active, roles
             if key:
                 self._keys[profile_id] = key
             else:
@@ -319,7 +408,7 @@ class ProviderRegistry:
                     or (preset.id == "bluesminds" and "nemotron" not in model_id.casefold())):
                 continue
             model = {"id": model_id}
-            if preset.id == "kilo" and _kilo_is_free(model_id, item.get("pricing")):
+            if preset.id in {"kilo", "openrouter"} and _is_free_model(model_id, item.get("pricing")):
                 model["free"] = True
             if model_id == preset.suggested:
                 model["recommended"] = True
@@ -336,8 +425,9 @@ class ProviderRegistry:
             profiles = dict(self._profiles)
             del profiles[profile_id]
             active = None if profile_id == self._active else self._active
-            self._write(profiles, active)
-            self._profiles, self._active = profiles, active
+            roles = {role: (None if assigned == profile_id else assigned) for role, assigned in self._roles.items()}
+            self._write(profiles, active, roles)
+            self._profiles, self._active, self._roles = profiles, active, roles
             self._keys.pop(profile_id, None)
 
     def activate(self, profile_id):
@@ -345,21 +435,78 @@ class ProviderRegistry:
             profile = self._existing(profile_id)
             if profile is not None:
                 self._require_ready(profile, self._keys.get(profile_id))
-            self._write(self._profiles, profile_id)
+            self._write(self._profiles, profile_id, self._roles)
             self._active = profile_id
+
+    def set_role(self, role: str, profile_id: str | None) -> dict:
+        if role not in VALID_ROLES:
+            raise ValueError("Ungültige Anbieter-Rolle.")
+        with self._lock:
+            profile = self._existing(profile_id)
+            if profile is not None:
+                self._require_ready(profile, self._keys.get(profile_id))
+            roles = dict(self._roles)
+            roles[role] = profile_id
+            self._write(self._profiles, self._active, roles)
+            self._roles = roles
+            return dict(self._roles)
+
+    def _profile_config(self, profile_id: str | None) -> tuple[str, ProviderConfig | None]:
+        profile = self._profiles.get(profile_id)
+        if profile is None:
+            return "off", None
+        key = self._keys.get(profile_id)
+        try:
+            self._require_ready(profile, key)
+        except ValueError:
+            return profile["label"], None
+        hostname = urlsplit(profile["base_url"]).hostname
+        timeout = 55 if hostname in {"localhost", "127.0.0.1", "::1"} else 20
+        return profile["label"], ProviderConfig(
+            profile["base_url"],
+            profile["model"],
+            timeout=timeout,
+            api_key=key,
+            protocol=PRESETS[profile["preset"]].protocol,
+        )
 
     def active_config(self) -> tuple[str, ProviderConfig | None]:
         with self._lock:
-            profile = self._profiles.get(self._active)
-            if profile is None:
+            return self._profile_config(self._active)
+
+    def role_config(self, role: str) -> tuple[str, ProviderConfig | None]:
+        if role not in VALID_ROLES:
+            raise ValueError("Ungültige Anbieter-Rolle.")
+        with self._lock:
+            profile_id = self._roles.get(role)
+            if profile_id is None:
+                if role == "fast_decision":
+                    return self.active_config()
                 return "off", None
-            key = self._keys.get(self._active)
-            try:
-                self._require_ready(profile, key)
-            except ValueError:
-                return profile["label"], None
-            hostname = urlsplit(profile["base_url"]).hostname
-            timeout = 55 if hostname in {"localhost", "127.0.0.1", "::1"} else 20
-            return profile["label"], ProviderConfig(profile["base_url"], profile["model"],
-                                                     timeout=timeout, api_key=key,
-                                                     protocol=PRESETS[profile["preset"]].protocol)
+            return self._profile_config(profile_id)
+
+    def trainer_configs(self) -> list[tuple[str, ProviderConfig]]:
+        with self._lock:
+            configs = []
+            seen = set()
+            for role in ("trainer", "analyst"):
+                pid = self._roles.get(role)
+                if pid and pid not in seen:
+                    label, cfg = self._profile_config(pid)
+                    if cfg is not None:
+                        configs.append((label, cfg))
+                        seen.add(pid)
+            if not self._roles.get("trainer"):
+                fast_id = self._roles.get("fast_decision")
+                for pid, profile in self._profiles.items():
+                    if pid in seen or pid == fast_id:
+                        continue
+                    if profile["preset"] not in _CLOUD_GATEWAY_PRESETS:
+                        continue
+                    label, cfg = self._profile_config(pid)
+                    if cfg is not None:
+                        configs.append((label, cfg))
+                        seen.add(pid)
+                        if len(configs) >= 3:
+                            break
+            return configs

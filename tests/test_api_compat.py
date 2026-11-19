@@ -203,6 +203,167 @@ class LoopbackApiCompatTests(unittest.TestCase):
                 app_module.main()
             mock_server.assert_called_once_with((app_module.HOST, 8766), app_module.Handler)
 
+    def test_snapshot_contains_allocation_and_live_gate_with_paper_only(self):
+        snap = self.application.snapshot()
+        self.assertEqual(snap["mode"], "PAPER_ONLY")
+        self.assertIn("allocation", snap)
+        self.assertIn("live_gate", snap)
+        self.assertEqual(snap["live_gate"]["mode"], "PAPER_ONLY")
+        self.assertFalse(snap["live_gate"]["armed"])
+        self.assertFalse(snap["live_gate"]["live_ready"])
+        self.assertEqual(len(snap["live_gate"]["gates"]), 5)
+
+        st, _, state = self._request("GET", "/api/state")
+        self.assertEqual(st, 200)
+        self.assertEqual(state["mode"], "PAPER_ONLY")
+        self.assertIn("allocation", state)
+        self.assertEqual(state["live_gate"]["mode"], "PAPER_ONLY")
+
+    def test_api_providers_role_and_strategy_coach(self):
+        headers = {"X-Bot-Request": "1"}
+        secret = "sk-openrouter-api-compat-secret"
+        fast = self.application.providers.save({
+            "preset": "ollama",
+            "model": "qwen3:4b-instruct-2507-q4_K_M",
+        })
+        trainer = self.application.providers.save({
+            "preset": "openrouter",
+            "model": "openrouter/free",
+            "api_key": secret,
+        })
+
+        # Assign analyst role via POST /api/providers/role
+        st, _, res = self._request(
+            "POST",
+            "/api/providers/role",
+            {"role": "analyst", "id": trainer["id"]},
+            headers=headers,
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(res["roles"]["analyst"], trainer["id"])
+        self.assertNotIn(secret, json.dumps(res))
+
+        # Invalid role returns 400
+        bad_st, _, _ = self._request(
+            "POST",
+            "/api/providers/role",
+            {"role": "admin", "id": fast["id"]},
+            headers=headers,
+        )
+        self.assertEqual(bad_st, 400)
+
+        # Remove trainer role and trigger /api/strategy/coach -> 202 with mocked review
+        with patch("app.training_review", return_value={
+            "verdict": "KEEP_PAPER",
+            "summary": "Weiter im Spielgeld-Modus testen.",
+            "actions": ["Mehr Umläufe sammeln"],
+        }):
+            coach_st, _, _ = self._request("POST", "/api/strategy/coach", {}, headers=headers)
+            self.assertEqual(coach_st, 202)
+            # Wait briefly for daemon coach thread
+            for _ in range(40):
+                if not self.application._trainer_review_running:
+                    break
+                import time
+                time.sleep(0.05)
+
+        _, _, state = self._request("GET", "/api/state")
+        self.assertEqual(state["ai"]["trainer_review"]["verdict"], "KEEP_PAPER")
+        self.assertNotIn(secret, json.dumps(state))
+
+        # Clear trainer and analyst roles -> /api/strategy/coach returns 409 when unconfigured
+        self.application.providers.remove(trainer["id"])
+        self.application.providers.remove(fast["id"])
+        no_trainer_st, _, _ = self._request("POST", "/api/strategy/coach", {}, headers=headers)
+        self.assertEqual(no_trainer_st, 409)
+
+    def test_api_allocation_and_live_gate_409_guard_and_200_disarm(self):
+        headers = {"X-Bot-Request": "1"}
+
+        # Seed quotes & catalog on application frame to exercise /api/allocation
+        with self.application.lock:
+            self.application.frame["catalog"] = [
+                {"venue": "Binance", "symbol": "BTC", "pair": "BTCEUR", "min_quote": 5.0, "eligible": True},
+                {"venue": "Bitvavo", "symbol": "ETH", "pair": "ETHEUR", "min_quote": 5.0, "eligible": True},
+            ]
+            self.application.frame["quotes"] = [
+                {"venue": "Binance", "symbol": "BTC", "bid": 100.0, "ask": 100.1, "bid_size": 3.0, "ask_size": 3.0},
+                {"venue": "Bitvavo", "symbol": "ETH", "bid": 50.0, "ask": 50.05, "bid_size": 5.0, "ask_size": 5.0},
+            ]
+
+        alloc_st, _, alloc_body = self._request(
+            "POST",
+            "/api/allocation",
+            {"budget_eur": 40, "max_coin_share": 0.45, "reserve_share": 0.25, "max_daily_loss_eur": 6},
+            headers=headers,
+        )
+        self.assertEqual(alloc_st, 200)
+        self.assertEqual(alloc_body["allocation"]["budget_eur"], 40.0)
+        self.assertEqual(alloc_body["allocation"]["reserve_eur"], 10.0)
+        self.assertEqual(alloc_body["allocation"]["deployable_eur"], 30.0)
+        self.assertEqual(alloc_body["live_gate"]["mode"], "PAPER_ONLY")
+        self.assertEqual(alloc_body["live_gate"]["config"]["max_daily_loss_eur"], 6.0)
+
+        bad_alloc_st, _, _ = self._request(
+            "POST",
+            "/api/allocation",
+            {"budget_eur": 2},
+            headers=headers,
+        )
+        self.assertEqual(bad_alloc_st, 400)
+
+        # 409 guard when paper gates are unmet even with exact confirmation
+        refuse_st, _, refuse_body = self._request(
+            "POST",
+            "/api/live-gate",
+            {"armed": True, "confirm": "ECHTGELD-FREIGABE"},
+            headers=headers,
+        )
+        self.assertEqual(refuse_st, 409)
+        self.assertEqual(refuse_body["live_gate"]["mode"], "PAPER_ONLY")
+        self.assertFalse(refuse_body["live_gate"]["armed"])
+
+        # Satisfy the 4 paper gates, test 409 on wrong confirm, then 200 arm, then 200 Kill-Switch disarm
+        ready_strategy = {
+            "history": {
+                "ledger": [{"cleanup": {"verified": True}} for _ in range(3)],
+                "report": {"qualified": True},
+            }
+        }
+        ready_qual = {"advantage_eur": 0.5, "stats": {"closed_cycles": 5, "closed_cycle_net_eur": 0.4}}
+        with (
+            patch.object(self.application.models, "snapshot", return_value=ready_strategy),
+            patch.object(self.application, "_qualification_snapshot", return_value=ready_qual),
+        ):
+            wrong_st, _, wrong_body = self._request(
+                "POST",
+                "/api/live-gate",
+                {"armed": True, "confirm": "WRONG"},
+                headers=headers,
+            )
+            self.assertEqual(wrong_st, 409)
+            self.assertFalse(wrong_body["live_gate"]["armed"])
+
+            arm_st, _, arm_body = self._request(
+                "POST",
+                "/api/live-gate",
+                {"armed": True, "confirm": "ECHTGELD-FREIGABE"},
+                headers=headers,
+            )
+            self.assertEqual(arm_st, 200)
+            self.assertEqual(arm_body["mode"], "PAPER_ONLY")
+            self.assertTrue(arm_body["armed"])
+
+            disarm_st, _, disarm_body = self._request(
+                "POST",
+                "/api/live-gate",
+                {"armed": False},
+                headers=headers,
+            )
+            self.assertEqual(disarm_st, 200)
+            self.assertEqual(disarm_body["mode"], "PAPER_ONLY")
+            self.assertFalse(disarm_body["armed"])
+
 
 if __name__ == "__main__":
     unittest.main()

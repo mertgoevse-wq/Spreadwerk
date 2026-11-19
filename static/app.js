@@ -48,12 +48,13 @@ function node(tag, text, className) {
 
 function setText(id, value) {
     const element = byId(id);
-    if (element.textContent !== value) element.textContent = value;
+    if (element && element.textContent !== value) element.textContent = value;
 }
 
 function present(id, text, tone) {
     setText(id, text);
-    byId(id).dataset.tone = tone;
+    const element = byId(id);
+    if (element) element.dataset.tone = tone;
 }
 
 function nowSeconds() {

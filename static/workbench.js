@@ -6,11 +6,27 @@ const providerSecret = byId("provider-key");
 const providerModel = byId("provider-model");
 const modelPicker = byId("provider-model-picker");
 const catalogue = byId("market-directory");
-let providerState = { presets: [], profiles: [] };
+let providerState = { presets: [], profiles: [], roles: {} };
 let editedProfile = null;
 let loadedModels = [];
 let catalogueRows = [];
 let catalogueFetched = 0;
+let allocationFormDirty = false;
+const editableUrlPresets = new Set([
+    "freellmapi",
+    "omniroute",
+    "bionic",
+    "ollama",
+    "lmstudio",
+    "openclaw",
+    "custom",
+    "anthropic_custom",
+]);
+const roleTagLabels = {
+    fast_decision: "Live-Entscheider",
+    trainer: "KI-Trainer",
+    analyst: "Analyst",
+};
 
 function choice(label, value) {
     const entry = node("option", label);
@@ -39,6 +55,15 @@ function selectedPreset() {
     return providerState.presets.find((preset) => preset.id === providerPreset.value) || {};
 }
 
+function profileRoles(profile) {
+    if (!profile) return [];
+    if (Array.isArray(profile.roles)) return profile.roles;
+    const roles = providerState.roles || {};
+    return Object.entries(roles)
+        .filter(([, profileId]) => profileId === profile.id)
+        .map(([role]) => role);
+}
+
 function readProviderForm() {
     const data = {
         preset: providerPreset.value,
@@ -46,6 +71,8 @@ function readProviderForm() {
         base_url: byId("provider-url").value.trim(),
         model: providerModel.value.trim(),
     };
+    const role = byId("provider-role")?.value;
+    if (role) data.role = role;
     if (editedProfile) data.id = editedProfile.id;
     if (providerSecret.value) data.api_key = providerSecret.value.trim();
     return data;
@@ -53,9 +80,12 @@ function readProviderForm() {
 
 function resetKey() {
     providerSecret.value = "";
-    providerSecret.type = "password";
-    byId("key-reveal").setAttribute("aria-pressed", "false");
-    setText("key-reveal", "Anzeigen");
+    providerSecret.type = "text";
+    const reveal = byId("key-reveal");
+    if (reveal) {
+        reveal.setAttribute("aria-pressed", "true");
+        reveal.textContent = "Verbergen";
+    }
 }
 
 function resetProviderForm(profile = null, preferredPreset = null) {
@@ -66,9 +96,21 @@ function resetProviderForm(profile = null, preferredPreset = null) {
     const preset = selectedPreset();
     const url = byId("provider-url");
     url.value = profile?.base_url || preset.base_url || "";
-    url.readOnly = !["custom", "anthropic_custom", "bionic", "ollama", "lmstudio", "omniroute", "openclaw"].includes(preset.id);
+    url.readOnly = !editableUrlPresets.has(preset.id);
     resetKey();
-    providerSecret.placeholder = profile?.key_set ? "Schlüssel gespeichert" : preset.key_required ? "Schlüssel eingeben" : "Optional";
+    providerSecret.placeholder = profile?.key_set ? "Neuen Schlüssel eingeben (aktueller sicher gespeichert)" : preset.key_required ? "Schlüssel eingeben" : "Optional";
+    const keySaved = byId("provider-key-saved");
+    if (keySaved) keySaved.hidden = !(profile?.key_set === true);
+    const roleSelect = byId("provider-role");
+    if (roleSelect) {
+        const roles = profileRoles(profile);
+        if (roles.includes("fast_decision") && roles.includes("trainer")) roleSelect.value = "both";
+        else if (roles.includes("fast_decision")) roleSelect.value = "fast_decision";
+        else if (roles.includes("trainer")) roleSelect.value = "trainer";
+        else if (roles.includes("analyst")) roleSelect.value = "analyst";
+        else if (profile?.model) roleSelect.value = "none";
+        else roleSelect.value = "";
+    }
     providerModel.value = profile?.model || "";
     providerModel.placeholder = (typeof preset.suggested === "string" && preset.suggested)
         || "Modell-ID eingeben oder auswählen";
@@ -91,6 +133,41 @@ function renderModels() {
     if (freeOnly && !models.length) providerNotice("Die API zeichnet in dieser Liste keine Modelle als gratis aus.");
 }
 
+function renderProviderRolesBar() {
+    const bar = byId("provider-roles-bar");
+    if (!bar) return;
+    const profiles = providerState.profiles || [];
+    const byProfileId = new Map(profiles.map((profile) => [profile.id, profile]));
+    const roles = providerState.roles || {};
+    const presetById = new Map((providerState.presets || []).map((preset) => [preset.id, preset]));
+    const readyProfiles = profiles.filter((profile) => {
+        if (!profile.model) return false;
+        const preset = presetById.get(profile.preset);
+        return !(preset?.key_required && !profile.key_set);
+    });
+    const slots = [
+        { role: "fast_decision", labelId: "role-fast-label", modelId: "role-fast-model", selectId: "role-select-fast", emptyHint: "Lokal / niedrige Latenz" },
+        { role: "trainer", labelId: "role-trainer-label", modelId: "role-trainer-model", selectId: "role-select-trainer", emptyHint: "Cloud / großes Modell" },
+        { role: "analyst", labelId: "role-analyst-label", modelId: "role-analyst-model", selectId: "role-select-analyst", emptyHint: "Strategie & Makro" },
+    ];
+    for (const slot of slots) {
+        const assigned = byProfileId.get(roles[slot.role]);
+        const slotEl = bar.querySelector(`.role-slot[data-role="${slot.role}"]`);
+        if (slotEl) slotEl.dataset.assigned = String(Boolean(assigned));
+        setText(slot.labelId, assigned ? assigned.label : "Nicht zugewiesen");
+        setText(slot.modelId, assigned ? (assigned.model || assigned.preset) : slot.emptyHint);
+        const select = byId(slot.selectId);
+        if (select) {
+            const options = [choice("Kein Profil zugewiesen", "")];
+            for (const profile of readyProfiles) {
+                options.push(choice(profile.label + " (" + profile.model + ")", profile.id));
+            }
+            select.replaceChildren(...options);
+            select.value = assigned ? assigned.id : "";
+        }
+    }
+}
+
 function renderProviderList() {
     const list = byId("provider-list");
     const profiles = providerState.profiles || [];
@@ -99,9 +176,14 @@ function renderProviderList() {
         button.type = "button";
         button.setAttribute("aria-pressed", String(editedProfile?.id === profile.id));
         const props = node("span");
-        props.append(node("strong", profile.label), node("small", profile.model || "Modell auswählen"));
-        button.append(props);
-        if (providerState.active === profile.id) button.append(makePill("Aktiv", "good"));
+        props.append(node("strong", profile.label), node("small", profile.model || "Nur gespeichert · Modell offen"));
+        const badges = node("span", undefined, "provider-item-badges");
+        if (providerState.active === profile.id) badges.append(makePill("Aktiv", "good"));
+        if (profile.key_set) badges.append(makePill("Schlüssel ✓", "good"));
+        for (const role of profileRoles(profile)) {
+            badges.append(makePill(roleTagLabels[role] || role, role === "trainer" ? "warn" : "good"));
+        }
+        button.append(props, badges);
         button.addEventListener("click", () => {
             resetProviderForm(profile);
             renderProviderList();
@@ -109,6 +191,7 @@ function renderProviderList() {
         return button;
     });
     list.replaceChildren(...(items.length ? items : [node("p", "Noch keine Profile gespeichert.", "status-copy")]));
+    renderProviderRolesBar();
 }
 
 async function loadProviderList(wantedId = null) {
@@ -173,23 +256,53 @@ byId("provider-fetch").addEventListener("click", (event) => {
     });
 });
 
-providerForm.addEventListener("submit", (event) => {
-    event.preventDefault();
+function saveProviderProfile(button, activate) {
     const data = readProviderForm();
-    if (!data.model) {
+    if (activate && !data.model) {
         providerNotice("Wähle ein Modell aus oder gib seine ID ein.", "bad");
         providerModel.focus();
         return;
     }
-    data.activate = true;
-    providerAction(byId("provider-save"), "Verbindung wird gespeichert …", async () => {
+    data.activate = activate;
+    providerAction(button, activate ? "Verbindung wird aktiviert …" : "Schlüssel & Profil werden gespeichert …", async () => {
         const result = await workbenchRequest("/api/providers/save", data);
         resetKey();
+        const keySaved = byId("provider-key-saved");
+        if (keySaved && result?.profile?.key_set) keySaved.hidden = false;
         await loadProviderList(result.profile?.id);
-        providerNotice("Anbieter und Modell sind aktiv.", "good");
+        providerNotice(
+            activate
+                ? "Anbieter und Modell sind aktiv."
+                : (result.profile?.key_set
+                    ? "API-Schlüssel sicher gespeichert (verschlüsselt im Windows-Profil)."
+                    : "Profil gespeichert."),
+            "good",
+        );
         await refresh();
     });
+}
+
+providerForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveProviderProfile(byId("provider-save"), true);
 });
+
+byId("provider-save-only")?.addEventListener("click", (event) => {
+    saveProviderProfile(event.currentTarget, false);
+});
+
+for (const select of document.querySelectorAll(".role-slot-select")) {
+    select.addEventListener("change", (event) => {
+        const role = event.currentTarget.dataset.role;
+        const id = event.currentTarget.value || null;
+        providerAction(event.currentTarget, "Rollenzuweisung wird aktualisiert …", async () => {
+            await workbenchRequest("/api/providers/role", { role, id });
+            await loadProviderList(editedProfile?.id);
+            providerNotice("Rollenzuweisung gespeichert.", "good");
+            await refresh();
+        });
+    });
+}
 
 byId("provider-remove").addEventListener("click", (event) => {
     if (!editedProfile) return;
@@ -667,6 +780,7 @@ function showStrategy(work) {
     }
 
     byId("strategy-results").replaceChildren(...results);
+    renderStrategyLedger(history.ledger);
 
     const sentimentStatus = byId("sentiment-status");
     if (sentimentStatus) {
@@ -678,6 +792,303 @@ function showStrategy(work) {
             ].join(" · ") : "Englische Finanztexte, lokal ausgewertet.";
     }
 }
+
+function formatShortDate(value) {
+    if (!value || typeof value !== "string") return "–";
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return value.slice(0, 10);
+    return parsed.toLocaleDateString("de-DE");
+}
+
+function formatShortDateTime(value) {
+    if (!value || typeof value !== "string") return "–";
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return value;
+    return parsed.toLocaleString("de-DE");
+}
+
+function renderStrategyLedger(ledger) {
+    const tbody = byId("strategy-ledger");
+    if (!tbody) return;
+    const entries = Array.isArray(ledger) ? ledger : [];
+    const countPill = byId("strategy-ledger-count");
+    if (countPill) {
+        countPill.textContent = decimal.format(entries.length) + (entries.length === 1 ? " Lauf" : " Läufe");
+        countPill.dataset.tone = entries.length >= 3 ? "good" : entries.length > 0 ? "warn" : "muted";
+    }
+    if (!entries.length) {
+        tbody.replaceChildren(emptyRow(6, "Noch keine protokollierten Trainingsläufe vorhanden."));
+        return;
+    }
+    const scopeLabels = {
+        all_markets: "Alle Märkte",
+        core: "Kernmärkte",
+        orderbook: "Inkl. Tardis 1m",
+    };
+    const rows = entries.map((entry) => {
+        const row = node("tr");
+        const whenCell = cell(formatShortDateTime(entry.finished_at));
+        const whenSub = [
+            Number.isFinite(entry.duration_s) ? decimal.format(entry.duration_s) + " s" : null,
+            scopeLabels[entry.scope] || entry.scope || null,
+        ].filter(Boolean).join(" · ");
+        if (whenSub) whenCell.append(node("small", whenSub, "table-subline"));
+
+        const histCell = cell(formatShortDate(entry.data_from) + " → " + formatShortDate(entry.data_until));
+
+        const rtCount = Number.isFinite(entry.realtime_quotes_count) ? entry.realtime_quotes_count : 0;
+        const rtCell = cell(decimal.format(rtCount) + " Quotes");
+        const rtWindow = entry.realtime_from && entry.realtime_until
+            ? formatShortDateTime(entry.realtime_from) + " → " + formatShortDateTime(entry.realtime_until)
+            : "Kein Live-Fenster aktiv";
+        rtCell.append(node("small", rtWindow, "table-subline"));
+
+        const marketsCount = Number.isFinite(entry.markets_count)
+            ? entry.markets_count
+            : Array.isArray(entry.markets) ? entry.markets.length : 0;
+        const mktCell = cell(decimal.format(marketsCount) + (marketsCount === 1 ? " Markt" : " Märkte"));
+        const venuesText = Array.isArray(entry.venues_covered) && entry.venues_covered.length
+            ? entry.venues_covered.join(", ")
+            : "Öffentliche EUR-Börsen";
+        mktCell.append(node("small", venuesText, "table-subline"));
+
+        const modelsText = Array.isArray(entry.models_trained) && entry.models_trained.length
+            ? entry.models_trained.join(", ")
+            : "LightGBM";
+        const modCell = cell(modelsText);
+        const diBlocked = Number.isFinite(entry.di_blocked_signals) ? entry.di_blocked_signals : 0;
+        modCell.append(node("small", "DI-Filter: " + decimal.format(diBlocked) + " geblockt"
+            + (entry.qualified ? " · Qualifiziert" : ""), "table-subline"));
+
+        const clean = entry.cleanup || {};
+        const deletedTotal = (clean.deleted || 0) + (clean.recovered || 0);
+        const remaining = clean.remaining ?? 0;
+        const verified = clean.verified === true && remaining === 0;
+        const cleanCell = cell();
+        cleanCell.append(makePill(
+            decimal.format(deletedTotal) + " gelöscht / remaining=" + decimal.format(remaining) + (verified ? " ✓" : ""),
+            verified ? "good" : "bad",
+        ));
+        if (Number.isFinite(clean.artifact_gc_deleted) && clean.artifact_gc_deleted > 0) {
+            cleanCell.append(node("small", "Artefakt-GC: " + decimal.format(clean.artifact_gc_deleted) + " entfernt", "table-subline"));
+        }
+
+        row.append(whenCell, histCell, rtCell, mktCell, modCell, cleanCell);
+        return row;
+    });
+    tbody.replaceChildren(...rows);
+}
+
+function showTrainerCoach(ai = {}) {
+    const btn = byId("strategy-coach-run");
+    const summaryEl = byId("strategy-coach-summary");
+    const actionsEl = byId("strategy-coach-actions");
+    const providerEl = byId("strategy-coach-provider");
+    if (!summaryEl || !actionsEl) return;
+
+    const review = ai.trainer_review || null;
+    const running = review?.status === "running";
+    if (btn) btn.disabled = !connected || busy || running;
+
+    const trainerRole = ai.roles?.trainer;
+    if (providerEl) {
+        if (review?.provider) {
+            providerEl.textContent = [review.provider, review.model].filter(Boolean).join(" · ")
+                + (Number.isFinite(review.ts) ? " · " + formatTime(review.ts) : "");
+        } else if (trainerRole) {
+            const label = typeof trainerRole === "string"
+                ? trainerRole
+                : [trainerRole.label, trainerRole.model].filter(Boolean).join(" · ");
+            providerEl.textContent = "KI-Trainer: " + label;
+        } else {
+            providerEl.textContent = "Rolle „KI-Trainer“ prüft neue Trainingsergebnisse automatisch oder auf Anforderung";
+        }
+    }
+
+    if (running) {
+        present("strategy-coach-verdict", "Analysiert …", "warn");
+        summaryEl.textContent = "Der KI-Trainer bewertet das aktuelle Trainings-Register …";
+        actionsEl.replaceChildren();
+        actionsEl.hidden = true;
+        return;
+    }
+    if (review?.status === "error" || review?.error) {
+        present("strategy-coach-verdict", "Fehler", "bad");
+        summaryEl.textContent = review.error || review.message || "KI-Trainer-Auswertung fehlgeschlagen.";
+        actionsEl.replaceChildren();
+        actionsEl.hidden = true;
+        return;
+    }
+    if (review && (review.verdict || review.summary)) {
+        const verdictMap = {
+            KEEP_PAPER: ["KEEP_PAPER · Spielgeld behalten", "good"],
+            TUNE_FEATURES: ["TUNE_FEATURES · Features prüfen", "warn"],
+            LOWER_RISK: ["LOWER_RISK · Risiko senken", "bad"],
+        };
+        const [label, tone] = verdictMap[review.verdict] || [review.verdict || "Ausgewertet", "muted"];
+        present("strategy-coach-verdict", label, tone);
+        summaryEl.textContent = review.summary || "Auswertung abgeschlossen.";
+        const actions = Array.isArray(review.actions) ? review.actions.filter(Boolean) : [];
+        actionsEl.replaceChildren(...actions.map((item) => node("li", String(item))));
+        actionsEl.hidden = !actions.length;
+        return;
+    }
+    present("strategy-coach-verdict", "Wartet", "muted");
+    summaryEl.textContent = "Noch keine Trainer-Auswertung vorhanden. Nach einem Training oder per Klick bewertet der zugewiesene KI-Trainer (z. B. OpenRouter, NVIDIA NIM oder FreeLLMAPI) die Kennzahlen.";
+    actionsEl.replaceChildren();
+    actionsEl.hidden = true;
+}
+
+byId("strategy-coach-run")?.addEventListener("click", () =>
+    act("/api/strategy/coach", {}, "KI-Trainer-Auswertung angefordert."));
+
+function showCapital(allocation = {}, liveGate = {}) {
+    const form = byId("allocation-form");
+    const saveBtn = byId("capital-save");
+    if (saveBtn) saveBtn.disabled = !connected || busy;
+
+    const cfg = liveGate.config || {};
+    if (form && !allocationFormDirty && !form.contains(document.activeElement)) {
+        const budget = cfg.budget_eur ?? allocation.budget_eur;
+        const maxShare = cfg.max_coin_share ?? allocation.max_coin_share;
+        const reserveShare = cfg.reserve_share ?? allocation.reserve_share;
+        const dailyLoss = cfg.max_daily_loss_eur;
+        if (Number.isFinite(budget)) byId("capital-budget").value = String(budget);
+        if (Number.isFinite(maxShare)) byId("capital-max-share").value = String(Math.round(maxShare * 100));
+        if (Number.isFinite(reserveShare)) byId("capital-reserve").value = String(Math.round(reserveShare * 100));
+        if (Number.isFinite(dailyLoss)) byId("capital-daily-loss").value = String(dailyLoss);
+    }
+
+    setText("alloc-budget", formatNumber(allocation.budget_eur ?? cfg.budget_eur, money));
+    setText("alloc-reserve", formatNumber(allocation.reserve_eur, money));
+    setText("alloc-deployable", formatNumber(allocation.deployable_eur, money));
+    setText("alloc-allocated", formatNumber(allocation.allocated_eur, money));
+
+    const items = Array.isArray(allocation.allocations) ? allocation.allocations : [];
+    const eligiblePill = byId("allocation-eligible-pill");
+    if (eligiblePill) {
+        const count = Number.isFinite(allocation.eligible_count) ? allocation.eligible_count : items.length;
+        eligiblePill.textContent = decimal.format(count) + (count === 1 ? " Paar" : " Paare");
+        eligiblePill.dataset.tone = items.length ? "good" : "muted";
+    }
+
+    const tbody = byId("allocation-table");
+    if (!tbody) return;
+    const rows = items.map((item) => {
+        const row = node("tr");
+        const statusCell = cell();
+        statusCell.append(makePill(item.ml_qualified ? "ML-Qualifiziert" : "Geeignet", item.ml_qualified ? "good" : "muted"));
+        if (item.reason) statusCell.append(node("small", item.reason, "table-subline"));
+        row.append(
+            cell(item.pair || (item.symbol ? pair(item.symbol) : "–")),
+            cell(item.venue ? venueName(item.venue) : "–"),
+            cell(formatNumber(item.eur, money), "number"),
+            cell(Number.isFinite(item.share_pct) ? decimal.format(item.share_pct) + " %" : "–", "number"),
+            cell(formatNumber(item.min_quote_eur, money), "number"),
+            cell(Number.isFinite(item.spread_bps) ? decimal.format(item.spread_bps) + " Bp." : "–", "number"),
+            cell(Number.isFinite(item.score) ? decimal.format(item.score) : "–", "number"),
+            statusCell,
+        );
+        return row;
+    });
+    tbody.replaceChildren(...(rows.length
+        ? rows
+        : [emptyRow(8, "Keine Paare für die aktuelle Budget- und Mindestorder-Grenze geeignet.")]));
+}
+
+function showLiveGate(liveGate = {}) {
+    const armBtn = byId("live-gate-arm");
+    const disarmBtn = byId("live-gate-disarm");
+    if (armBtn) armBtn.disabled = !connected || busy;
+    if (disarmBtn) disarmBtn.disabled = !connected || busy;
+
+    const ready = Boolean(liveGate.live_ready);
+    const armed = Boolean(liveGate.armed);
+    const label = liveGate.status_label
+        || (ready && armed ? "QUALIFIZIERT · BEREIT (PAPER_ONLY)" : "GESPERRT · SPIELGELD-TRAINING AKTIV");
+    present("live-gate-status", label, (ready && armed) ? "good" : ready ? "warn" : "bad");
+
+    const list = byId("live-gate-list");
+    if (!list) return;
+    const gates = Array.isArray(liveGate.gates) ? liveGate.gates : [];
+    if (!gates.length) {
+        const emptyItem = node("li", undefined, "gate-item");
+        emptyItem.append(makePill("Offen", "muted"), node("div", "Schutzschleuse wird geladen …"));
+        list.replaceChildren(emptyItem);
+        return;
+    }
+    const items = gates.map((gate) => {
+        const passed = Boolean(gate.passed ?? gate.ok);
+        const li = node("li", undefined, "gate-item");
+        const body = node("div");
+        body.append(
+            node("strong", gate.label || gate.title || gate.name || gate.id || "Gate"),
+            node("small", gate.detail || gate.message || (passed ? "Voraussetzung erfüllt" : "Noch nicht erfüllt")),
+        );
+        li.append(makePill(passed ? "Erfüllt" : "Offen", passed ? "good" : "warn"), body);
+        return li;
+    });
+    list.replaceChildren(...items);
+}
+
+for (const inputId of ["capital-budget", "capital-max-share", "capital-reserve", "capital-daily-loss"]) {
+    byId(inputId)?.addEventListener("input", () => { allocationFormDirty = true; });
+}
+
+byId("allocation-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!connected) return;
+    const saveBtn = byId("capital-save");
+    saveBtn.disabled = true;
+    try {
+        await workbenchRequest("/api/allocation", {
+            budget_eur: Number(byId("capital-budget").value),
+            max_coin_share: Number(byId("capital-max-share").value) / 100,
+            reserve_share: Number(byId("capital-reserve").value) / 100,
+            max_daily_loss_eur: Number(byId("capital-daily-loss").value),
+        });
+        allocationFormDirty = false;
+        showFeedback("Mikro-Kapital-Aufteilung berechnet und gespeichert.", "good");
+        await refresh();
+    } catch (error) {
+        showFeedback(error.message, "bad");
+    } finally {
+        saveBtn.disabled = !connected || busy;
+    }
+});
+
+async function submitLiveGate(armed) {
+    if (!connected) return;
+    const armBtn = byId("live-gate-arm");
+    const disarmBtn = byId("live-gate-disarm");
+    if (armBtn) armBtn.disabled = true;
+    if (disarmBtn) disarmBtn.disabled = true;
+    const confirmInput = byId("live-gate-confirm");
+    const payload = armed
+        ? { armed: true, confirm: (confirmInput?.value || "").trim() }
+        : { armed: false };
+    try {
+        const result = await workbenchRequest("/api/live-gate", payload);
+        const message = armed
+            ? "Freigabeprüfung bestanden (System bleibt strikt im PAPER_ONLY-Modus)."
+            : "Kill-Switch aktiviert · Echtgeld-Schutzschleuse gesperrt.";
+        present("live-gate-feedback", message, armed ? "good" : "warn");
+        showFeedback(message, "good");
+        if (!armed && confirmInput) confirmInput.value = "";
+        if (result?.live_gate) showLiveGate(result.live_gate);
+        await refresh();
+    } catch (error) {
+        present("live-gate-feedback", error.message, "bad");
+        showFeedback(error.message, "bad");
+        await refresh();
+    } finally {
+        if (armBtn) armBtn.disabled = !connected || busy;
+        if (disarmBtn) disarmBtn.disabled = !connected || busy;
+    }
+}
+
+byId("live-gate-arm")?.addEventListener("click", () => submitLiveGate(true));
+byId("live-gate-disarm")?.addEventListener("click", () => submitLiveGate(false));
 byId("qualification-run").addEventListener("click", () => {
     const running = !state.qualification.running;
     act("/api/qualification", {running}, running ? "Live-Prüfkonto gestartet." : "Live-Prüfkonto pausiert.");
@@ -790,6 +1201,9 @@ window.addEventListener("spreadwerk:state", (event) => {
     showTraining(current.research || {}, current.optimizer || {});
     showQualification(current.qualification || {});
     showStrategy(current.strategy || {});
+    showTrainerCoach(current.ai || {});
+    showCapital(current.allocation || {}, current.live_gate || {});
+    showLiveGate(current.live_gate || {});
     showExtraMarkets(current);
     const ai = current.ai || {};
     const labels = { PAUSE: "Pause", HOLD: "Abwarten", BUY_SELL: "Kauf und Verkauf" };

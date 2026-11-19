@@ -29,6 +29,7 @@
                 <a href="#analysis">Analyse</a>
                 <a href="#strategy">KI-Labor</a>
                 <a href="#qualification">Prüfkonto</a>
+                <a href="#capital">Kapital &amp; Schutz</a>
                 <a href="#providers">KI-Anbieter</a>
             </nav>
             <div class="header-status">
@@ -394,6 +395,49 @@
 
                     <dl class="tool-report" id="strategy-summary"></dl>
                     <div id="strategy-results"></div>
+
+                    <div class="strategy-subpanel" id="strategy-ledger-panel">
+                        <div class="subpanel-head">
+                            <div>
+                                <h4>Verifiziertes Trainings-Register</h4>
+                                <p>Protokollierte Läufe mit historischem Zeitraum, Echtzeit-Fenster, DI-Ausreißerschutz &amp; bestätigter Rohdaten-Löschung</p>
+                            </div>
+                            <span class="pill" id="strategy-ledger-count" data-tone="muted">0 Läufe</span>
+                        </div>
+                        <div class="table-scroll" tabindex="0" aria-label="Verifiziertes Trainings-Register">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Zeitpunkt</th>
+                                        <th scope="col">Historischer Zeitraum</th>
+                                        <th scope="col">Echtzeit-Fenster / Quotes</th>
+                                        <th scope="col">Märkte &amp; Börsen</th>
+                                        <th scope="col">Modelle &amp; DI-Filter</th>
+                                        <th scope="col">Datenmüll-Löschung</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="strategy-ledger">
+                                    <tr><td colspan="6" class="table-empty">Noch keine protokollierten Trainingsläufe vorhanden.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="strategy-subpanel" id="strategy-coach">
+                        <div class="subpanel-head">
+                            <div>
+                                <h4>KI-Trainer-Auswertung</h4>
+                                <p id="strategy-coach-provider">Rolle „KI-Trainer“ prüft neue Trainingsergebnisse automatisch oder auf Anforderung</p>
+                            </div>
+                            <div class="strategy-coach-actions">
+                                <span class="pill" id="strategy-coach-verdict" data-tone="muted">Wartet</span>
+                                <button class="button secondary" type="button" id="strategy-coach-run" disabled>Trainer-Analyse anfordern</button>
+                            </div>
+                        </div>
+                        <p class="status-copy" id="strategy-coach-summary">Noch keine Trainer-Auswertung vorhanden. Nach einem Training oder per Klick bewertet der zugewiesene KI-Trainer (z. B. OpenRouter, NVIDIA NIM oder FreeLLMAPI) die Kennzahlen.</p>
+                        <ul class="coach-action-list" id="strategy-coach-actions" hidden></ul>
+                    </div>
+
                     <details class="sentiment-panel">
                         <summary>Nachrichtenstimmung mit FinBERT</summary>
                         <form id="sentiment-form">
@@ -420,8 +464,124 @@
                 </div>
             </article>
         </section>
+        <section id="capital" class="analysis-section" aria-labelledby="capital-title">
+            <div class="section-title">
+                <h2 id="capital-title">Mikro-Kapital &amp; Echtgeld-Schutzschleuse</h2>
+                <span>Inventory Skew &amp; 5-Gate-Freigabe · strikt PAPER_ONLY</span>
+            </div>
+            <div class="market-grid capital-grid">
+                <article class="panel tool-panel" aria-labelledby="allocation-title">
+                    <div class="panel-head">
+                        <div>
+                            <h3 id="allocation-title">Mikro-Kapital-Allokator</h3>
+                            <p>Budgetaufteilung nach Mindestordergrößen, Spread, Orderbuchtiefe, Bestands-Skew &amp; ML-Freigabe</p>
+                        </div>
+                        <span class="pill" id="allocation-eligible-pill" data-tone="muted">0 Paare</span>
+                    </div>
+                    <div class="tool-body strategy-body">
+                        <form id="allocation-form" class="allocation-form">
+                            <div class="allocation-fields">
+                                <label>Startbudget (€)
+                                    <input id="capital-budget" type="number" min="10" max="100000" step="1" value="25" required>
+                                </label>
+                                <label>Max. Coin-Anteil (%)
+                                    <input id="capital-max-share" type="number" min="10" max="100" step="1" value="40" required>
+                                </label>
+                                <label>EUR-Reserve (%)
+                                    <input id="capital-reserve" type="number" min="5" max="90" step="1" value="20" required>
+                                </label>
+                                <label>Max. Tagesverlust (€)
+                                    <input id="capital-daily-loss" type="number" min="1" max="10000" step="0.5" value="5" required>
+                                </label>
+                            </div>
+                            <div class="tool-actions">
+                                <button class="button primary" type="submit" id="capital-save" disabled>Aufteilung berechnen &amp; speichern</button>
+                            </div>
+                        </form>
+                        <div id="allocation-summary" class="allocation-summary" aria-label="Kapitalübersicht">
+                            <div class="alloc-stat"><span>Budget</span><strong id="alloc-budget">25,00 €</strong></div>
+                            <div class="alloc-stat"><span>Reserve</span><strong id="alloc-reserve">5,00 €</strong></div>
+                            <div class="alloc-stat"><span>Einsetzbar</span><strong id="alloc-deployable">20,00 €</strong></div>
+                            <div class="alloc-stat"><span>Zugewiesen</span><strong id="alloc-allocated">0,00 €</strong></div>
+                        </div>
+                        <div class="table-scroll" tabindex="0" aria-label="Empfohlene Mikro-Kapital-Aufteilung">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Coin</th>
+                                        <th scope="col">Börse</th>
+                                        <th scope="col" class="number">Betrag (€)</th>
+                                        <th scope="col" class="number">Anteil</th>
+                                        <th scope="col" class="number">Mindestorder</th>
+                                        <th scope="col" class="number">Spread</th>
+                                        <th scope="col" class="number">Score</th>
+                                        <th scope="col">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="allocation-table">
+                                    <tr><td colspan="8" class="table-empty">Warte auf frische Börsenkurse und Katalogdaten für die Kapitalberechnung.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </article>
+
+                <article class="panel tool-panel" aria-labelledby="live-gate-title">
+                    <div class="panel-head">
+                        <div>
+                            <h3 id="live-gate-title">Echtgeld-Schutzschleuse (5 Gates)</h3>
+                            <p>Objektive Papierhandels-Voraussetzungen, tägliches Verlustlimit &amp; manueller Kill-Switch</p>
+                        </div>
+                        <span class="pill" id="live-gate-status" data-tone="warn">GESPERRT · SPIELGELD</span>
+                    </div>
+                    <div class="tool-body strategy-body">
+                        <ul id="live-gate-list" class="live-gate-list">
+                            <li class="gate-item"><span class="pill" data-tone="muted">Lädt</span><div><strong>Prüfe Schutzschleuse …</strong><small>Verbinde mit lokalem Dienst.</small></div></li>
+                        </ul>
+                        <div class="live-gate-controls">
+                            <div class="live-gate-unlock">
+                                <label for="live-gate-confirm">Freigabebestätigung (nur wenn alle Papier-Gates erfüllt sind)
+                                    <input id="live-gate-confirm" type="text" placeholder="ECHTGELD-FREIGABE" autocomplete="off" spellcheck="false">
+                                </label>
+                                <div class="tool-actions">
+                                    <button class="button secondary" type="button" id="live-gate-arm" disabled>Freigabe prüfen &amp; entsperren</button>
+                                    <button class="button secondary danger-btn" type="button" id="live-gate-disarm" disabled>Not-Aus (Kill-Switch)</button>
+                                </div>
+                            </div>
+                            <p id="live-gate-feedback" class="provider-feedback" role="status"></p>
+                        </div>
+                    </div>
+                </article>
+            </div>
+        </section>
         <section id="providers" class="analysis-section" aria-labelledby="providers-title">
             <div class="section-title"><h2 id="providers-title">KI-Anbieter</h2><span id="provider-session">Lokal verwaltete Verbindungen</span></div>
+            <div id="provider-roles-bar" class="panel provider-roles-bar" aria-label="Rollenverteilung der KI-Anbieter">
+                <div class="role-slot" data-role="fast_decision">
+                    <span class="ml-card-tag">Schnelle Live-Entscheidung</span>
+                    <strong id="role-fast-label">Nicht zugewiesen</strong>
+                    <small id="role-fast-model">Lokal / niedrige Latenz</small>
+                    <select class="role-slot-select" id="role-select-fast" data-role="fast_decision" aria-label="Profil für Schnelle Live-Entscheidung">
+                        <option value="">Kein Profil zugewiesen</option>
+                    </select>
+                </div>
+                <div class="role-slot" data-role="trainer">
+                    <span class="ml-card-tag">KI-Training &amp; Coach</span>
+                    <strong id="role-trainer-label">Nicht zugewiesen</strong>
+                    <small id="role-trainer-model">Cloud / großes Modell</small>
+                    <select class="role-slot-select" id="role-select-trainer" data-role="trainer" aria-label="Profil für KI-Training und Coach">
+                        <option value="">Kein Profil zugewiesen</option>
+                    </select>
+                </div>
+                <div class="role-slot" data-role="analyst">
+                    <span class="ml-card-tag">Markt-/News-Analyst</span>
+                    <strong id="role-analyst-label">Nicht zugewiesen</strong>
+                    <small id="role-analyst-model">Strategie &amp; Makro</small>
+                    <select class="role-slot-select" id="role-select-analyst" data-role="analyst" aria-label="Profil für Markt- und News-Analyst">
+                        <option value="">Kein Profil zugewiesen</option>
+                    </select>
+                </div>
+            </div>
             <article class="panel provider-panel">
                 <aside class="provider-sidebar">
                     <h3>Verbindungen</h3>
@@ -431,13 +591,24 @@
                 <form id="provider-form" class="provider-form" autocomplete="off">
                     <div class="provider-fields">
                         <label>Anbieter<select id="provider-preset" required></select></label>
-                        <label>Profilname<input id="provider-name" maxlength="60" placeholder="z. B. Groq Free"></label>
+                        <label>Profilname<input id="provider-name" maxlength="60" placeholder="z. B. OpenRouter Free oder FreeLLMAPI"></label>
                         <label class="wide">API-Basisadresse<input id="provider-url" type="url" maxlength="500" placeholder="https://anbieter.example/v1"></label>
                         <label class="wide">API-Schlüssel
                             <span class="key-wrap">
-                                <input id="provider-key" type="password" autocomplete="new-password" spellcheck="false" maxlength="1200">
-                                <button type="button" id="key-reveal" class="button secondary" aria-pressed="false">Anzeigen</button>
+                                <input id="provider-key" type="text" autocomplete="off" spellcheck="false" maxlength="1200">
+                                <button type="button" id="key-reveal" class="button secondary" aria-pressed="true">Verbergen</button>
                             </span>
+                        </label>
+                        <p id="provider-key-saved" class="provider-saved-badge" hidden>✓ API-Schlüssel sicher gespeichert (verschlüsselt im Windows-Profil)</p>
+                        <label class="wide">Rolle im Tradingbot
+                            <select id="provider-role">
+                                <option value="">Automatisch zuordnen</option>
+                                <option value="fast_decision">Schnelle Live-Entscheidung (Lokal / niedrige Latenz)</option>
+                                <option value="trainer">KI-Training &amp; Strategie-Coach (Cloud / Großes Modell)</option>
+                                <option value="analyst">Markt- &amp; News-Analyst</option>
+                                <option value="both">Live-Entscheider + KI-Trainer</option>
+                                <option value="none">Keine Rolle (nur gespeichert)</option>
+                            </select>
                         </label>
                         <label class="wide">Modell
                             <span class="key-wrap">
@@ -455,6 +626,7 @@
                     <p id="provider-status" class="provider-feedback" role="status"></p>
                     <div class="tool-actions">
                         <button class="button primary" type="submit" id="provider-save">Speichern und aktivieren</button>
+                        <button class="button secondary" type="button" id="provider-save-only">Nur speichern (Schlüssel sichern)</button>
                         <button class="button secondary" type="button" id="provider-remove" hidden>Profil entfernen</button>
                     </div>
                 </form>

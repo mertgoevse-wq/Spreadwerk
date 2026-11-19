@@ -6,7 +6,7 @@ import json
 import math
 import sys
 
-from model_features import Bar, HOLD, Indicators, LABELS, Sentiment, SentimentCursor, label, prediction
+from model_features import BUY, Bar, FeatureGuard, HOLD, Indicators, LABELS, Sentiment, SentimentCursor, label, prediction
 from strategy_lab import fit_lightgbm, model_predict
 
 
@@ -22,9 +22,11 @@ class LiveFeatures:
         self.pending = deque()
         self.examples = []
         self.model = None
+        self.guard = None
         self.test = None
         self.samples = 0
         self.labeled = 0
+        self.di_blocked = 0
         self.multi_venue_quotes = 0
         self.probes = deque(maxlen=64)
 
@@ -68,6 +70,9 @@ class LiveFeatures:
         if self.model is not None and features is not None and self.test["unique_labels"] > 1:
             start = perf_counter()
             direction, confidence = prediction(model_predict(self.model, [features])[0])
+            if self.guard is not None and direction == BUY and self.guard.is_outlier(features):
+                direction = HOLD
+                self.di_blocked += 1
             self.probes.append((perf_counter() - start) * 1000)
             return self.status("shadow", direction, confidence)
         status = "hold_only" if self.test and self.test["unique_labels"] == 1 else "collecting"
@@ -80,8 +85,11 @@ class LiveFeatures:
         if len(training) < 50:
             return
         labels = [row[2] for row in training]
-        model = fit_lightgbm([row[1] for row in training], labels, rounds=24)
+        train_features = [row[1] for row in training]
+        guard = FeatureGuard().fit(train_features)
+        model = fit_lightgbm(train_features, labels, rounds=24)
         outputs = model_predict(model, [row[1] for row in test])
+        self.guard = guard
         self.model = model
         self.test = {
             "train_rows": len(training), "test_rows": len(test), "unique_labels": len(set(labels)),
@@ -95,8 +103,8 @@ class LiveFeatures:
 
     def status(self, state, action, confidence):
         return {"status": state, "action": LABELS[action], "confidence": round(confidence, 4),
-                "samples": self.samples, "labeled": self.labeled, "validation": self.test,
-                "multi_venue_quotes": self.multi_venue_quotes,
+                "samples": self.samples, "labeled": self.labeled, "di_blocked": self.di_blocked,
+                "validation": self.test, "multi_venue_quotes": self.multi_venue_quotes,
                 "latency_ms": round(median(self.probes), 4) if self.probes else None, "mode": "SHADOW"}
 
 

@@ -1,29 +1,42 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
-Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\Users\Win11 Pro\Documents\ChatGPT\Tradingbot`. Die vorherige [Freebuff-Übergabe](../FREEBUFF_HANDOFF.md) erklärt das bestehende Binance/Bitvavo-Prüfkonto. Die [MCP- und API-Anleitung](OPENCLAW.md) beschreibt OpenClaw, Codex, Claude und Freebuff; die [Modell- und API-Anleitung](ML_LAB.md) dokumentiert alle fünf KI-Architekturen und das Einklick-Training.
+Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\Users\Win11 Pro\Documents\ChatGPT\Tradingbot`. Die vorherige [Freebuff-Übergabe](../FREEBUFF_HANDOFF.md) erklärt das bestehende Binance/Bitvavo-Prüfkonto. Die [MCP- und API-Anleitung](OPENCLAW.md) beschreibt OpenClaw, Codex, Claude und Freebuff; die [Modell- und API-Anleitung](ML_LAB.md) dokumentiert alle fünf KI-Architekturen, das Trainings-Register und den Allokator; die [Open-Source-Methodenrecherche](GITHUB_RESEARCH.md) ordnet Freqtrade/FreqAI, Hummingbot und FinRL ein.
 
 ## Aktueller Betrieb & Konsolidierung auf `main`
 
-- Alle Komponenten — Windows-Desktop (`Spreadwerk.cmd` / `desktop.py`), Browser- & PWA-Oberfläche (`/manifest.webmanifest`), Paper-Arbitrage (`arbitrage.py`), separates Prüfkonto (`qualification.py`), CPU-Modelllabor (`strategy_lab.py`, `model_experiments.py`, `model_services.py`), MCP-Server (`openclaw_mcp.py`) und lokale Agenten-API (`/v1/models`, `/v1/chat/completions`, `/v1/messages`) — sind im Branch `main` zusammengeführt.
+- Alle Komponenten — Windows-Desktop (`Spreadwerk.cmd` / `desktop.py`), Browser- & PWA-Oberfläche (`/manifest.webmanifest`), Paper-Arbitrage (`arbitrage.py`), separates Prüfkonto (`qualification.py`), CPU-Modelllabor (`strategy_lab.py`, `model_experiments.py`, `model_services.py`), Mikro-Kapital-Allokator (`allocator.py`), 5-Gate-Schutzschleuse (`live_gate.py`), Multi-Rollen-Provider-Verwaltung (`provider_registry.py`, `model_advisor.py`), MCP-Server (`openclaw_mcp.py`) und lokale Agenten-API (`/v1/models`, `/v1/chat/completions`, `/v1/messages`) — sind im Branch `main` zusammengeführt.
 - Standardinstanz unter [http://127.0.0.1:8766](http://127.0.0.1:8766/#strategy) (Datenordner `data`; Port `8765` bleibt bewusst frei), optionale getrennte Vorschau z. B. unter [Port 8767](http://127.0.0.1:8767/#strategy) mit eigenem Datenordner (`Spreadwerk.cmd --port 8767 --data-dir data/preview`).
 - Vor jedem Neustart laufenden Port und Datenordner prüfen: Ein aktiver Archiv- oder Trainingslauf gehört zum jeweiligen Datenordner (`data/.research-staging`).
 - `Spreadwerk-ML.cmd` richtet bei Bedarf die Python-3.12-CPU-Umgebung in `.venv-ml` ein. Desktop-WebView2, Browser und installierbare PWA greifen auf denselben lokalen Dienst zu.
 - OpenClaw wurde lokal isoliert mit `qwen3:4b-instruct-2507-q4_K_M` getestet (ohne Änderung des Nutzerprofils): drei deutsche Werkzeugaufgaben korrekt gelöst, ~16–17 s für warme Aufrufe, ~3,19 GB RAM bei Kontext 4.096 auf Intel i5-1240U / 16 GB RAM / Iris Xe.
 
-## Einklick-Training, 5 KI-Architekturen & verifizierte Bereinigung
+## Einklick-Training, 5 KI-Architekturen, DI-Schutz & Trainings-Register
 
 - Im Dashboard unter **KI-Modelllabor · Einklick-Training & Strategieprüfung** (`#strategy`) startet **Alle KI-Modelle trainieren (Historie + Echtzeit)** (`POST /api/strategy`) ein einheitliches Training für den gewählten Marktumfang (`all_markets`, `core`, `orderbook`):
-  1. **LightGBM** (`strategy_lab.py`, `model_data.py`): Entdeckt EUR-Spotpaare über Binance, Kraken, Coinbase, Bitstamp und Bitvavo (inkl. kausaler Live-Spread-/Imbalance-Zusammenfassung aus laufenden Quotes) und prüft jeden Markt über drei chronologisch getrennte Prüffenster mit Basis- und Stresskosten gegen EUR-Cash (25 €), passives Halten und die 20/80-Trendregel.
+  1. **LightGBM** (`strategy_lab.py`, `model_data.py`): Entdeckt EUR-Spotpaare über Binance, Kraken, Coinbase, Bitstamp und Bitvavo (inkl. kausaler Live-Spread-/Imbalance-Zusammenfassung aus laufenden Quotes) und prüft jeden Markt über drei gepurgte chronologische Prüffenster mit Basis- und Stresskosten gegen EUR-Cash (25 €), passives Halten und die 20/80-Trendregel. `FeatureGuard` (FreqAI Dissimilarity Index, Schwelle `3.5`) stuft Ausreißer-`BUY`-Signale auf `HOLD` zurück (`di_blocked_signals`).
   2. **PyTorch LSTM + scikit-learn** (`model_experiments.py`): Trainiert das 12-Balken-Sequenzmodell mit trainingsseitig gefittetem `StandardScaler`.
   3. **FinRL / PPO** (`model_experiments.py`): Trainiert `DRLAgent` / Stable-Baselines3 PPO auf demselben 25-€-Gymnasium-Simulator.
-  4. **Orderbuch-Mikrostruktur** (`orderbook_lab.py` & `model_live.py`): Prüft bei Umfang `orderbook` zusätzlich das öffentliche Tardis-1m-Archiv (`BTCEUR`) und speist parallel das 1s-Echtzeit-Schattenmodell (`model_live.py` inkl. `multi_venue_quotes`).
+  4. **Orderbuch-Mikrostruktur** (`orderbook_lab.py` & `model_live.py`): Prüft bei Umfang `orderbook` zusätzlich das öffentliche Tardis-1m-Archiv (`BTCEUR`) und speist parallel das 1s-Echtzeit-Schattenmodell (`model_live.py` inkl. `multi_venue_quotes` und `FeatureGuard` `di_blocked`).
   5. **FinBERT** (`sentiment_worker.py`): Wertet englische Finanzschlagzeilen lokal mit `ProsusAI/finbert` auf der CPU aus (440 MB, 1 h Halbwertszeit im Live-Modell) und unterstützt zeitgestempeltes Fine-Tuning.
-- **Verifizierte Rohdaten-Bereinigung**: `strategy_lab.py` nutzt `ArchiveStaging` (`data/.research-staging`), löscht temporäre Download- und Feature-Puffer direkt nach der Auswertung jedes Marktes (`created`, `deleted`, `recovered`, `remaining == 0`, `verified == True`) und bereinigt veraltete Modellartefakte (`artifact_gc_deleted`). Der Status erscheint als `#strategy-cleanup` direkt im Dashboard.
-- **Historische Referenzbefunde (unverändert als Baseline dokumentiert)**:
-  - Früherer 2-Markt-Tageslauf (`BTCEUR`, `ETHEUR`, je 2.148 Binance-Tageskerzen): Beide blieben in allen drei Prüffenstern unter 25 € Startkapital (`qualified=false`).
-  - Separater Tardis-1m-Orderbuchlauf (`data/models/crypto_orderbook_1m.json`): 267.252 Kursupdates, 1.440 lückenlose Minuten, 1.410 Feature-Beispiele; Basis-Endwerte 25,19 €, 25,00 €, 25,00 € (ein zum Ende markierter Kauf, kein vollständiger Umlauf, temporäres Archiv gelöscht).
-  - Starttest Live & FinBERT: 442 frische Sekundenbeobachtungen (erste Fit-Charge bei 180 Beispielen) und FinBERT-Testmeldung mit 95,96 % Konfidenz (Kaltlauf ~60 s).
-- Die [Video-Recherche](VIDEO_RESEARCH.md) dokumentiert die geprüfte Kandidatenliste, gelesene Untertitel und methodische Grundlagen (Vergleich gegen Nichtstun/feste Regel, Kosten- und Pufferprüfung, chronologische Trennung).
+- **Verifizierte Rohdaten-Bereinigung & Trainings-Register**: `strategy_lab.py` nutzt `ArchiveStaging` (`data/.research-staging`), löscht temporäre Download- und Feature-Puffer direkt nach der Auswertung (`created`, `deleted`, `recovered`, `remaining == 0`, `verified == True`), bereinigt veraltete Modellartefakte (`artifact_gc_deleted`) und protokolliert jeden Lauf dauerhaft in `data/models/training_ledger.jsonl` (angezeigt in `#strategy-ledger-panel` mit historischem Zeitraum `data_from → data_until`, Echtzeit-Quotes, DI-Filter und Löschbestätigung).
+- **KI-Trainer-Auswertung (`#strategy-coach`)**: Nach Trainingsende (`on_history_complete`) oder manuell per `POST /api/strategy/coach` bewertet ein zugeordnetes Trainer-Modell (`model_advisor.training_review`) die Ergebnisse kompakt (`KEEP_PAPER`, `TUNE_FEATURES`, `LOWER_RISK`).
+
+## KI-Anbieter, Rollenverteilung & Schlüsselverwaltung
+
+- `provider_registry.py` enthält u. a. **FreeLLMAPI** (`http://localhost:3001/v1`, editierbare URL, `auto`), **OpenRouter** (`https://openrouter.ai/api/v1`, `:free`-Erkennung, `openrouter/free`), **NVIDIA NIM**, **OmniRoute**, **Groq**, **Kilo AI Gateway**, **Ollama**, **OpenClaw Gateway**, **Bionic**, **LM Studio**, **OpenAI**, **Gemini** und **Anthropic**.
+- Im Dashboard (`#providers`) ist das Schlüsselfeld standardmäßig lesbar (`type="text"` mit Umschalter „Verbergen“/„Anzeigen“), zeigt gespeicherte Schlüssel explizit per Badge (`#provider-key-saved`) und `Schlüssel ✓`-Pill und erlaubt **Nur speichern (Schlüssel sichern)** (`activate=false`) auch ohne Modellauswahl.
+- Über `#provider-role`, `#provider-roles-bar` und `POST /api/providers/role` werden drei Rollen (`fast_decision`, `trainer`, `analyst`) getrennt gespeichert (`provider_profiles.json`).
+
+## Mikro-Kapital-Allokator & 5-Gate-Schutzschleuse
+
+- `#capital` berechnet über `allocator.py` (`compute_allocation`, `POST /api/allocation`) anhand von Budget (`10–100.000 €`), Max. Coin-Anteil, EUR-Reserve, Mindestordergrößen, Spread, Orderbuchtiefe, Hummingbot-Inventory-Skew und ML-Qualifikation eine umsetzbare Aufteilung.
+- `live_gate.py` (`LiveGate`, `POST /api/live-gate`, `data/live_gate.json`) prüft 5 Gates (3 verifizierte Trainingsläufe, Walk-Forward-Qualifikation, >= 5 positive Prüfkonto-Umläufe, Drawdown < 5,0 %, manuelle Freigabe `"ECHTGELD-FREIGABE"` + Kill-Switch) und lehnt verfrühte Entsperrungen mit HTTP `409` ab. Der Modus bleibt strikt `PAPER_ONLY`.
+
+## Historische Referenzbefunde (Baseline)
+
+- Früherer 2-Markt-Tageslauf (`BTCEUR`, `ETHEUR`, je 2.148 Binance-Tageskerzen): Beide blieben in allen drei Prüffenstern unter 25 € Startkapital (`qualified=false`).
+- Separater Tardis-1m-Orderbuchlauf (`data/models/crypto_orderbook_1m.json`): 267.252 Kursupdates, 1.440 lückenlose Minuten, 1.410 Feature-Beispiele; Basis-Endwerte 25,19 €, 25,00 €, 25,00 € (ein zum Ende markierter Kauf, kein vollständiger Umlauf, temporäres Archiv gelöscht).
+- Starttest Live & FinBERT: 442 frische Sekundenbeobachtungen (erste Fit-Charge bei 180 Beispielen) und FinBERT-Testmeldung mit 95,96 % Konfidenz (Kaltlauf ~60 s).
 
 ## OpenClaw, MCP & Agenten-API
 
@@ -33,15 +46,15 @@ Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\User
   - `POST /v1/chat/completions` (OpenAI-kompatibel)
   - `POST /v1/messages` (Anthropic-kompatibel)
   - Alle Endpunkte erzwingen `Host == 127.0.0.1:<port>`, geben niemals gespeicherte API-Schlüssel zurück und arbeiten strikt im Modus `PAPER_ONLY`.
-- Unter **KI-Anbieter** steht zusätzlich das Preset `OpenClaw Gateway (Lokal)` (`http://localhost:18789/v1`) bereit; `Ollama` schlägt `qwen3:4b-instruct-2507-q4_K_M` vor.
 
 ## Reproduzierbar weiterarbeiten
 
 1. Syntax und Tests ausführen:
    ```powershell
+   .\.venv-ml\Scripts\python.exe -m unittest discover -s tests -v
    python -m unittest discover -s tests -v
    node --check static/app.js
    node --check static/workbench.js
    ```
-2. Laufenden Dienst über `GET /api/state` (oder `GET /v1/models`) prüfen. Gespeicherte Modellberichte liegen unter `data/models/crypto_daily.json`, `data/models/experimental-both.json` und `data/models/crypto_orderbook_1m.json`.
+2. Laufenden Dienst über `GET /api/state` (oder `GET /v1/models`) prüfen. Gespeicherte Modellberichte liegen unter `data/models/crypto_daily.json`, `data/models/experimental-both.json`, `data/models/crypto_orderbook_1m.json` und `data/models/training_ledger.jsonl`.
 3. Bei Strategieänderungen neue Prüffenster, chronologische Trennung, Drawdown- und Kostenannahmen (`blocked_by_cost_count`, `max_drawdown_pct`, `cycle_hurdle_bps`) beibehalten. Forschungsmodelle werden niemals automatisch in die Orderausführung übernommen.

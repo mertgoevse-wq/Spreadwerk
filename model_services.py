@@ -1,4 +1,5 @@
 """Bounded background workers serving research and live shadow signals."""
+import inspect
 import json
 import os
 from collections import deque
@@ -90,8 +91,9 @@ class ModelServices:
         self.train_thread = None
         self.sentiment_thread = None
         self.last_sec = None
+        self.on_history_complete = None
         self.live_view = {"status": "idle", "mode": "SHADOW"}
-        self.history = {"status": "idle"}
+        self.history = {"status": "idle", "ledger": []}
         self.sentiment = {"status": "idle"}
         self.news = deque(maxlen=32)
         self._read_report()
@@ -102,6 +104,27 @@ class ModelServices:
             return payload if isinstance(payload, dict) else None
         except (OSError, ValueError):
             return None
+
+    def _read_ledger(self, limit=10):
+        ledger_path = self.output / "training_ledger.jsonl"
+        if not ledger_path.is_file():
+            return []
+        try:
+            lines = ledger_path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return []
+        entries = []
+        for line in lines:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            try:
+                item = json.loads(stripped)
+            except ValueError:
+                continue
+            if isinstance(item, dict):
+                entries.append(item)
+        return entries[-limit:][::-1]
 
     def _read_report(self):
         report = self._read_json("crypto_daily.json")
@@ -116,6 +139,7 @@ class ModelServices:
             self.history["experimental"] = experimental
         if orderbook is not None:
             self.history["orderbook"] = orderbook
+        self.history["ledger"] = self._read_ledger(10)
 
     def start(self):
         if self.live_thread is None and ml_python() != sys.executable:
@@ -252,6 +276,8 @@ class ModelServices:
                     finally:
                         child.stdout.close()
                 result = child.wait()
+            completed_report = None
+            callback = None
             with self.lock:
                 if result != 0:
                     self.history.update(status="error", message="Trainingslauf fehlgeschlagen. Details in data/models/train.log.")
@@ -260,6 +286,10 @@ class ModelServices:
                 self.history["message"] = "Zeitlich getrennte Modellprüfung abgeschlossen."
                 if isinstance(self.history.get("progress"), dict):
                     self.history["progress"] = {**self.history["progress"], "phase": "complete", "percent": 100}
+                completed_report = self.history.get("report")
+                callback = self.on_history_complete
+            if callback is not None and isinstance(completed_report, dict):
+                self._invoke_history_callback(callback, completed_report)
         except OSError:
             with self.lock:
                 self.history.update(status="error", message="Python-Modellprozess konnte nicht gestartet werden.")
@@ -267,6 +297,24 @@ class ModelServices:
             self._terminate(child)
             with self.lock:
                 self.train_proc = None
+
+    @staticmethod
+    def _invoke_history_callback(callback, report):
+        try:
+            params = [
+                param for param in inspect.signature(callback).parameters.values()
+                if param.kind in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    inspect.Parameter.VAR_POSITIONAL,
+                )
+            ]
+            if params:
+                callback(report)
+            else:
+                callback()
+        except Exception:
+            pass
 
     def snapshot(self):
         with self.lock:

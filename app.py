@@ -20,11 +20,13 @@ from urllib.error import URLError
 from urllib.request import urlopen
 from uuid import uuid4
 
+from allocator import compute_allocation
 from arbitrage import WATCH_FEES_BPS, PaperArbitrage
+from live_gate import LiveGate
 from market import VENUES, MarketFeed
-from model_advisor import advice
+from model_advisor import advice, training_review
 from model_services import ModelServices
-from provider_registry import ProviderRegistry
+from provider_registry import VALID_ROLES, ProviderRegistry
 from providers import ProviderConfig, ProviderError
 from qualification import Qualification
 from research import recover_research_staging, run_research
@@ -220,17 +222,28 @@ class Application:
             self.qualification_error = "Paper-Prüfkonto konnte nicht geöffnet werden."
         label, self.provider, self.ai_interval = ai_config(settings.get("ai", {}))
         self.configured_ai = label, self.provider
+        self.live_gate = LiveGate(data_dir)
         self.providers = ProviderRegistry(data_dir)
-        active_label, active_provider = self.providers.active_config()
-        if active_provider:
-            label, self.provider = active_label, active_provider
+        fast_label, fast_provider = self.providers.role_config("fast_decision")
+        if fast_provider is None:
+            fast_label, fast_provider = self.providers.active_config()
+        if fast_provider:
+            label, self.provider = fast_label, fast_provider
         self.next_ai = 0.0
         self.last_ai_signal = None
         self.last_ai_sample = 0.0
-        self.ai = dict(status="idle", configured=self.provider is not None, provider=label,
-                       model=self.provider.model if self.provider else None,
-                       automatic=False, message="Bereit zur Analyse" if self.provider else
-                       "Wähle einen Anbieter im Dashboard.")
+        self._trainer_review_running = False
+        self.ai = dict(
+            status="idle",
+            configured=self.provider is not None,
+            provider=label,
+            model=self.provider.model if self.provider else None,
+            automatic=False,
+            message="Bereit zur Analyse" if self.provider else "Wähle einen Anbieter im Dashboard.",
+            roles=self._role_summary(),
+            trainer_review=self._load_trainer_review(),
+        )
+        self.models.on_history_complete = self._on_training_complete
         self.research = dict(status="idle", message="Historische Auswertung starten.")
         self.research_thread = None
         self.research_cancel = Event()
@@ -478,8 +491,235 @@ class Application:
                                      cleanup=getattr(exc, "cleanup", None))
                 self.next_research_check = time.monotonic() + 6 * 3600
 
+    def _role_summary(self):
+        snap = self.providers.snapshot()
+        profiles = {item["id"]: item for item in snap.get("profiles", [])}
+        roles = snap.get("roles", {})
+        summary = {}
+        for role in VALID_ROLES:
+            pid = roles.get(role)
+            info = profiles.get(pid) if pid else None
+            cfg_label, cfg = self.providers.role_config(role)
+            if info is not None:
+                summary[role] = {
+                    "id": info["id"],
+                    "label": info["label"],
+                    "preset": info["preset"],
+                    "model": info["model"],
+                    "ready": cfg is not None,
+                }
+            elif role == "fast_decision" and cfg is not None:
+                summary[role] = {
+                    "id": snap.get("active"),
+                    "label": cfg_label,
+                    "model": cfg.model,
+                    "ready": True,
+                    "fallback": True,
+                }
+            else:
+                summary[role] = None
+        return summary
+
+    def _load_trainer_review(self):
+        try:
+            data = json.loads((self.data_dir / "models" / "trainer_review.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict) or data.get("verdict") not in ("KEEP_PAPER", "TUNE_FEATURES", "LOWER_RISK"):
+            return None
+        return data
+
+    def _save_trainer_review(self, payload):
+        models_dir = self.data_dir / "models"
+        models_dir.mkdir(parents=True, exist_ok=True)
+        target = models_dir / "trainer_review.json"
+        pending = target.with_suffix(".tmp")
+        pending.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        pending.replace(target)
+
+    def _qualification_snapshot(self):
+        qualification = {"error": self.qualification_error}
+        if self.qualification is not None:
+            try:
+                qualification.update(self.qualification.snapshot())
+            except sqlite3.Error:
+                qualification["error"] = "Prüfkonto momentan nicht erreichbar."
+        return qualification
+
+    def _allocation_snapshot(self, *, strategy_snap=None, qual_snap=None, account_snap=None):
+        cfg = self.live_gate.config
+        strategy = strategy_snap if strategy_snap is not None else self.models.snapshot()
+        history = strategy.get("history") or {}
+        report = history.get("report") if isinstance(history.get("report"), dict) else None
+        qual = qual_snap if qual_snap is not None else self._qualification_snapshot()
+        account = account_snap if account_snap is not None else self.account.snapshot()
+        return compute_allocation(
+            cfg.get("budget_eur", 25.0),
+            self.frame.get("quotes", ()),
+            self.frame.get("catalog", ()),
+            strategy_report=report,
+            qualification=qual,
+            max_coin_share=cfg.get("max_coin_share", 0.40),
+            reserve_share=cfg.get("reserve_share", 0.20),
+            current_balances=account.get("balances"),
+        )
+
+    def _live_gate_snapshot(self, *, strategy_snap=None, qual_snap=None, account_snap=None):
+        strategy = strategy_snap if strategy_snap is not None else self.models.snapshot()
+        qual = qual_snap if qual_snap is not None else self._qualification_snapshot()
+        account = account_snap if account_snap is not None else self.account.snapshot()
+        return self.live_gate.evaluate(strategy, qual, account)
+
+    @staticmethod
+    def _trainer_summary(strategy_snap, qual_snap, acc_snap, gate_snap):
+        history = strategy_snap.get("history") or {}
+        report = history.get("report") if isinstance(history.get("report"), dict) else {}
+        ledger = history.get("ledger") if isinstance(history.get("ledger"), list) else []
+        markets = []
+        for market in (report.get("markets") or [])[:8]:
+            if not isinstance(market, dict):
+                continue
+            fold = (market.get("folds") or [{}])[-1] or {}
+            base = next((item for item in (fold.get("results") or ()) if item.get("case") == "base"), {})
+            strat = base.get("strategy") or {}
+            passive = base.get("passive") or {}
+            markets.append({
+                "symbol": market.get("symbol"),
+                "qualified": bool(market.get("qualified")),
+                "ending_eur": _finite_or_none(strat.get("ending_eur"), 2),
+                "passive_eur": _finite_or_none(passive.get("ending_eur"), 2),
+                "max_dd_pct": _finite_or_none(strat.get("max_drawdown_pct"), 2),
+                "di_blocked": market.get("di_blocked_signals", 0),
+            })
+        deep = report.get("deep_models") or history.get("experimental") or {}
+        deep_summary = {}
+        for key in ("lstm", "ppo"):
+            entry = deep.get(key)
+            if isinstance(entry, dict) and isinstance(entry.get("base"), dict):
+                deep_summary[key] = {
+                    "ending_eur": _finite_or_none(entry["base"].get("ending_eur"), 2),
+                    "max_dd_pct": _finite_or_none(entry["base"].get("max_drawdown_pct"), 2),
+                }
+        qual_stats = (qual_snap or {}).get("stats") or {}
+        return {
+            "mode": "PAPER_ONLY",
+            "scope": report.get("scope"),
+            "data_from": report.get("data_from"),
+            "data_until": report.get("data_until"),
+            "qualified": bool(report.get("qualified")),
+            "venues": list(report.get("venues_covered") or ())[:8],
+            "models": list(report.get("models_trained") or ())[:6],
+            "markets": markets,
+            "deep_models": deep_summary or None,
+            "ledger_runs": len(ledger),
+            "cleanup_verified": bool((report.get("cleanup") or {}).get("verified")),
+            "paper": {
+                "equity_eur": _finite_or_none((acc_snap or {}).get("equity_eur"), 2),
+                "max_dd_pct": _finite_or_none((acc_snap or {}).get("max_drawdown_pct"), 2),
+                "trades": (acc_snap or {}).get("trade_count", 0),
+            },
+            "qualification": {
+                "closed_cycles": qual_stats.get("closed_cycles", 0),
+                "closed_net_eur": _finite_or_none(qual_stats.get("closed_cycle_net_eur"), 4),
+                "advantage_eur": _finite_or_none((qual_snap or {}).get("advantage_eur"), 4),
+            },
+            "live_ready": bool((gate_snap or {}).get("live_ready")),
+        }
+
+    def _on_training_complete(self, report=None, **_kwargs):
+        with self.lock:
+            self._start_trainer_review()
+
+    def _start_trainer_review(self, configs=None):
+        with self.lock:
+            if self.shutdown_event.is_set() or self._trainer_review_running:
+                return False
+            configs = configs if configs is not None else self.providers.trainer_configs()
+            if not configs:
+                return False
+            strategy = self.models.snapshot()
+            qual = self._qualification_snapshot()
+            try:
+                account = self.account.snapshot()
+            except sqlite3.Error:
+                account = {}
+            gate = self._live_gate_snapshot(strategy_snap=strategy, qual_snap=qual, account_snap=account)
+            summary = self._trainer_summary(strategy, qual, account, gate)
+            self._trainer_review_running = True
+            first_label, first_cfg = configs[0]
+            self.ai["trainer_review"] = {
+                "status": "running",
+                "verdict": None,
+                "summary": "KI-Trainer wertet Trainings- und Risikodaten aus …",
+                "actions": [],
+                "provider": first_label,
+                "model": first_cfg.model,
+            }
+            Thread(
+                target=self._run_trainer_review,
+                args=(configs, summary),
+                name="ai-trainer-coach",
+                daemon=True,
+            ).start()
+            return True
+
+    def _run_trainer_review(self, configs, summary):
+        last_error = None
+        last_label = configs[0][0]
+        last_model = configs[0][1].model
+        result_payload = None
+        try:
+            for label, config in configs:
+                if self.shutdown_event.is_set():
+                    break
+                last_label = label
+                last_model = config.model
+                try:
+                    review = training_review(config, summary)
+                except ProviderError as exc:
+                    last_error = str(exc)
+                    continue
+                except Exception:
+                    LOG.exception("Fehler bei der KI-Trainer-Auswertung")
+                    last_error = "Unerwarteter Fehler bei der KI-Trainer-Auswertung."
+                    continue
+                result_payload = {
+                    "status": "complete",
+                    "verdict": review["verdict"],
+                    "summary": review["summary"],
+                    "actions": review["actions"],
+                    "provider": label,
+                    "model": config.model,
+                    "ts": time.time(),
+                }
+                try:
+                    self._save_trainer_review(result_payload)
+                except OSError:
+                    LOG.warning("KI-Trainer-Auswertung konnte nicht gespeichert werden")
+                break
+            if result_payload is None and not self.shutdown_event.is_set():
+                err_msg = last_error or "KI-Trainer-Auswertung fehlgeschlagen."
+                result_payload = {
+                    "status": "error",
+                    "verdict": None,
+                    "error": err_msg,
+                    "summary": err_msg,
+                    "actions": [],
+                    "provider": last_label,
+                    "model": last_model,
+                    "ts": time.time(),
+                }
+        finally:
+            with self.lock:
+                self._trainer_review_running = False
+                if result_payload is not None and not self.shutdown_event.is_set():
+                    self.ai["trainer_review"] = result_payload
+
     def _sync_provider(self):
-        label, provider = self.providers.active_config()
+        self.ai["roles"] = self._role_summary()
+        label, provider = self.providers.role_config("fast_decision")
+        if provider is None:
+            label, provider = self.providers.active_config()
         if provider is None:
             label, provider = self.configured_ai
         if provider == self.provider and self.ai["provider"] == label:
@@ -499,6 +739,14 @@ class Application:
         try:
             if path == "/api/providers/models":
                 return 200, self.providers.discover(data)
+            if path == "/api/providers/role":
+                if not isinstance(data, dict) or not (set(data) <= {"role", "id"} and "role" in data):
+                    return 400, {"message": "Ungültige Rollenzuordnung."}
+                self.providers.set_role(data["role"], data.get("id"))
+                with self.lock:
+                    self._sync_provider()
+                snap = self.providers.snapshot()
+                return 200, {"roles": snap["roles"], "profiles": snap["profiles"]}
             if path == "/api/providers/save":
                 result = self.providers.save(data)
             elif path == "/api/providers/remove" and set(data) == {"id"}:
@@ -508,7 +756,8 @@ class Application:
                 return 400, {"message": "Ungültige Anbieteraktion."}
             with self.lock:
                 self._sync_provider()
-            return 200, {"profile": result}
+            snap = self.providers.snapshot()
+            return 200, {"profile": result, "roles": snap["roles"]}
         except (ProviderError, ValueError, KeyError) as exc:
             return 400, {"message": str(exc)}
         except OSError:
@@ -538,6 +787,42 @@ class Application:
                 if scope not in _STRATEGY_SCOPES or type(all_models) is not bool:
                     return 400, {"message": "Ungültige Aktion."}
                 self._start_strategy(scope, all_models)
+            elif path == "/api/strategy/coach" and not data:
+                configs = self.providers.trainer_configs()
+                if not configs:
+                    return 409, {"message": "Kein KI-Trainer-Anbieter konfiguriert."}
+                if self._trainer_review_running:
+                    return 409, {"message": "KI-Trainer-Auswertung läuft bereits."}
+                self._start_trainer_review(configs)
+            elif path == "/api/allocation":
+                try:
+                    self.live_gate.update_config(data)
+                    return 200, {
+                        "allocation": self._allocation_snapshot(),
+                        "live_gate": self._live_gate_snapshot(),
+                    }
+                except (ValueError, TypeError) as exc:
+                    return 400, {"message": str(exc)}
+                except (OSError, sqlite3.Error):
+                    return 503, {"message": "Kapitalaufteilung momentan nicht erreichbar."}
+            elif path == "/api/live-gate":
+                armed = data.get("armed")
+                raw_confirm = data.get("confirm")
+                confirm = "" if raw_confirm is None else raw_confirm
+                if type(armed) is not bool or not isinstance(confirm, str):
+                    return 400, {"message": "Ungültige Schutzschleusen-Parameter."}
+                try:
+                    return self.live_gate.set_armed(
+                        armed,
+                        confirm,
+                        self.models.snapshot(),
+                        self._qualification_snapshot(),
+                        self.account.snapshot(),
+                    )
+                except (ValueError, TypeError) as exc:
+                    return 400, {"message": str(exc)}
+                except (OSError, sqlite3.Error):
+                    return 503, {"message": "Schutzschleuse momentan nicht erreichbar."}
             elif (path == "/api/sentiment" and set(data) == {"text"}
                   and isinstance(data["text"], str) and 0 < len(data["text"].strip()) <= 1000):
                 if not self.models.request_sentiment(data["text"].strip()):
@@ -822,19 +1107,28 @@ class Application:
     def snapshot(self):
         with self.lock:
             frame = {key: value for key, value in self.frame.items() if key != "catalog"}
-            qualification = {"error": self.qualification_error}
-            if self.qualification is not None:
-                try:
-                    qualification.update(self.qualification.snapshot())
-                except sqlite3.Error:
-                    qualification["error"] = "Prüfkonto momentan nicht erreichbar."
+            qualification = self._qualification_snapshot()
+            account_snap = self.account.snapshot()
+            strategy_snap = self.models.snapshot()
+            live_gate_snap = self._live_gate_snapshot(
+                strategy_snap=strategy_snap,
+                qual_snap=qualification,
+                account_snap=account_snap,
+            )
+            allocation_snap = self._allocation_snapshot(
+                strategy_snap=strategy_snap,
+                qual_snap=qualification,
+                account_snap=account_snap,
+            )
             return dict(**frame, app="spreadwerk", mode="PAPER_ONLY", running=self.running,
-                        account=self.account.snapshot(), opportunities=self.account.opportunities[:30],
+                        account=account_snap, opportunities=self.account.opportunities[:30],
                         observations=list(self.account.observations), optimizer=dict(self.optimizer),
                         qualification=qualification,
                         calibration=self.account.calibration_snapshot(),
                         research=dict(self.research), ai=dict(self.ai), error=self.error,
-                        strategy=self.models.snapshot())
+                        strategy=strategy_snap,
+                        allocation=allocation_snap,
+                        live_gate=live_gate_snap)
 
 
 class Server(ThreadingHTTPServer):

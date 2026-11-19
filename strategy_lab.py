@@ -5,12 +5,14 @@ from dataclasses import asdict, replace
 from datetime import UTC, datetime
 import hashlib
 import json
+from math import isfinite
 from pathlib import Path
 import sys
 from tempfile import NamedTemporaryFile
+from uuid import uuid4
 
 from model_data import BINANCE, csv_bars, fingerprint, multi_market_dataset, public_dataset
-from model_features import BUY, FEATURES, LABELS, SELL, causal_examples, prediction
+from model_features import BUY, FEATURES, FeatureGuard, HOLD, LABELS, SELL, causal_examples, prediction
 from model_portfolio import Risk, replay
 from research_staging import ArchiveStaging
 
@@ -89,9 +91,18 @@ def evaluate(bars, rules, profile, directory, *, name, sentiment=(), staging=Non
             train = [row for row in rows[:left] if row[3] < test_first]
             test = rows[left:right]
             labels = [row[2] for row in train]
-            model = fit_lightgbm([row[1] for row in train], labels)
+            train_features = [row[1] for row in train]
+            guard = FeatureGuard().fit(train_features)
+            model = fit_lightgbm(train_features, labels)
             outputs = model_predict(model, [row[1] for row in test])
-            signals = {row[0] + 1: prediction(output)[0] for row, output in zip(test, outputs)}
+            signals = {}
+            di_blocked = 0
+            for row, output in zip(test, outputs):
+                action = prediction(output)[0]
+                if guard.is_outlier(row[1]) and action == BUY:
+                    action = HOLD
+                    di_blocked += 1
+                signals[row[0] + 1] = action
             first, last = test_first + 1, test[-1][0] + 1
             trend = fixed_trend(bars, first, last)
             results = []
@@ -109,6 +120,7 @@ def evaluate(bars, rules, profile, directory, *, name, sentiment=(), staging=Non
                 "accuracy_pct": round(100 * sum(signals[row[0] + 1] == row[2] for row in test) / len(test), 3),
                 "labels": {LABELS[key]: value for key, value in Counter(labels).items()},
                 "signals": {LABELS[key]: value for key, value in Counter(signals.values()).items()},
+                "di_blocked_signals": di_blocked,
                 "results": results,
             })
         return outcomes, model
@@ -137,6 +149,9 @@ def evaluate(bars, rules, profile, directory, *, name, sentiment=(), staging=Non
     return {
         "symbol": name, "rows": len(bars), "bars_sha256": fingerprint(bars), "model_sha256": digest,
         "artifact": target.name, "folds": outcomes, "qualified": qualified,
+        "data_from": iso(bars[0].start) if bars else None,
+        "data_until": iso(bars[-1].end) if bars else None,
+        "di_blocked_signals": sum(window["di_blocked_signals"] for window in outcomes),
         "input_coverage": {
             "orderbook_rows": sum(row[1][8] == row[1][8] for row in rows),
             "sentiment_rows": sum(row[1][10] == row[1][10] for row in rows),
@@ -183,8 +198,134 @@ def _gc_artifacts(directory, report, report_filename):
     return removed
 
 
+def _coerce_instant(value):
+    if isinstance(value, datetime):
+        dt = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+        dt_utc = dt.astimezone(UTC)
+        return dt_utc.isoformat(), dt_utc.timestamp()
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        ts = float(value)
+        return iso(ts), ts
+    if isinstance(value, str):
+        dt = datetime.fromisoformat(value)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return value, dt.astimezone(UTC).timestamp()
+    raise ValueError("Zeitstempel als ISO-8601-String, datetime oder Unix-Sekunden erforderlich.")
+
+
+def _realtime_window(live_quotes, realtime_context):
+    timestamps = []
+    for quote in live_quotes or ():
+        if not isinstance(quote, dict):
+            continue
+        for key in ("ts", "source_ts", "received_at"):
+            raw = quote.get(key)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool) and isfinite(raw) and raw > 0:
+                timestamps.append(float(raw))
+                break
+    if live_quotes:
+        quotes_count = len(live_quotes)
+    elif isinstance(realtime_context, dict):
+        quotes_count = sum(
+            int(item.get("quote_count") or 0)
+            for item in realtime_context.values()
+            if isinstance(item, dict)
+        )
+    else:
+        quotes_count = 0
+    return {
+        "from": iso(min(timestamps)) if timestamps else None,
+        "until": iso(max(timestamps)) if timestamps else None,
+        "quotes_count": int(quotes_count),
+        "symbols": sorted(realtime_context.keys()) if isinstance(realtime_context, dict) else [],
+    }
+
+
+def append_training_ledger(directory, report, started_at, finished_at):
+    """Append a compact, verifiable audit record for a completed training run."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    started_iso, started_ts = _coerce_instant(started_at)
+    finished_iso, finished_ts = _coerce_instant(finished_at)
+    duration_s = round(max(0.0, finished_ts - started_ts), 3)
+
+    markets_raw = report.get("markets") or ()
+    compact_markets = [
+        {
+            "symbol": market.get("symbol"),
+            "rows": int(market.get("rows") or 0),
+            "data_from": market.get("data_from"),
+            "data_until": market.get("data_until"),
+            "bars_sha256": market.get("bars_sha256"),
+            "qualified": bool(market.get("qualified")),
+            "di_blocked_signals": int(market.get("di_blocked_signals") or 0),
+        }
+        for market in markets_raw
+        if isinstance(market, dict)
+    ]
+
+    data_from = report.get("data_from") or min(
+        (m["data_from"] for m in compact_markets if m.get("data_from")), default=None,
+    )
+    data_until = report.get("data_until") or max(
+        (m["data_until"] for m in compact_markets if m.get("data_until")), default=None,
+    )
+
+    rt_window = report.get("realtime_window") if isinstance(report.get("realtime_window"), dict) else {}
+    rt_context = report.get("realtime_context") if isinstance(report.get("realtime_context"), dict) else {}
+    realtime_quotes_count = rt_window.get("quotes_count")
+    if realtime_quotes_count is None:
+        realtime_quotes_count = sum(
+            int(item.get("quote_count") or 0)
+            for item in rt_context.values()
+            if isinstance(item, dict)
+        )
+
+    di_blocked_total = (
+        sum(m["di_blocked_signals"] for m in compact_markets)
+        if compact_markets
+        else int(report.get("di_blocked_signals") or 0)
+    )
+    cleanup_raw = report.get("cleanup") if isinstance(report.get("cleanup"), dict) else {}
+    cleanup_summary = {
+        "created": int(cleanup_raw.get("created") or 0),
+        "deleted": int(cleanup_raw.get("deleted") or 0),
+        "recovered": int(cleanup_raw.get("recovered") or 0),
+        "remaining": int(cleanup_raw.get("remaining") or 0),
+        "folder_removed": bool(cleanup_raw.get("folder_removed", False)),
+        "artifact_gc_deleted": int(cleanup_raw.get("artifact_gc_deleted") or 0),
+        "verified": bool(cleanup_raw.get("verified", False)),
+    }
+
+    entry = {
+        "run_id": f"run-{uuid4().hex[:12]}",
+        "started_at": started_iso,
+        "finished_at": finished_iso,
+        "duration_s": duration_s,
+        "scope": report.get("scope"),
+        "data_from": data_from,
+        "data_until": data_until,
+        "realtime_from": rt_window.get("from"),
+        "realtime_until": rt_window.get("until"),
+        "realtime_quotes_count": int(realtime_quotes_count),
+        "venues_covered": list(report.get("venues_covered") or ()),
+        "markets_count": len(compact_markets),
+        "markets": compact_markets,
+        "models_trained": list(report.get("models_trained") or ()),
+        "qualified": bool(report.get("qualified")),
+        "di_blocked_signals": di_blocked_total,
+        "cleanup": cleanup_summary,
+    }
+    line = json.dumps(entry, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    with (directory / "training_ledger.jsonl").open("a", encoding="utf-8", newline="\n") as stream:
+        stream.write(line + "\n")
+    return entry
+
+
 def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news=(),
         scope="core", train_all=False, data_dir=None, live_quotes=(), progress=None):
+    started_at = iso(datetime.now(UTC).timestamp())
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     base_dir = Path(data_dir) if data_dir is not None else directory.parent
@@ -287,13 +428,21 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
     if orderbook_status is not None and orderbook_status.get("status") == "complete":
         models_trained.append("LightGBM Orderbook 1m")
 
+    data_from = min((item["data_from"] for item in evaluated if item.get("data_from")), default=None)
+    data_until = max((item["data_until"] for item in evaluated if item.get("data_until")), default=None)
+    realtime_window = _realtime_window(live_quotes, realtime_context)
+    finished_at = iso(datetime.now(UTC).timestamp())
+
     report = {
         "status": "complete",
         "profile": profile_id,
         "profile_label": profile["description"],
-        "ts": iso(datetime.now(UTC).timestamp()),
+        "ts": finished_at,
         "source": BINANCE if csv_path is None else "user_csv",
         "scope": scope if csv_path is None else "user_csv",
+        "data_from": data_from,
+        "data_until": data_until,
+        "realtime_window": realtime_window,
         "venues_covered": list(venues_covered),
         "models_trained": models_trained,
         "realtime_context": realtime_context,
@@ -302,6 +451,7 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
         "risk": asdict(Risk()),
         "initial_eur": 25,
         "markets": evaluated,
+        "di_blocked_signals": sum(item.get("di_blocked_signals", 0) for item in evaluated),
         "qualified": any(item["qualified"] for item in evaluated),
         "assumptions": ("Zeitlich getestete Schlusskurssignale mit Ausführung zum nächsten Eröffnungskurs. "
                         "Historische Orderbuch- und Nachrichtenfelder bleiben bei Bedarf leer. "
@@ -315,6 +465,7 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
     removed_count = _gc_artifacts(directory, report, report_filename)
     report["cleanup"] = {**staging_audit, "artifact_gc_deleted": removed_count}
     atomic_write(directory / report_filename, json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
+    append_training_ledger(directory, report, started_at, finished_at)
     emit("complete", 100, total_steps, max(1, total_steps), None)
     return report
 

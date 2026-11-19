@@ -1,8 +1,26 @@
 """Constrained model assistance for the paper trader."""
 import json
+import os
 import re
 
-from providers import ProviderError, chat_completion
+from providers import ProviderError, chat_completion, contains_api_key
+
+_VALID_VERDICTS = frozenset({"KEEP_PAPER", "TUNE_FEATURES", "LOWER_RISK"})
+
+
+def _clean_text(value: str, limit: int) -> str:
+    cleaned = " ".join(re.sub(r"[\x00-\x1f\x7f]+", " ", value).split())
+    if len(cleaned) > limit:
+        cleaned = cleaned[: limit - 3].rstrip() + "..."
+    return cleaned
+
+
+def _config_secret(config) -> str | None:
+    key = getattr(config, "api_key", None)
+    if key:
+        return key
+    env_name = getattr(config, "api_key_env", None)
+    return os.environ.get(env_name) if env_name else None
 
 
 def advice(config, context):
@@ -38,3 +56,41 @@ def advice(config, context):
     except ValueError:
         raise ProviderError("Modellantwort fehlt oder hat kein gültiges Aktionsformat.") from None
     return action, message
+
+
+def training_review(config, summary) -> dict:
+    """Request a compact, strict JSON strategy/risk coaching review from a trainer model."""
+    prompt = (
+        "Bewerte als KI-Trading-Coach die Papier-Trainingsdaten (strikt PAPER_ONLY, keine automatischen "
+        "Echtgeld-Orders). Antworte ausschließlich mit kompaktem JSON: "
+        '{"verdict":"KEEP_PAPER"|"TUNE_FEATURES"|"LOWER_RISK","summary":"<kurzer deutscher Text <=320>",'
+        '"actions":["<kurzer Schritt>",...]}. Erfinde keine Zahlen.'
+    )
+    payload = json.dumps(summary, ensure_ascii=False, separators=(",", ":"))
+    result = chat_completion(config, [
+        {"role": "system", "content": prompt},
+        {"role": "user", "content": payload},
+    ], max_tokens=384)
+    key = _config_secret(config)
+    if not isinstance(result, str) or contains_api_key(result, key):
+        raise ProviderError("Trainer-Antwort ungültig oder enthält vertrauliche Daten.")
+    wrapped = re.fullmatch(r"```(?:json)?[ \t]*\r?\n?(.*?)\r?\n?```", result.strip(), re.DOTALL)
+    raw = wrapped[1].strip() if wrapped else result.strip()
+    try:
+        parsed = json.loads(raw)
+        if (not isinstance(parsed, dict)
+                or set(parsed) != {"verdict", "summary", "actions"}
+                or parsed["verdict"] not in _VALID_VERDICTS
+                or not isinstance(parsed["summary"], str)
+                or not isinstance(parsed["actions"], list)
+                or not all(isinstance(item, str) for item in parsed["actions"])):
+            raise ValueError
+        clean_summary = _clean_text(parsed["summary"], 320)
+        if not clean_summary:
+            raise ValueError
+        actions = [cleaned for item in parsed["actions"] if (cleaned := _clean_text(item, 160))][:6]
+        if contains_api_key(clean_summary, key) or any(contains_api_key(item, key) for item in actions):
+            raise ProviderError("Trainer-Antwort enthält vertrauliche Daten.")
+    except ValueError:
+        raise ProviderError("Trainer-Auswertung fehlt oder hat kein gültiges JSON-Format.") from None
+    return {"verdict": parsed["verdict"], "summary": clean_summary, "actions": actions}

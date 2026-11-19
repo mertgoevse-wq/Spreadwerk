@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import json
 import math
 import unittest
@@ -10,11 +11,12 @@ from unittest.mock import patch
 
 import model_data
 import strategy_lab
-from model_features import BUY, HOLD, LABELS, Bar, Sentiment, SentimentCursor, causal_examples
+from model_advisor import training_review
+from model_features import BUY, HOLD, LABELS, Bar, FeatureGuard, Sentiment, SentimentCursor, causal_examples
 from model_live import LiveFeatures
 from model_portfolio import Portfolio, Risk
 from model_services import ModelServices, validate_finbert_corpus
-from providers import ProviderConfig, chat_completion, fetch_models
+from providers import ProviderConfig, ProviderError, chat_completion, fetch_models
 from research_staging import ArchiveStaging
 from strategy_lab import fixed_trend, folds
 
@@ -351,3 +353,209 @@ class ModelLabTests(unittest.TestCase):
         self.assertEqual(summary, {"total": 30, "train": 24, "test": 6})
         with self.assertRaises(ValueError):
             validate_finbert_corpus(items[:10])
+
+    def test_feature_guard_di_outlier_blocking_in_strategy_and_live(self):
+        guard = FeatureGuard(threshold=3.5)
+        normal_rows = [[float(i % 4), 10.0 + (i % 3) * 0.5, 1.0] for i in range(40)]
+        guard.fit(normal_rows)
+        self.assertFalse(guard.is_outlier([1.5, 10.5, 1.0]))
+        self.assertTrue(guard.is_outlier([1.5, 150.0, 1.0]))
+        self.assertGreater(guard.score([1.5, 150.0, 1.0]), 3.5)
+        # Constant feature column & NaN handling
+        self.assertEqual(guard.score([1.5, float("nan"), 999.0]), 0.0)
+        with self.assertRaises(ValueError):
+            FeatureGuard(threshold=-1.0)
+        with self.assertRaises(ValueError):
+            FeatureGuard(threshold=True)
+
+        # Strategy evaluation downgrades BUY -> HOLD on DI outlier bars and records di_blocked_signals
+        base_bars = daily_bars(240)
+        smooth_bars = [
+            replace(bar, spread_bps=8.0 + (idx % 5) * 0.4, imbalance=0.05 * ((idx % 3) - 1))
+            for idx, bar in enumerate(base_bars)
+        ]
+        # Inject extreme spread_bps and price spike into the final fold while keeping OHLC valid
+        outlier_idx = 225
+        spike_close = smooth_bars[outlier_idx].close * 4.0
+        smooth_bars[outlier_idx] = replace(
+            smooth_bars[outlier_idx],
+            open=spike_close * 0.99,
+            high=spike_close * 1.05,
+            low=spike_close * 0.98,
+            close=spike_close,
+            spread_bps=4500.0,
+            imbalance=0.99,
+        )
+
+        with TemporaryDirectory() as folder:
+            out_dir = Path(folder)
+
+            class DummyLGBM:
+                def model_to_string(self):
+                    return "dummy-di-model"
+
+            with (
+                patch("strategy_lab.fit_lightgbm", return_value=DummyLGBM()),
+                patch("strategy_lab.model_predict", side_effect=lambda _m, r: [[0.05, 0.10, 0.85] for _ in r]),
+            ):
+                market = strategy_lab.evaluate(
+                    smooth_bars,
+                    RULES,
+                    strategy_lab.PROFILE["crypto_daily"],
+                    out_dir,
+                    name="BTCEUR",
+                )
+
+        self.assertGreater(market["di_blocked_signals"], 0)
+        self.assertIsNotNone(market["data_from"])
+        self.assertIsNotNone(market["data_until"])
+        last_fold = market["folds"][-1]
+        self.assertGreater(last_fold["di_blocked_signals"], 0)
+        self.assertGreater(last_fold["signals"].get("HOLD", 0), 0)
+        self.assertGreater(last_fold["signals"].get("BUY", 0), 0)
+
+        # LiveFeatures fits FeatureGuard and blocks outlier BUY -> HOLD while incrementing di_blocked
+        live = LiveFeatures()
+        with (
+            patch("model_live.fit_lightgbm", return_value=object()),
+            patch("model_live.model_predict", side_effect=lambda _m, r: [[0.05, 0.10, 0.85] for _ in r]),
+        ):
+            for sec in range(100, 325):
+                cycle = (sec // 14) % 2
+                mid = 100.0 + (2.0 if cycle else 0.0) + 0.01 * (sec % 5)
+                half_spread = 0.05 + (sec % 4) * 0.005
+                res = live.observe({
+                    "second": sec,
+                    "source_ts": sec,
+                    "bid": mid - half_spread,
+                    "ask": mid + half_spread,
+                    "bid_size": 2.0 + (sec % 3),
+                    "ask_size": 2.0 + ((sec + 1) % 3),
+                })
+            self.assertEqual(res["status"], "shadow")
+            self.assertEqual(res["action"], "BUY")
+
+            # Feed an extreme outlier quote (massive spread_bps and price shock)
+            blocked = live.observe({
+                "second": 325,
+                "source_ts": 325,
+                "bid": 100.0,
+                "ask": 220.0,
+                "bid_size": 100.0,
+                "ask_size": 0.01,
+            })
+            self.assertEqual(blocked["action"], "HOLD")
+            self.assertGreaterEqual(blocked["di_blocked"], 1)
+
+    def test_training_ledger_recording_and_model_services_integration(self):
+        bars = daily_bars(240)
+        dataset = {"BTCEUR": (bars, RULES)}
+        realtime = {"BTCEUR": {"venues": ["Binance"], "quote_count": 2, "spread_bps": 10.0, "imbalance": 0.1}}
+        live_quotes = [
+            {"venue": "Binance", "symbol": "BTC", "bid": 100.0, "ask": 100.1, "bid_size": 2.0, "ask_size": 2.0, "ts": 1_700_000_100},
+            {"venue": "Bitvavo", "symbol": "BTC", "bid": 100.05, "ask": 100.15, "bid_size": 2.0, "ask_size": 2.0, "ts": 1_700_000_250},
+        ]
+
+        class DummyLGBM:
+            def model_to_string(self):
+                return "dummy-ledger-lgbm"
+
+        with TemporaryDirectory() as folder:
+            data_dir = Path(folder)
+            models_dir = data_dir / "models"
+            with (
+                patch("strategy_lab.multi_market_dataset", return_value=(dataset, realtime, ["Binance", "Bitvavo"])),
+                patch("strategy_lab.fit_lightgbm", return_value=DummyLGBM()),
+                patch("strategy_lab.model_predict", side_effect=lambda _m, r: [[0.1, 0.7, 0.2] for _ in r]),
+            ):
+                report1 = strategy_lab.run(
+                    models_dir, scope="core", train_all=False, data_dir=data_dir, live_quotes=live_quotes,
+                )
+                report2 = strategy_lab.run(
+                    models_dir, scope="all_markets", train_all=False, data_dir=data_dir, live_quotes=live_quotes[:1],
+                )
+
+            ledger_file = models_dir / "training_ledger.jsonl"
+            self.assertTrue(ledger_file.is_file())
+            lines = [json.loads(line) for line in ledger_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+            self.assertEqual(len(lines), 2)
+
+            first = lines[0]
+            self.assertEqual(first["data_from"], report1["data_from"])
+            self.assertEqual(first["data_until"], report1["data_until"])
+            self.assertEqual(first["realtime_quotes_count"], 2)
+            self.assertIsNotNone(first["realtime_from"])
+            self.assertIsNotNone(first["realtime_until"])
+            self.assertEqual(first["cleanup"]["remaining"], 0)
+            self.assertTrue(first["cleanup"]["verified"])
+            self.assertEqual(lines[1]["scope"], "all_markets")
+            self.assertEqual(lines[1]["realtime_quotes_count"], 1)
+
+            services = ModelServices(data_dir)
+            snap = services.snapshot()
+            self.assertEqual(len(snap["history"]["ledger"]), 2)
+            # Newest entry first
+            self.assertEqual(snap["history"]["ledger"][0]["run_id"], lines[1]["run_id"])
+            self.assertEqual(snap["history"]["ledger"][1]["run_id"], lines[0]["run_id"])
+
+            # Verify on_history_complete callback invocation
+            callback_reports = []
+            services.on_history_complete = callback_reports.append
+
+            class FakeProc:
+                returncode = 0
+                stdout = io.StringIO('{"type":"progress","phase":"complete","percent":100}\n')
+                stdin = None
+
+                def poll(self):
+                    return 0
+
+                def wait(self, timeout=None):
+                    return 0
+
+            with patch.object(services, "_spawn", return_value=FakeProc()):
+                services._history(scope="core", all_models=False)
+            self.assertEqual(len(callback_reports), 1)
+            self.assertEqual(callback_reports[0]["data_until"], report2["data_until"])
+
+    def test_model_advisor_training_review_and_secret_guard(self):
+        cfg = ProviderConfig("https://openrouter.ai/api/v1", "openrouter/free", api_key="sk-secret-trainer-token")
+        summary = {"mode": "PAPER_ONLY", "qualified": False, "ledger_runs": 2}
+
+        fenced = (
+            "```json\n"
+            '{"verdict": "TUNE_FEATURES", "summary": "  Drawdown\\n  zu   hoch.  ", '
+            '"actions": ["  DI-Schwelle   prüfen  ", "Kostenpuffer erhöhen", "", '
+            '"3", "4", "5", "6", "7"]}\n'
+            "```"
+        )
+        with patch("model_advisor.chat_completion", return_value=fenced):
+            review = training_review(cfg, summary)
+        self.assertEqual(review["verdict"], "TUNE_FEATURES")
+        self.assertEqual(review["summary"], "Drawdown zu hoch.")
+        self.assertEqual(review["actions"], ["DI-Schwelle prüfen", "Kostenpuffer erhöhen", "3", "4", "5", "6"])
+
+        # Reject invalid verdicts or malformed JSON
+        for bad in (
+            '{"verdict":"GO_LIVE","summary":"Ok","actions":[]}',
+            '{"verdict":"KEEP_PAPER","summary":"Ok","actions":[],"extra":1}',
+            "not-json",
+        ):
+            with self.subTest(bad=bad), patch("model_advisor.chat_completion", return_value=bad):
+                with self.assertRaises(ProviderError):
+                    training_review(cfg, summary)
+
+        # Secret non-leakage guard rejects echoed API key (both direct api_key and env-backed key)
+        leaked = '{"verdict":"KEEP_PAPER","summary":"Key sk-secret-trainer-token ok","actions":[]}'
+        with patch("model_advisor.chat_completion", return_value=leaked):
+            with self.assertRaises(ProviderError):
+                training_review(cfg, summary)
+
+        env_cfg = ProviderConfig("https://openrouter.ai/api/v1", "openrouter/free", api_key_env="SPREADWERK_TEST_SECRET")
+        with (
+            patch.dict("os.environ", {"SPREADWERK_TEST_SECRET": "env-secret-value-42"}),
+            patch("model_advisor.chat_completion", return_value='{"verdict":"LOWER_RISK","summary":"Ok","actions":["Use env-secret-value-42"]}'),
+        ):
+            with self.assertRaises(ProviderError):
+                training_review(env_cfg, summary)
+

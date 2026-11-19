@@ -1,7 +1,7 @@
 """Causal feature calculation shared by archived bars and current books."""
 from collections import deque
 from dataclasses import dataclass
-from math import isfinite, log
+from math import isfinite, log, sqrt
 
 
 FEATURES = (
@@ -117,3 +117,77 @@ def prediction(probabilities, minimum=0.48):
     selected = max(range(len(probabilities)), key=probabilities.__getitem__)
     confidence = float(probabilities[selected])
     return (selected if confidence >= minimum else HOLD), confidence
+
+
+class FeatureGuard:
+    """FreqAI-inspired Dissimilarity Index guard using training feature z-distances."""
+
+    def __init__(self, threshold=3.5):
+        if isinstance(threshold, bool):
+            raise ValueError("Dissimilarity threshold must be a finite non-negative number.")
+        threshold_val = float(threshold)
+        if not isfinite(threshold_val) or threshold_val < 0:
+            raise ValueError("Dissimilarity threshold must be a finite non-negative number.")
+        self.threshold = threshold_val
+        self.means = ()
+        self.stds = ()
+
+    @staticmethod
+    def _finite_float(value):
+        if isinstance(value, bool) or value is None:
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        return number if isfinite(number) else None
+
+    def fit(self, rows):
+        rows_list = list(rows)
+        if not rows_list:
+            self.means = ()
+            self.stds = ()
+            return self
+        width = max((len(row) for row in rows_list), default=0)
+        means = []
+        stds = []
+        for idx in range(width):
+            values = []
+            for row in rows_list:
+                if idx < len(row):
+                    num = self._finite_float(row[idx])
+                    if num is not None:
+                        values.append(num)
+            if not values:
+                means.append(0.0)
+                stds.append(0.0)
+            else:
+                mean = sum(values) / len(values)
+                variance = sum((val - mean) ** 2 for val in values) / len(values)
+                means.append(mean)
+                stds.append(sqrt(variance))
+        self.means = tuple(means)
+        self.stds = tuple(stds)
+        return self
+
+    def score(self, row) -> float:
+        if not self.means:
+            return 0.0
+        sq_sum = 0.0
+        count = 0
+        for idx, (mean, std) in enumerate(zip(self.means, self.stds)):
+            if std <= 1e-12 or idx >= len(row):
+                continue
+            val = self._finite_float(row[idx])
+            if val is None:
+                continue
+            z = (val - mean) / std
+            sq_sum += z * z
+            count += 1
+        if count == 0:
+            return 0.0
+        return sqrt(sq_sum / count)
+
+    def is_outlier(self, row, threshold=None) -> bool:
+        limit = self.threshold if threshold is None else float(threshold)
+        return self.score(row) > limit

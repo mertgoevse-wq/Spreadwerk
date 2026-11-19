@@ -178,6 +178,152 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(discovered["models"], [{"id": "tiny-chat"}])
         self.assertEqual(self.registry.active_config()[1].base_url, self.base)
 
+    def test_freellmapi_and_openrouter_presets_and_free_tagging(self):
+        presets = {preset["id"]: preset for preset in self.registry.snapshot()["presets"]}
+        self.assertIn("freellmapi", presets)
+        self.assertEqual(presets["freellmapi"]["base_url"], "http://localhost:3001/v1")
+        self.assertFalse(presets["freellmapi"]["key_required"])
+        self.assertEqual(presets["freellmapi"]["suggested"], "auto")
+
+        # FreeLLMAPI allows custom editable local/remote endpoint
+        free_saved = self.registry.save({
+            "preset": "freellmapi",
+            "base_url": self.base,
+            "model": "auto",
+            "api_key": "freellmapi-demo-key",
+        })
+        self.assertEqual(free_saved["base_url"], self.base)
+        self.assertTrue(free_saved["key_set"])
+
+        # OpenRouter enforces fixed endpoint and recommends openrouter/free + :free tagging
+        self.assertIn("openrouter", presets)
+        self.assertEqual(presets["openrouter"]["base_url"], "https://openrouter.ai/api/v1")
+        self.assertTrue(presets["openrouter"]["key_required"])
+        self.assertEqual(presets["openrouter"]["suggested"], "openrouter/free")
+        with self.assertRaises((ValueError, ProviderError)):
+            self.registry.save({
+                "preset": "openrouter",
+                "base_url": self.base,
+                "model": "openrouter/free",
+                "api_key": "or-secret",
+            })
+
+        catalog = [
+            {"id": "openrouter/free", "pricing": {"prompt": "0", "completion": "0"}},
+            {"id": "meta-llama/llama-3.3-70b-instruct:free", "pricing": {"prompt": "0", "completion": "0"}},
+            {"id": "qwen/qwen-2.5-7b:free"},
+            {"id": "openai/gpt-4o", "pricing": {"prompt": "0.005", "completion": "0.015"}},
+            {"id": "anthropic/claude-paid:free", "pricing": {"prompt": "0.001", "completion": "0.002"}},
+        ]
+        with patch("provider_registry.fetch_models", return_value=catalog):
+            models = self.registry.discover({"preset": "openrouter", "api_key": "or-secret"})["models"]
+        self.assertEqual(
+            {m["id"] for m in models if m.get("free")},
+            {"openrouter/free", "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen-2.5-7b:free"},
+        )
+        self.assertEqual({m["id"] for m in models if m.get("recommended")}, {"openrouter/free"})
+
+    def test_key_only_save_without_model_persists_encrypted_without_activating(self):
+        secret = "sk-or-v1-super-secret-key-987654"
+        saved = self.registry.save({
+            "preset": "openrouter",
+            "api_key": secret,
+            "activate": False,
+        })
+        self.assertEqual(saved["model"], "")
+        self.assertTrue(saved["key_set"])
+        self.assertEqual(saved["roles"], [])
+        snap = self.registry.snapshot()
+        self.assertIsNone(snap["active"])
+        self.assertEqual(snap["roles"], {"fast_decision": None, "trainer": None, "analyst": None})
+        self.assertNotIn(secret, json.dumps(snap))
+        for file in self.path.iterdir():
+            raw = file.read_bytes()
+            self.assertNotIn(secret.encode(), raw)
+        if os.name == "nt":
+            stored = json.loads((self.path / "provider_profiles.json").read_text(encoding="utf-8"))
+            self.assertIn("protected_key", stored["profiles"][0])
+
+        reloaded = ProviderRegistry(self.path)
+        reloaded_snap = reloaded.snapshot()
+        self.assertEqual(reloaded_snap["profiles"][0]["model"], "")
+        self.assertIs(reloaded_snap["profiles"][0]["key_set"], os.name == "nt")
+        if os.name == "nt":
+            with patch("provider_registry.fetch_models", return_value=[{"id": "openrouter/free"}]) as mock_fetch:
+                res = reloaded.discover({"id": saved["id"]})
+            mock_fetch.assert_called_once_with("https://openrouter.ai/api/v1", secret)
+            self.assertEqual(res["models"], [{"id": "openrouter/free", "free": True, "recommended": True}])
+
+    def test_roles_assignment_trainer_configs_cleanup_and_secret_guard(self):
+        or_secret = "sk-or-trainer-secret-abc"
+        free_secret = "freellmapi-analyst-secret-xyz"
+
+        # Unready profile (no model yet) cannot be assigned to a role
+        unready = self.registry.save({"preset": "openrouter", "api_key": or_secret, "activate": False, "role": "trainer"})
+        self.assertEqual(unready["roles"], [])
+        with self.assertRaises(ValueError):
+            self.registry.set_role("trainer", unready["id"])
+
+        # Complete profile setup and save local fast_decision + cloud trainer + analyst
+        fast = self.registry.save({"preset": "ollama", "model": "qwen3:4b-instruct-2507-q4_K_M", "activate": True})
+        trainer = self.registry.save({"id": unready["id"], "model": "openrouter/free"})
+        analyst = self.registry.save({
+            "preset": "freellmapi",
+            "base_url": self.base,
+            "model": "auto",
+            "api_key": free_secret,
+            "role": "analyst",
+        })
+
+        snap = self.registry.snapshot()
+        self.assertEqual(snap["roles"]["fast_decision"], fast["id"])
+        self.assertEqual(snap["roles"]["trainer"], trainer["id"])
+        self.assertEqual(snap["roles"]["analyst"], analyst["id"])
+
+        # Role config & trainer_configs order: trainer first, then analyst
+        fast_label, fast_cfg = self.registry.role_config("fast_decision")
+        self.assertEqual(fast_label, "Ollama")
+        self.assertEqual(fast_cfg.model, "qwen3:4b-instruct-2507-q4_K_M")
+
+        t_configs = self.registry.trainer_configs()
+        self.assertEqual([lbl for lbl, _ in t_configs], ["OpenRouter", "FreeLLMAPI"])
+        self.assertEqual(t_configs[0][1].api_key, or_secret)
+        self.assertEqual(t_configs[1][1].api_key, free_secret)
+
+        # Unassigning explicit trainer falls back to analyst + cloud gateway profiles (excluding fast_decision)
+        self.registry.set_role("trainer", None)
+        fallback_configs = self.registry.trainer_configs()
+        self.assertIn("FreeLLMAPI", [lbl for lbl, _ in fallback_configs])
+        self.assertIn("OpenRouter", [lbl for lbl, _ in fallback_configs])
+        self.assertNotIn("Ollama", [lbl for lbl, _ in fallback_configs])
+
+        # Re-assign trainer, check invalid role rejection and persistence
+        self.registry.set_role("trainer", trainer["id"])
+        with self.assertRaises(ValueError):
+            self.registry.set_role("unknown_role", fast["id"])
+
+        reloaded = ProviderRegistry(self.path)
+        self.assertEqual(
+            reloaded.snapshot()["roles"],
+            {"fast_decision": fast["id"], "trainer": trainer["id"], "analyst": analyst["id"]},
+        )
+
+        # Secret non-leakage in snapshot and error guards
+        dumped = json.dumps(reloaded.snapshot())
+        self.assertNotIn(or_secret, dumped)
+        self.assertNotIn(free_secret, dumped)
+        with self.assertRaises(ValueError):
+            self.registry.save({"preset": "custom", "base_url": self.base, "model": or_secret, "api_key": or_secret})
+
+        # Remove cleans up roles, active pointer, and secret
+        self.registry.remove(trainer["id"])
+        self.registry.remove(fast["id"])
+        after = self.registry.snapshot()
+        self.assertIsNone(after["active"])
+        self.assertEqual(after["roles"], {"fast_decision": None, "trainer": None, "analyst": analyst["id"]})
+        self.assertEqual(len(after["profiles"]), 1)
+        self.assertNotIn(or_secret, (self.path / "provider_profiles.json").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

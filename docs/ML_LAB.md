@@ -1,6 +1,6 @@
-# Modelllabor und Paper-Prüfung
+# Modelllabor, Trainings-Register & Schutzschleuse
 
-Spreadwerk kombiniert eine schnelle Kurs-Pipeline für Spielgeld mit einem einheitlichen CPU-Modelllabor für **LightGBM**, **PyTorch LSTM + scikit-learn**, **FinRL / PPO**, **Orderbuch-Mikrostruktur (1m & 1s)** und **FinBERT**. Ein lokales Sprachmodell oder ein externer Agent kann den Status erklären und über MCP oder die lokale `/v1`-API eine Modellprüfung starten. Alle Börsenanbindungen verwenden ausschließlich öffentliche Marktdaten (`PAPER_ONLY`).
+Spreadwerk kombiniert eine schnelle Kurs-Pipeline für Spielgeld mit einem einheitlichen CPU-Modelllabor für **LightGBM**, **PyTorch LSTM + scikit-learn**, **FinRL / PPO**, **Orderbuch-Mikrostruktur (1m & 1s)** und **FinBERT**. Ein lokales Sprachmodell (`fast_decision`) erklärt den Status, während ein zugeordneter Cloud-/Gateway-Trainer (`trainer`) das Trainings-Register bewertet (`KEEP_PAPER`, `TUNE_FEATURES`, `LOWER_RISK`). Alle Börsenanbindungen verwenden ausschließlich öffentliche Marktdaten (`PAPER_ONLY`). Die theoretischen Grundlagen der eingesetzten Verfahren dokumentiert [GITHUB_RESEARCH.md](GITHUB_RESEARCH.md).
 
 ## Lokal öffnen (Desktop, Browser & PWA)
 
@@ -9,7 +9,7 @@ Spreadwerk kombiniert eine schnelle Kurs-Pipeline für Spielgeld mit einem einhe
 - **Getrennte Vorschau**: `Spreadwerk.cmd --port 8767 --data-dir data/preview` trennt Testdaten vom Hauptkonto.
 - **ML-Umgebung**: Bei einer Neuinstallation zuerst `Spreadwerk-ML.cmd` ausführen (Python 3.12 + CPU-PyTorch in `.venv-ml`).
 
-## Einklick-Training & verifizierte Rohdaten-Löschung
+## Einklick-Training, DI-Filter & Trainings-Register
 
 Im Abschnitt **KI-Modelllabor · Einklick-Training & Strategieprüfung** (`#strategy`) stehen drei Trainingsumfänge bereit:
 
@@ -21,13 +21,20 @@ Im Abschnitt **KI-Modelllabor · Einklick-Training & Strategieprüfung** (`#stra
 
 Während des Laufs zeigt `#strategy-progress` Phase, Prozentwert und aktuellen Markt. Nach Abschluss dokumentiert `#strategy-cleanup` die verifizierte Bereinigung (`ArchiveStaging`): Jedes temporäre Roharchiv und jeder Zwischenpuffer wird nach Verarbeitung sofort gelöscht (`remaining: 0`, `verified: true`), und veraltete Modellartefakte (`*.lightgbm.txt`, `*.lstm.pt`, `*.ppo.zip`) werden per Garbage Collection (`artifact_gc_deleted`) entfernt.
 
+Zusätzlich schreibt `append_training_ledger()` jeden Lauf als kompakte JSON-Zeile in `data/models/training_ledger.jsonl` (angezeigt im **Verifizierten Trainings-Register** `#strategy-ledger-panel`):
+- Zeitpunkt (`started_at`, `finished_at`, `duration_s`) und Umfang (`scope`),
+- Historischer Datenzeitraum (`data_from → data_until`) sowie Echtzeit-Fenster & Quote-Anzahl (`realtime_from`, `realtime_until`, `realtime_quotes_count`),
+- Abgedeckte Börsen (`venues_covered`), Märkte (`markets_count` + `bars_sha256`), trainierte Modelle (`models_trained`),
+- Blockierte Ausreißersignale durch den FreqAI-Dissimilarity-Index (`di_blocked_signals`),
+- Verifizierte Rohdaten-Löschung (`deleted`, `recovered`, `remaining == 0`, `verified == True`, `artifact_gc_deleted`).
+
 ## Die fünf KI-Architekturen
 
-### 1. LightGBM (Tabellarisch & Multi-Markt-Walk-Forward)
+### 1. LightGBM (Tabellarisch, Multi-Markt-Walk-Forward & FreqAI DI-Filter)
 
-`strategy_lab.py` und `model_data.py` laden chronologische EUR-Tageskerzen über öffentliche APIs (Binance, Kraken, Coinbase, Bitstamp, Bitvavo) und ergänzen kausale Echtzeit-Kennzahlen (`spread_bps`, `imbalance`) aus laufenden Live-Quotes ohne Zukunftsdaten. Jeder Markt wird auf drei chronologisch getrennten Prüffenstern gegen **EUR-Cash (25 €)**, **passives Halten**, die **20/80-Trendregel** und **Stresskosten (40 Bp./Seite)** getestet.
+`strategy_lab.py` und `model_data.py` laden chronologische EUR-Tageskerzen über öffentliche APIs (Binance, Kraken, Coinbase, Bitstamp, Bitvavo) und ergänzen kausale Echtzeit-Kennzahlen (`spread_bps`, `imbalance`) aus laufenden Live-Quotes ohne Zukunftsdaten. Jeder Markt wird auf drei gepurgten chronologisch getrennten Prüffenstern gegen **EUR-Cash (25 €)**, **passives Halten**, die **20/80-Trendregel** und **Stresskosten (40 Bp./Seite)** getestet.
 
-Der Simulator begrenzt neue Positionen auf 50 % des Kontowerts, prüft Mindestordergrößen und Rundungen, reagiert auf einen 6-%-Close-Stop ab Einstieg und sperrt neue Käufe nach 12 % beobachtetem Drawdown.
+In jedem Prüffenster wird `FeatureGuard(threshold=3.5)` ([model_features.py](../model_features.py)) ausschließlich auf den Trainingsmerkmalen gefittet; Test-Eingaben mit einem z-Distanz-RMS über `3.5` werden bei `BUY` auf `HOLD` herabgestuft (`di_blocked_signals`). Der Simulator begrenzt neue Positionen auf 50 % des Kontowerts, prüft Mindestordergrößen und Rundungen, reagiert auf einen 6-%-Close-Stop ab Einstieg und sperrt neue Käufe nach 12 % beobachtetem Drawdown.
 
 ### 2. PyTorch LSTM + scikit-learn (Zeitreihen & Candlesticks)
 
@@ -45,7 +52,7 @@ Der Simulator begrenzt neue Positionen auf 50 % des Kontowerts, prüft Mindestor
 ### 4. Orderbuch-Mikrostruktur (Tardis 1m & 1s Echtzeit-Schattenmodell)
 
 - **Historisch (1m)**: `orderbook_lab.py` aggregiert ein öffentliches Tardis-Tagesarchiv (`BTCEUR`, `Binance Spot`) zu lückenlosen Minutenbalken (`spread_bps`, `book_imbalance`, Quote-Anzahl als Aktivitätsmaß) und löscht das komprimierte Roharchiv nachweislich vor dem Training ([Details](ORDERBOOK_LAB.md)).
-- **Live (1s-Schattenmodus)**: `model_live.py` beobachtet jede Sekunde aktuelle Orderbücher im Arbeitsspeicher (inkl. `multi_venue_quotes`-Zähler), bildet Labels erst nach 12 Sekunden (`HORIZON = 12`) und trainiert ab 180 gültigen Beispielen in kleinen Chargen. Die Ausgaben bleiben reine Forschungssignale im Schattenmodus.
+- **Live (1s-Schattenmodus)**: `model_live.py` beobachtet jede Sekunde aktuelle Orderbücher im Arbeitsspeicher (inkl. `multi_venue_quotes`-Zähler), bildet Labels erst nach 12 Sekunden (`HORIZON = 12`), schützt Live-Signale mit `FeatureGuard` (`di_blocked`) und trainiert ab 180 gültigen Beispielen in kleinen Chargen. Die Ausgaben bleiben reine Forschungssignale im Schattenmodus.
 
 ### 5. FinBERT (`ProsusAI/finbert` · 440 MB CPU)
 
@@ -64,19 +71,28 @@ Der Simulator begrenzt neue Positionen auf 50 % des Kontowerts, prüft Mindestor
 
 Importdaten erwarten chronologische EUR-Balken (`start,end,open,high,low,close,volume`, optional `spread_bps,imbalance`) als ISO-8601-Zeitstempel mit Zeitzone sowie eine Limitdatei mit `step`, `min_base` und `min_quote`.
 
+## Mikro-Kapital-Allokator & 5-Gate-Schutzschleuse (`#capital`)
+
+- **Allokator (`allocator.py`)**: `compute_allocation()` filtert frische EUR-Märkte auf `min_quote <= deployable_eur`, bewertet Spread (`spread_bps`), Orderbuchtiefe, Hummingbot-Bestands-Skew (`current_balances`) sowie ML-Walk-Forward-Freigabe (`qualified == True`) und teilt das Budget unter Beachtung von `max_coin_share` und `reserve_share` centgenau zu.
+- **5-Gate-Schutzschleuse (`live_gate.py`)**: Prüft `min_training_runs` (`>= 3` verifizierte Läufe), `walk_forward_qualified`, `forward_paper_cycles` (`>= 5` positive Umläufe + Vorteil > 0), `drawdown_within_limit` (`< 5,0 %`) und `manual_unlock_and_limits` (Bestätigung `"ECHTGELD-FREIGABE"`, Kill-Switch nicht ausgelöst). Bei fehlenden Paper-Gates oder abweichender Bestätigung antwortet `POST /api/live-gate` mit HTTP `409`; der Ausführungsmodus bleibt dauerhaft `PAPER_ONLY`.
+
 ## Lokale Schnittstellen (Dashboard, OpenAI & Anthropic)
 
 Alle Endpunkte laufen lokal auf `127.0.0.1` (Standardport `8766`, Port `8765` bleibt frei) im Modus `PAPER_ONLY`. Für Dashboard-POSTs unter `/api/*` ist `X-Bot-Request: 1` nötig; die Agenten-Endpunkte `/v1/chat/completions` und `/v1/messages` funktionieren direkt mit Standard-OpenAI-/Anthropic-Clients ohne zusätzlichen Custom-Header (mit Host- und Origin-Schutz auf Loopback).
 
 | Methode und Pfad | Payload / Format | Wirkung |
 | --- | --- | --- |
-| `GET /api/state` | – | Live-Kurse, Paper-Konto, Prüfkonto und kompletter Modellstatus |
+| `GET /api/state` | – | Live-Kurse, Paper-Konto, Prüfkonto, Allokation, Live-Gate und kompletter Modellstatus |
 | `POST /api/strategy` | `{}` oder `{"scope": "all_markets"\|"core"\|"orderbook", "all_models": true}` | Einklick-Training aller KI-Modelle starten |
+| `POST /api/strategy/coach` | `{}` | KI-Trainer-Auswertung (`model_advisor.training_review`) manuell anfordern |
 | `POST /api/sentiment` | `{"text": "English financial headline"}` | FinBERT-CPU-Analyse starten |
 | `POST /api/qualification` | `{"running": true}` oder `false` | Separates BTC/EUR-Prüfkonto starten oder pausieren |
 | `POST /api/run` | `{"running": true}` oder `false` | Haupt-Paper-Arbitrage starten oder pausieren |
+| `POST /api/allocation` | `{"budget_eur": 25, "max_coin_share": 0.4, "reserve_share": 0.2, "max_daily_loss_eur": 5}` | Kapital- & Risikolimits aktualisieren und Aufteilung berechnen |
+| `POST /api/live-gate` | `{"armed": false}` oder `{"armed": true, "confirm": "ECHTGELD-FREIGABE"}` | Kill-Switch setzen oder 5-Gate-Freigabe prüfen |
+| `POST /api/providers/role` | `{"role": "fast_decision"\|"trainer"\|"analyst", "id": "<id>"\|null}` | KI-Anbieterrolle zuweisen oder entfernen |
 | `GET /v1/models` | OpenAI-Modellliste | Listet `spreadwerk-operator`, `spreadwerk-ml-lab`, `spreadwerk-arbitrage` |
 | `POST /v1/chat/completions` | OpenAI Chat Completions JSON | Lokaler Statusbericht oder explizite Paper-/Trainingssteuerung |
 | `POST /v1/messages` | Anthropic Messages JSON | Lokaler Statusbericht oder explizite Paper-/Trainingssteuerung |
 
-Für OpenClaw, Codex, Claude und Freebuff siehe [OPENCLAW.md](OPENCLAW.md).
+Für OpenClaw, Codex, Claude Code, Claude Desktop und Freebuff siehe [OPENCLAW.md](OPENCLAW.md).

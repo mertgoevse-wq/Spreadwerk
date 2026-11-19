@@ -1,6 +1,25 @@
-# Spreadwerk mit OpenClaw, Freebuff, Codex, Claude & Laptop-KI verbinden
+# Spreadwerk mit OpenClaw, Freebuff, Codex, Claude & Multi-Provider-KI verbinden
 
 Starte Spreadwerk mit `Spreadwerk.cmd` (oder `python app.py --open`). Der Dienst läuft standardmäßig auf `http://127.0.0.1:8766` (Port `8765` bleibt bewusst frei) und stellt auf **demselben Port** sowohl den Dashboard-/PWA-Dienst als auch eine OpenAI- und Anthropic-kompatible Loopback-API bereit. Zusätzlich startet `openclaw_mcp.py` (Python ab 3.11) als lokaler MCP-Server über Stdio.
+
+## KI-Anbieter, Rollenverteilung & Gateway-Presets
+
+Unter **KI-Anbieter** (`#providers`) im Dashboard verwaltet `provider_registry.py` mehrere Profile gleichzeitig mit Windows-DPAPI-verschlüsselter Schlüsselspeicherung (`data/provider_profiles.json`). Schlüssel können im Klartext eingegeben und über **Nur speichern (Schlüssel sichern)** (`activate=false`) auch dann verschlüsselt hinterlegt werden, wenn noch kein Modell ausgewählt ist (`key_set: true`, Anzeige `✓ API-Schlüssel sicher gespeichert`).
+
+| Preset / Anbieter | Standard-Basisadresse | Besonderheiten |
+| --- | --- | --- |
+| **FreeLLMAPI** (`freellmapi`) | `http://localhost:3001/v1` | Editierbare URL (lokal `localhost:3001` oder eigene HTTPS-Adresse), empfohlenes Modell `auto`, Schlüssel optional (meist `freellmapi-...`). |
+| **OpenRouter** (`openrouter`) | `https://openrouter.ai/api/v1` | Erkennt Gratis-Modelle (`:free` / `openrouter/free` / Preis `0`) beim Modellabruf automatisch. |
+| **OpenClaw Gateway (Lokal)** (`openclaw`) | `http://localhost:18789/v1` | Editierbare URL, vorgeschlagen `qwen3:4b-instruct-2507-q4_K_M`. |
+| **Ollama** (`ollama`) | `http://localhost:11434/v1` | Editierbare URL, empfohlen für i5-1240U / 16 GB RAM: `qwen3:4b-instruct-2507-q4_K_M`. |
+| **NVIDIA NIM / Groq / Kilo AI / OmniRoute / Bionic / LM Studio** | vordefiniert bzw. editierbar (`omniroute`, `bionic`, `lmstudio`) | Unterstützung für OpenAI- und Anthropic-API-Protokoll (`custom`, `anthropic`, `anthropic_custom`). |
+
+### Rollenverteilung (`POST /api/providers/role`)
+
+Spreadwerk trennt Aufgaben explizit nach Latenz und Modellstärke:
+- **`fast_decision` (Schnelle Live-Entscheidung)**: Lokale/latenzarme Modelle (z. B. `ollama`, `openclaw`, `bionic`, `lmstudio`) für laufende Markt- und Statusentscheidungen.
+- **`trainer` (KI-Training & Strategie-Coach)**: Leistungsstarke Cloud- oder Gateway-Modelle (z. B. `openrouter`, `freellmapi`, `nvidia`, `omniroute`, `groq`, `kilo`), die nach Abschluss eines Multi-Markt-Trainings (oder manuell via `POST /api/strategy/coach`) `model_advisor.training_review()` ausführen.
+- **`analyst` (Markt- & News-Analyst)**: Zusätzliches Analyse-Profil und Fallback für Coach-Bewertungen.
 
 ## MCP-Werkzeuge (`openclaw_mcp.py` & `.agents/mcp.json`)
 
@@ -50,8 +69,6 @@ Für ein strikt schreibgeschütztes Profil lasse `--arg --allow-paper-control` w
   }
 }
 ```
-
-Zusätzlich gibt es unter **KI-Anbieter** im Spreadwerk-Dashboard das Preset **OpenClaw Gateway (Lokal)** (`http://localhost:18789/v1`, empfohlenes Modell `qwen3:4b-instruct-2507-q4_K_M`).
 
 ```powershell
 openclaw agent --local --agent main --thinking off --timeout 240 --json --message "Rufe spreadwerk__qualification auf. Wie viele simulierte Ausführungen und geschlossene Zyklen meldet Spreadwerk?"
