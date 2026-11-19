@@ -221,8 +221,8 @@ def chat_completion(config: ProviderConfig, messages: list[dict], *, max_tokens:
         body["max_completion_tokens" if groq else "max_tokens"] = max_tokens
         if groq and config.model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
             body.update(reasoning_effort="low", response_format={"type": "json_object"})
-        elif (host == "integrate.api.nvidia.com" and config.model == "nvidia/nemotron-3.5-bolt-e4b"
-              and max_tokens <= 128):
+        elif (host == "integrate.api.nvidia.com" and "nemotron-3" in config.model
+              and max_tokens <= 512):
             body["chat_template_kwargs"] = {"enable_thinking": False}
         elif (_loopback(host) and (config.preset == "ollama" or endpoint_url.port == 11434)
               and config.model.startswith(("qwen3:", "qwen3.5:")) and max_tokens <= 128):

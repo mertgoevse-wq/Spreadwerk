@@ -10,7 +10,12 @@ import json
 from pathlib import Path
 from time import time
 
-STABLES = frozenset({"USDT", "USDC", "DAI", "TUSD", "FDUSD", "EURC", "PYUSD"})
+STABLES = frozenset({
+    "USDT", "USDC", "DAI", "TUSD", "FDUSD", "EURC", "PYUSD",
+    "USDS", "USDE", "USDG", "USDQ", "RLUSD", "USDP", "GUSD",
+    "FRAX", "LUSD", "CRVUSD", "GHO", "EURT", "EURI", "AEUR",
+    "EURS", "EUROC", "UST", "USTC",
+})
 
 
 def _value(row, key, default=None):

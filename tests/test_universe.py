@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from universe import Universe
+from universe import STABLES, Universe
 
 
 def quote(venue, symbol, bid, ask, size=10.0):
@@ -61,3 +61,23 @@ class UniverseTests(TestCase):
         self.assertIn("Kraken:SOL", summary["new_listings"])
         self.assertIn("Kraken:BTC", summary["delisted"])
         self.assertEqual(summary["symbols"], 1)
+
+    def test_expanded_stables_including_usds_are_excluded_from_tradeable(self):
+        required = {
+            "USDT", "USDC", "DAI", "TUSD", "FDUSD", "EURC", "PYUSD",
+            "USDS", "USDE", "USDG", "USDQ", "RLUSD", "USDP", "GUSD",
+            "FRAX", "LUSD", "CRVUSD", "GHO", "EURT", "EURI", "AEUR",
+            "EURS", "EUROC", "UST", "USTC",
+        }
+        self.assertTrue(required <= STABLES)
+        frame = {
+            "quotes": [
+                quote("Kraken", "USDS", 0.92, 0.9205),
+                quote("Coinbase", "USDS", 0.9201, 0.9206),
+            ],
+            "catalog": [listing("Kraken", "USDS"), listing("Coinbase", "USDS")],
+            "venues": {"Kraken": "Live", "Coinbase": "Live"},
+        }
+        snapshot = self.universe.snapshot(frame, force=True)
+        self.assertEqual(snapshot["summary"]["paper_tradeable"], 0)
+        self.assertFalse(snapshot["top"][0]["paper_tradeable"])

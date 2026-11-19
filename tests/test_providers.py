@@ -108,10 +108,12 @@ class ProviderTests(unittest.TestCase):
     def test_bounded_completion_uses_host_specific_thinking_controls(self):
         messages = [{"role": "user", "content": "Return one JSON object."}]
         bolt = ProviderConfig.nvidia("nvidia/nemotron-3.5-bolt-e4b")
+        ultra = ProviderConfig.nvidia("nvidia/nemotron-3-ultra-550b-a55b")
         groq = ProviderConfig("https://api.groq.com/openai/v1", "openai/gpt-oss-20b")
         defaults = ProviderConfig.custom(self.base, "qwen3.5:2b")
         expected_options = (
             (bolt, {"chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 64}),
+            (ultra, {"chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 64}),
             (groq, {"reasoning_effort": "low", "max_completion_tokens": 64}),
             (ProviderConfig.ollama("qwen3.5:2b"), {"reasoning_effort": "none", "max_tokens": 64}),
             (defaults, {"max_tokens": 64}),
@@ -123,6 +125,8 @@ class ProviderTests(unittest.TestCase):
                 chat_completion(provider, messages, max_tokens=64)
                 payload = json.loads(send.call_args.kwargs["payload"])
                 self.assertEqual({field: payload[field] for field in expected}, expected)
+            chat_completion(ultra, messages, max_tokens=384)
+            self.assertEqual(json.loads(send.call_args.kwargs["payload"])["chat_template_kwargs"], {"enable_thinking": False})
             chat_completion(bolt, messages, max_tokens=1024)
             self.assertNotIn("chat_template_kwargs", json.loads(send.call_args.kwargs["payload"]))
 

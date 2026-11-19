@@ -24,6 +24,20 @@ def _config_secret(config) -> str | None:
     return os.environ.get(env_name) if env_name else None
 
 
+def _extract_json_text(text: str) -> str:
+    cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL | re.IGNORECASE).strip()
+    if "</think>" in cleaned.casefold():
+        cleaned = re.split(r"</think>", cleaned, flags=re.IGNORECASE)[-1].strip()
+    fenced = re.search(r"```(?:json)?[ \t]*\r?\n?(.*?)\r?\n?```", cleaned, re.DOTALL | re.IGNORECASE)
+    if fenced:
+        cleaned = fenced.group(1).strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start >= 0 and end > start:
+        return cleaned[start:end + 1]
+    return cleaned
+
+
 def advice(config, context):
     prompt = (
         "Überwache die Spielgeld-Arbitrage. Antworte als JSON mit action und einem kurzen "
@@ -35,9 +49,8 @@ def advice(config, context):
         {"role": "system", "content": prompt},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
     ], max_tokens=512)
-    wrapped = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.+)\r?\n```", result.strip(), re.DOTALL)
     try:
-        parsed = json.loads(wrapped[1] if wrapped else result)
+        parsed = json.loads(_extract_json_text(result))
         if (not isinstance(parsed, dict) or parsed.keys() not in ({"action", "message"},
                                                                  {"action", "message", "route"})
                 or parsed["action"] not in ("HOLD", "PAUSE", "BUY_SELL")
@@ -71,7 +84,7 @@ def select_paper_route(config, routes):
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))},
     ], max_tokens=64)
     try:
-        response = json.loads(result)
+        response = json.loads(_extract_json_text(result))
         if (type(response) is not dict or response.keys() != {"index"}
                 or type(response["index"]) is not int or not -1 <= response["index"] < len(routes)):
             raise ValueError
@@ -99,8 +112,7 @@ def training_review(config, summary) -> dict:
     key = _config_secret(config)
     if not isinstance(result, str) or contains_api_key(result, key):
         raise ProviderError("Trainer-Antwort ungültig oder enthält vertrauliche Daten.")
-    wrapped = re.fullmatch(r"```(?:json)?[ \t]*\r?\n?(.*?)\r?\n?```", result.strip(), re.DOTALL)
-    raw = wrapped[1].strip() if wrapped else result.strip()
+    raw = _extract_json_text(result)
     try:
         parsed = json.loads(raw)
         if (not isinstance(parsed, dict)
