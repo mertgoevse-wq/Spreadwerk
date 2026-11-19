@@ -1,11 +1,16 @@
+import io
 import json
 import threading
+import time
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import MagicMock, patch
 
 import app as app_module
+from model_services import ModelServices
+from providers import ProviderError
 
 
 class AutopilotApiTests(unittest.TestCase):
@@ -131,3 +136,254 @@ class AutopilotApiTests(unittest.TestCase):
         self.assertNotIn("research", kinds)
         self.assertNotIn("ai_review", kinds)
         self.assertFalse(self.application.research_cancel.is_set())
+
+    def test_server_daemon_threads_connection_timeout_and_allocation_champions_compat(self):
+        self.assertTrue(app_module.Server.daemon_threads)
+        self.assertTrue(self.server.daemon_threads)
+
+        fake_conn = MagicMock()
+        handler = object.__new__(app_module.Handler)
+        handler.connection = fake_conn
+        with patch.object(app_module.BaseHTTPRequestHandler, "setup", return_value=None):
+            handler.setup()
+        fake_conn.settimeout.assert_called_once_with(15)
+
+        seen_kwargs = []
+
+        def fake_no_champions(budget, quotes, catalog, *, strategy_report=None,
+                              qualification=None, max_coin_share=0.40,
+                              reserve_share=0.20, current_balances=None):
+            seen_kwargs.append("no_champions")
+            return {"allocated_eur": 0.0}
+
+        def fake_with_champions(budget, quotes, catalog, *, strategy_report=None,
+                                qualification=None, max_coin_share=0.40,
+                                reserve_share=0.20, current_balances=None, champions=None):
+            seen_kwargs.append(("champions", champions))
+            return {"allocated_eur": 0.0, "has_champions": champions is not None}
+
+        with patch.object(app_module, "compute_allocation", fake_no_champions):
+            self.application._allocation_snapshot()
+        with patch.object(app_module, "compute_allocation", fake_with_champions):
+            res = self.application._allocation_snapshot()
+        self.assertEqual(seen_kwargs[0], "no_champions")
+        self.assertEqual(seen_kwargs[1][0], "champions")
+        self.assertIsInstance(seen_kwargs[1][1], dict)
+        self.assertTrue(res["has_champions"])
+
+    def test_strategy_cancel_endpoint_and_agent_swarm_commands(self):
+        bad_st, _, _ = self._request("POST", "/api/strategy/cancel", {"unexpected": True})
+        self.assertEqual(bad_st, 400)
+        forbid_st, _, _ = self._request("POST", "/api/strategy/cancel", {}, {"Origin": "https://evil.example"})
+        self.assertEqual(forbid_st, 403)
+
+        fake_proc = MagicMock()
+        fake_proc.poll.return_value = None
+        self.application.models.train_proc = fake_proc
+        self.application.models.history.update(status="running", message="läuft")
+        self.application.autopilot.queue.set_meta("enabled", True)
+        self.application.autopilot.start_cycle(scope="core", all_models=False, continuous=False)
+
+        status, _, raw = self._request("POST", "/api/strategy/cancel", {})
+        self.assertEqual(status, 202)
+        self.assertTrue(json.loads(raw)["ok"])
+        fake_proc.terminate.assert_called_once()
+        snap = self.application.models.snapshot()
+        self.assertEqual(snap["history"]["status"], "idle")
+        self.assertEqual(snap["history"]["message"], "Training abgebrochen.")
+        self.assertFalse(self.application.autopilot.enabled)
+
+        # Verify start_swarm and stop_swarm work via _AGENT_COMMAND_RE in agent API
+        with patch.object(self.application.autopilot, "start_worker"):
+            st_start, _, body_start = self._request("POST", "/v1/chat/completions", {
+                "model": "spreadwerk-operator",
+                "messages": [{"role": "user", "content": "Bitte start_swarm jetzt ausführen"}],
+            })
+            self.assertEqual(st_start, 200)
+            msg_start = json.loads(body_start)["choices"][0]["message"]["content"]
+            self.assertIn('"command": "start_swarm"', msg_start)
+            self.assertIn('"accepted": true', msg_start)
+            self.assertEqual(self.application.autopilot.swarm.snapshot()["status"], "QUEUED")
+
+            st_stop, _, body_stop = self._request("POST", "/v1/chat/completions", {
+                "model": "spreadwerk-operator",
+                "messages": [{"role": "user", "content": "Bitte stop_swarm jetzt ausführen"}],
+            })
+            self.assertEqual(st_stop, 200)
+            msg_stop = json.loads(body_stop)["choices"][0]["message"]["content"]
+            self.assertIn('"command": "stop_swarm"', msg_stop)
+            self.assertIn('"accepted": true', msg_stop)
+            self.assertEqual(self.application.autopilot.swarm.snapshot()["status"], "CANCELLED")
+
+    def test_coach_and_training_complete_fallback_on_429_and_automatic_policy(self):
+        or_prof = self.application.providers.save({
+            "preset": "openrouter",
+            "model": "openrouter/free",
+            "api_key": "sk-or-test-fallback",
+            "role": "trainer",
+        })
+        free_prof = self.application.providers.save({
+            "preset": "freellmapi",
+            "base_url": "http://localhost:3001/v1",
+            "model": "auto",
+            "role": "analyst",
+        })
+        self.assertTrue(or_prof["id"] and free_prof["id"])
+
+        calls = []
+
+        def fake_review(config, summary):
+            calls.append((config.preset, config.model))
+            if config.preset == "openrouter":
+                raise ProviderError("Anfragelimit (HTTP 429)", http_status=429)
+            return {
+                "verdict": "KEEP_PAPER",
+                "summary": "Fallback auf FreeLLMAPI erfolgreich.",
+                "actions": ["Weiter beobachten"],
+            }
+
+        with patch("app.training_review", side_effect=fake_review):
+            st, _, _ = self._request("POST", "/api/strategy/coach", {})
+            self.assertEqual(st, 202)
+            for _ in range(40):
+                if not self.application._trainer_review_running:
+                    break
+                time.sleep(0.05)
+
+        self.assertEqual(calls, [("openrouter", "openrouter/free"), ("freellmapi", "auto")])
+        review = self.application.snapshot()["ai"]["trainer_review"]
+        self.assertEqual(review["status"], "complete")
+        self.assertEqual(review["provider"], "FreeLLMAPI")
+
+        # Automatic _on_training_complete skips paid trainer and uses allowed local analyst
+        paid_prof = self.application.providers.save({
+            "preset": "nvidia",
+            "model": "nvidia/nemotron-3.5-bolt-e4b",
+            "api_key": "nvapi-paid-key",
+            "role": "trainer",
+        })
+        openclaw_prof = self.application.providers.save({
+            "preset": "custom",
+            "base_url": "http://127.0.0.1:18790/v1",
+            "model": "openclaw/analyst",
+            "role": "analyst",
+        })
+        self.assertTrue(paid_prof["id"] and openclaw_prof["id"])
+
+        auto_calls = []
+
+        def fake_auto_review(config, summary):
+            auto_calls.append((config.base_url, config.model))
+            return {
+                "verdict": "TUNE_FEATURES",
+                "summary": "Automatischer lokaler OpenClaw-Fallback.",
+                "actions": ["Features prüfen"],
+            }
+
+        with patch("app.training_review", side_effect=fake_auto_review):
+            self.application._on_training_complete({"qualified": False})
+            for _ in range(40):
+                if not self.application._trainer_review_running:
+                    break
+                time.sleep(0.05)
+
+        self.assertEqual(auto_calls, [("http://127.0.0.1:18790/v1", "openclaw/analyst")])
+        self.assertEqual(self.application.snapshot()["ai"]["trainer_review"]["model"], "openclaw/analyst")
+
+    def test_model_services_snapshot_no_disk_write_and_live_recovery_and_cancel(self):
+        with TemporaryDirectory() as folder:
+            services = ModelServices(Path(folder))
+            services.live_view = {"status": "shadow", "action": "HOLD", "ts": time.time()}
+            snap = services.snapshot()
+            self.assertEqual(snap["live"]["status"], "shadow")
+            self.assertFalse((services.output / "live_shadow.json").exists())
+
+            # First child raises OSError on write & close; second child succeeds, writes live_shadow.json, then stops
+            class BrokenPipeStream:
+                def write(self, _data):
+                    raise OSError("broken pipe")
+
+                def flush(self):
+                    pass
+
+                def close(self):
+                    raise OSError("close failed")
+
+            class BrokenStdout:
+                def readline(self):
+                    return ""
+
+                def close(self):
+                    raise OSError("stdout close failed")
+
+            broken_proc = MagicMock()
+            broken_proc.poll.return_value = None
+            broken_proc.stdin = BrokenPipeStream()
+            broken_proc.stdout = BrokenStdout()
+
+            class GoodStdout:
+                def readline(self):
+                    services.stopped.set()
+                    return json.dumps({"status": "shadow", "action": "HOLD"}) + "\n"
+
+                def close(self):
+                    pass
+
+            good_proc = MagicMock()
+            good_proc.poll.return_value = None
+            good_proc.stdin = io.StringIO()
+            good_proc.stdout = GoodStdout()
+
+            services.live_queue.put({"second": 1})
+            services.live_queue.put({"second": 2})
+            waits = []
+            orig_is_set = services.stopped.is_set
+            with (
+                patch.object(services, "_spawn", side_effect=[broken_proc, good_proc]),
+                patch.object(services.stopped, "wait", side_effect=lambda sec: waits.append(sec) or orig_is_set()),
+            ):
+                services._live()
+
+            self.assertEqual(waits, [3])
+            self.assertTrue((services.output / "live_shadow.json").is_file())
+            self.assertEqual(services.live_view["status"], "shadow")
+
+            # Bounded auto-restart stops after 5 restarts (6 total spawns)
+            services2 = ModelServices(Path(folder))
+            always_fail = MagicMock()
+            always_fail.poll.return_value = 1
+            always_fail.stdin = BrokenPipeStream()
+            always_fail.stdout = BrokenStdout()
+            for i in range(2):
+                services2.live_queue.put({"second": i})
+            waits2 = []
+            orig_is_set2 = services2.stopped.is_set
+            with (
+                patch.object(services2, "_spawn", return_value=always_fail) as mock_spawn,
+                patch.object(services2.stopped, "wait", side_effect=lambda sec: waits2.append(sec) or orig_is_set2()),
+            ):
+                services2._live()
+            self.assertEqual(mock_spawn.call_count, 6)
+            self.assertEqual(waits2, [3, 3, 3, 3, 3])
+            self.assertEqual(services2.live_view["status"], "error")
+
+            # cancel_history terminates train_proc and prevents _history from overwriting idle with error
+            services3 = ModelServices(Path(folder))
+            fake_train = MagicMock()
+            fake_train.poll.side_effect = [None, 1, 1]
+            fake_train.stdin = None
+            fake_train.stdout = io.StringIO("")
+
+            def fake_wait(timeout=None):
+                if timeout is None:
+                    services3.train_proc = fake_train
+                    services3.cancel_history()
+                return -15
+
+            fake_train.wait.side_effect = fake_wait
+            services3.history.update(status="running")
+            with patch.object(services3, "_spawn", return_value=fake_train):
+                services3._history(scope="core", all_models=False)
+            fake_train.terminate.assert_called_once()
+            self.assertEqual(services3.history["status"], "idle")
+            self.assertEqual(services3.history["message"], "Training abgebrochen.")

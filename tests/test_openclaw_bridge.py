@@ -1,4 +1,6 @@
+import subprocess
 import unittest
+from unittest.mock import patch
 
 import openclaw_bridge
 
@@ -51,6 +53,39 @@ class PromptTests(unittest.TestCase):
             openclaw_bridge.build_prompt([
                 {"role": "user", "content": "x" * (openclaw_bridge.MAX_PROMPT + 1)},
             ])
+
+
+class RunRoleTests(unittest.TestCase):
+    def test_run_role_parses_json_with_surrounding_warning_lines(self):
+        noisy_stdout = (
+            "[warn] plugin initialization notice\n"
+            "WARNING: deprecated flag\n"
+            '{"ok": true, "outputs": [{"text": "  KEEP_PAPER {ok}  "}]}\n'
+            "[warn] shutdown complete\n"
+        )
+        completed = subprocess.CompletedProcess(["openclaw"], 0, stdout=noisy_stdout, stderr="")
+        with (
+            patch("openclaw_bridge.openclaw_executable", return_value="openclaw"),
+            patch("openclaw_bridge.subprocess.run", return_value=completed),
+        ):
+            text = openclaw_bridge.run_role({"agent": "main", "model": ""}, "Status?")
+        self.assertEqual(text, "KEEP_PAPER {ok}")
+
+    def test_run_role_rejects_invalid_or_empty_outputs_even_with_warnings(self):
+        bad_outputs = [
+            "plain warning without json",
+            'warning\n{"ok": false, "outputs": [{"text": "nope"}]}\ntrailer',
+            'warning\n{"ok": true, "outputs": [{"text": "   "}]}\ntrailer',
+            'warning\n{"ok": true, "outputs": []}\ntrailer',
+        ]
+        for stdout in bad_outputs:
+            completed = subprocess.CompletedProcess(["openclaw"], 0, stdout=stdout, stderr="")
+            with (
+                patch("openclaw_bridge.openclaw_executable", return_value="openclaw"),
+                patch("openclaw_bridge.subprocess.run", return_value=completed),
+                self.assertRaises(openclaw_bridge.BridgeError),
+            ):
+                openclaw_bridge.run_role({"agent": "main", "model": ""}, "Status?")
 
 
 if __name__ == "__main__":

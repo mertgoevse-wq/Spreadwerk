@@ -90,6 +90,9 @@ def automatic_inference_policy(config: ProviderConfig) -> str:
                 return "local"
         elif config.preset in {"lmstudio", "bionic"}:
             return "local"
+        elif (config.preset in {"openclaw", "freellmapi", "omniroute"}
+              or endpoint.port in (18790, 18789, 3001, 31415, 20128)):
+            return "local"
     if endpoint.scheme == "https" and endpoint.port in (None, 443):
         if host == "openrouter.ai" and endpoint.path == "/api/v1":
             if config.model == "openrouter/free" or config.model.endswith(":free"):

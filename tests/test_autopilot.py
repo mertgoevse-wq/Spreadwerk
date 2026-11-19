@@ -5,6 +5,7 @@ from pathlib import Path
 from threading import RLock
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import MagicMock, patch
 
 from autopilot import Autopilot
 from champions import ChampionStore
@@ -35,9 +36,15 @@ class FakeModels:
         self.history = {"status": "complete", "report": REPORT, "ledger": []}
         self.live = {"status": "hold_only", "validation": {"unique_labels": 1,
                                                             "label_counts": {"HOLD": 122}}}
+        self.cancel_calls = 0
 
     def snapshot(self):
         return {"history": dict(self.history), "live": dict(self.live), "sentiment": {}}
+
+    def cancel_history(self):
+        self.cancel_calls += 1
+        self.history.update(status="idle", message="Training abgebrochen.")
+        return True
 
 
 class FakeAccount:
@@ -137,3 +144,58 @@ class AutopilotTests(TestCase):
     def test_invalid_scope_is_rejected(self):
         with self.assertRaises(ValueError):
             self.autopilot.enable(scope="unknown")
+
+    def test_snapshot_strips_job_results_while_keeping_db_and_report(self):
+        self.autopilot.enable(scope="core", all_models=False, continuous=False)
+        snapshot = self._wait_ready()
+        expected_keys = {
+            "id", "cycle_id", "kind", "state", "progress",
+            "message", "error", "created_at", "started_at", "finished_at",
+        }
+        self.assertTrue(snapshot["jobs"])
+        for entry in snapshot["jobs"]:
+            self.assertEqual(set(entry), expected_keys)
+            self.assertNotIn("result", entry)
+            self.assertNotIn("payload", entry)
+        db_jobs = self.autopilot.queue.jobs(cycle_id=snapshot["cycle"]["id"])
+        self.assertTrue(any(isinstance(item.get("result"), dict) for item in db_jobs))
+        report = json.loads((self.data / "autopilot" / "latest.json").read_text(encoding="utf-8"))
+        self.assertIn("validate", report["results"])
+
+    def test_disable_cancels_running_history_and_restart_after_stop_or_cancel_creates_new_cycle(self):
+        first_cycle = self.autopilot.start_cycle(scope="core", all_models=False, continuous=False)
+        self.app.models.history = {"status": "running", "progress": {"percent": 20}}
+        self.autopilot.disable(cancel=True)
+        self.assertEqual(self.app.models.cancel_calls, 1)
+        self.assertEqual(self.app.models.history["status"], "idle")
+
+        restarted = self.autopilot.enable(scope="full_history", all_models=True, continuous=False)
+        self.assertNotEqual(restarted["cycle"]["id"], first_cycle)
+        self.assertEqual(restarted["cycle"]["scope"], "full_history")
+        self.autopilot.disable(cancel=True)
+
+        # Explicitly verify CANCELLED cycle state is also treated as non-active
+        cancelled_cycle = self.autopilot.start_cycle(scope="core", all_models=False, continuous=False)
+        self.autopilot.queue.update_cycle(cancelled_cycle, "CANCELLED")
+        third = self.autopilot.enable(scope="core", all_models=False, continuous=False)
+        self.assertNotEqual(third["cycle"]["id"], cancelled_cycle)
+
+    def test_run_swarm_if_idle_evaluates_swarm_run_when_supported(self):
+        def finish_claimed(run, _catalog, _stopping):
+            self.autopilot.swarm._finish(run["id"], "COMPLETE")
+            self.autopilot.swarm.running.clear()
+
+        self.autopilot.swarm.start(candidate_budget=5, symbols=["BTCEUR"])
+        with patch.object(self.autopilot.swarm, "run_claimed", side_effect=finish_claimed) as mock_run:
+            self.assertTrue(self.autopilot._run_swarm_if_idle())
+        mock_run.assert_called_once()
+
+        run_id_2 = self.autopilot.swarm.start(candidate_budget=5, symbols=["BTCEUR"])
+        evaluator = MagicMock()
+        self.autopilot.champions.evaluate_swarm_run = evaluator
+        with patch.object(self.autopilot.swarm, "run_claimed", side_effect=finish_claimed) as mock_run:
+            self.assertTrue(self.autopilot._run_swarm_if_idle())
+        mock_run.assert_called_once()
+        evaluator.assert_called_once()
+        self.assertEqual(evaluator.call_args.args[0]["id"], run_id_2)
+        self.assertIn("markets", evaluator.call_args.args[0])
