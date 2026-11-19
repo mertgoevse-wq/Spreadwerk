@@ -22,6 +22,8 @@ from uuid import uuid4
 
 from allocator import compute_allocation
 from arbitrage import WATCH_FEES_BPS, PaperArbitrage
+import openclaw_bridge
+import openclaw_mcp
 from live_gate import LiveGate
 from market import VENUES, MarketFeed
 from model_advisor import advice, training_review
@@ -108,6 +110,7 @@ def load_settings(path):
         settings["paper"]["fee_bps"].update(paper.pop("fee_bps", {}))
         settings["paper"].update(paper)
         settings["ai"].update(overrides.get("ai", {}))
+        settings["openclaw"] = {**settings.get("openclaw", {}), **overrides.get("openclaw", {})}
     return settings
 
 
@@ -188,6 +191,8 @@ def _finite_or_none(value, digits=None):
 class Application:
     def __init__(self, data_dir, settings, running=False):
         self.data_dir = data_dir
+        self.settings = settings
+        self.bridge = None
         self.models = ModelServices(data_dir)
         self.lock = RLock()
         self.shutdown_event = Event()
@@ -283,12 +288,16 @@ class Application:
             LOG.warning("Wiederherstellung der temporären Kursdateien derzeit nicht möglich")
 
     def start(self):
+        self.bridge = openclaw_bridge.start(self.settings)
         self.feed.start()
         self.models.start()
         Thread(target=self._loop, name="paper-engine", daemon=True).start()
 
     def stop(self):
         self.shutdown_event.set()
+        if self.bridge is not None:
+            self.bridge.stop()
+            self.bridge = None
         self.research_cancel.set()
         self.feed.stop()
         self.models.stop()
@@ -1190,6 +1199,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, self.server.application.providers.snapshot())
         elif self.path == "/v1/models":
             self._json(200, {"object": "list", "data": list(AGENT_MODELS)})
+        elif self.path == "/mcp":
+            self._json(405, {"message": "MCP nutzt POST auf diesem Endpunkt."})
         elif self.path == "/api/catalog":
             with self.server.application.lock:
                 catalog = self.server.application.frame.get("catalog", [])
@@ -1227,14 +1238,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         agent_api = self.path in ("/v1/chat/completions", "/v1/messages")
+        mcp_api = self.path == "/mcp"
         if (self.headers.get("Host") != self._own_host()
                 or self.headers.get("Origin") not in (None, f"http://{self._own_host()}")
-                or (not agent_api and self.headers.get("X-Bot-Request") != "1")
+                or (not agent_api and not mcp_api and self.headers.get("X-Bot-Request") != "1")
                 or self.headers.get_content_type() != "application/json"):
             self._drain_body()
             self._json(403, {"message": "Nur Anfragen der lokalen Oberfläche sind erlaubt."})
             return
-        max_length = 65_536 if agent_api else 4096
+        max_length = 65_536 if agent_api or mcp_api else 4096
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= max_length:
@@ -1245,6 +1257,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except (ValueError, TimeoutError):
             self._json(400, {"message": "Ungültiger JSON-Inhalt."})
+            return
+        if mcp_api:
+            settings = self.server.application.settings.get("openclaw")
+            settings = settings if isinstance(settings, dict) else {}
+            response = openclaw_mcp.rpc(body, self.server.server_port, settings.get("mcp_paper_control", True) is True)
+            if response is None:
+                self._reply(202, b"", "application/json")
+            else:
+                self._json(200, response)
             return
         if agent_api:
             protocol = "anthropic" if self.path == "/v1/messages" else "openai"

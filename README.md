@@ -44,7 +44,8 @@ Unter **KI-Anbieter** (`#providers`) lassen sich Schlüssel im Klartext eingeben
 
 ### MCP & Loopback-API für Agenten
 
-- **MCP (OpenClaw, Freebuff, Codex, Claude)**: Bereitgestellt durch `openclaw_mcp.py` und vorkonfiguriert in [`.agents/mcp.json`](.agents/mcp.json). Einrichtung siehe [docs/OPENCLAW.md](docs/OPENCLAW.md).
+- **MCP (OpenClaw, Freebuff, Codex, Claude)**: Bereitgestellt durch `openclaw_mcp.py` und vorkonfiguriert in [`.agents/mcp.json`](.agents/mcp.json). Zusätzlich serviert das Dashboard denselben Werkzeugkatalog als **Streamable HTTP** unter `POST http://127.0.0.1:8766/mcp`; OpenClaw wird global über `openclaw config set mcp.servers.spreadwerk …` angebunden. Einrichtung siehe [docs/OPENCLAW.md](docs/OPENCLAW.md).
+- **OpenClaw-Rollen (`openclaw_bridge.py`)**: Spreadwerk startet mit dem Dienst eine lokale OpenAI-kompatible Brücke auf `http://127.0.0.1:18790/v1`. Die Modelle `openclaw/fast`, `openclaw/trainer` und `openclaw/analyst` führen je einen `openclaw infer model run --local`-Aufruf aus und sind den Rollen `fast_decision`, `trainer` und `analyst` zugewiesen; Modell/Agent stehen in `[openclaw]` der `config.local.toml`. Damit bewertet OpenClaw Trainingsläufe (`POST /api/strategy/coach`) und Live-Entscheidungen, ohne dass Gateway-Token in Spreadwerk liegen.
 - **OpenAI- & Anthropic-kompatible Endpunkte (Port `8766`, Loopback `127.0.0.1`)**:
   - `GET /v1/models` (`spreadwerk-operator`, `spreadwerk-ml-lab`, `spreadwerk-arbitrage`)
   - `POST /v1/chat/completions` (OpenAI-kompatibel)

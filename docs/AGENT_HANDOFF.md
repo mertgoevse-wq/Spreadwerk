@@ -9,6 +9,8 @@ Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\User
 - Vor jedem Neustart laufenden Port und Datenordner prüfen: Ein aktiver Archiv- oder Trainingslauf gehört zum jeweiligen Datenordner (`data/.research-staging`).
 - `Spreadwerk-ML.cmd` richtet bei Bedarf die Python-3.12-CPU-Umgebung in `.venv-ml` ein. Desktop-WebView2, Browser und installierbare PWA greifen auf denselben lokalen Dienst zu.
 - OpenClaw wurde lokal isoliert mit `qwen3:4b-instruct-2507-q4_K_M` getestet (ohne Änderung des Nutzerprofils): drei deutsche Werkzeugaufgaben korrekt gelöst, ~16–17 s für warme Aufrufe, ~3,19 GB RAM bei Kontext 4.096 auf Intel i5-1240U / 16 GB RAM / Iris Xe.
+- `desktop.py` startet nun auch dann nutzbar, wenn WebView2 einmal belegt ist: Ist bereits eine Instanz aktiv, öffnet der zweite Start das Dashboard im Standardbrowser statt ein zweites Fenster am selben WebView2-Profil zu versuchen (`0x800700AA`). Ein belegtes Profil führt zu einem privaten `desktop-profile-<pid>`, ein fehlgeschlagenes WebView2 zu einem Browser-Fallback mit 45-Minuten-Idle-Abschaltung; die Ladezeitgrenze liegt bei 30 s.
+- Ollama läuft lokal auf `127.0.0.1:11434` (Modelle `qwen3.5:2b`, `qwen3:4b-instruct-2507-q4_K_M`, `qwen3:0.6b`); OpenClaws Standard-Agent nutzt `ollama/qwen3:0.6b`, für Werkzeugaufgaben wird `nvidia/nemotron-3.5-lightning-30b-a3b` verwendet.
 
 ## Einklick-Training, 5 KI-Architekturen, DI-Schutz & Trainings-Register
 
@@ -40,7 +42,10 @@ Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\User
 
 ## OpenClaw, MCP & Agenten-API
 
-- **MCP (Stdio)** via `openclaw_mcp.py` und vorgefertigter Projektdatei [`.agents/mcp.json`](../.agents/mcp.json) (mit `--allow-paper-control` für `start_model_study`) für OpenClaw, Freebuff, Codex, Claude Desktop und Claude Code. `research` meldet zusätzlich sichere Integer-Zähler `cleanup_deleted` und `cleanup_remaining`.
+- **MCP (Stdio)** via `openclaw_mcp.py` und vorgefertigter Projektdatei [`.agents/mcp.json`](../.agents/mcp.json) (mit `--allow-paper-control` für `start_model_study`) für Freebuff, Codex, Claude Desktop und Claude Code. `research` meldet zusätzlich sichere Integer-Zähler `cleanup_deleted` und `cleanup_remaining`.
+- **MCP (Streamable HTTP)** unter `POST http://127.0.0.1:8766/mcp` im Dashboard-Prozess; global in OpenClaw registriert als `mcp.servers.spreadwerk`. `openclaw mcp add`/`doctor` werden abgelehnt, solange das Gateway den State besitzt; `openclaw config set` greift live. Verifiziert über einen Agentenlauf, der `spreadwerk__status` aufrief.
+- **OpenClaw als Rollen-Provider** (`openclaw_bridge.py`, `http://127.0.0.1:18790/v1`): `openclaw/fast`, `openclaw/trainer`, `openclaw/analyst` rufen `openclaw infer model run --local` auf und sind `fast_decision`, `trainer` und `analyst` zugewiesen (Modelle in `config.local.toml`). Verifiziert: Trainer-Review `TUNE_FEATURES` und Live-Entscheidung `HOLD` kamen über OpenClaw; je Aufruf 12–35 s, deshalb Zeitlimit 110 s (Brücke) bzw. 120 s (lokaler Provider-Client).
+- **Keine Gateway-Token in Spreadwerk**: Die Brücke nutzt die OpenClaw-CLI mit deren eigener Authentifizierung; der Gateway-HTTP-Endpunkt (`/v1/chat/completions`) bleibt optional und würde den Gateway-Token erfordern.
 - **Loopback-API auf demselben Port (`127.0.0.1`)**:
   - `GET /v1/models` (`spreadwerk-operator`, `spreadwerk-ml-lab`, `spreadwerk-arbitrage`)
   - `POST /v1/chat/completions` (OpenAI-kompatibel)

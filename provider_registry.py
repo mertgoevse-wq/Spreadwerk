@@ -461,7 +461,8 @@ class ProviderRegistry:
         except ValueError:
             return profile["label"], None
         hostname = urlsplit(profile["base_url"]).hostname
-        timeout = 55 if hostname in {"localhost", "127.0.0.1", "::1"} else 20
+        # Local agent bridges (OpenClaw, Ollama) need room for a cold model start.
+        timeout = 120 if hostname in {"localhost", "127.0.0.1", "::1"} else 20
         return profile["label"], ProviderConfig(
             profile["base_url"],
             profile["model"],

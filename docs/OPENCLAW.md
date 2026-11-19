@@ -48,13 +48,58 @@ Im Projektstamm liegt [`.agents/mcp.json`](../.agents/mcp.json) bereits einsatzb
 
 ## OpenClaw (MCP & Gateway)
 
-Die folgenden Befehle richten Spreadwerk in PowerShell im Projektordner für OpenClaw ein:
+Spreadwerk stellt denselben MCP-Server zusätzlich über **Streamable HTTP** auf dem Dashboard-Port bereit: `POST http://127.0.0.1:8766/mcp` (stateless, `initialize`, `tools/list`, `tools/call`). Das ist in der installierten OpenClaw-Version der zuverlässige Weg, weil deren Stdio-Helfer einen gebündelten Node-Pfad erwartet, der hier fehlt (`spawn ...\agent-node\node.exe ENOENT`). Der Stdio-Server `openclaw_mcp.py` bleibt für Freebuff, Codex und Claude Desktop unverändert nutzbar.
+
+Die Registrierung erfolgt global in `~\.openclaw\openclaw.json`:
 
 ```powershell
-$spreadwerkPython = (Get-Command python -CommandType Application | Select-Object -First 1).Source
-$spreadwerkServer = (Resolve-Path .\openclaw_mcp.py).Path
-openclaw mcp add spreadwerk --command $spreadwerkPython --arg $spreadwerkServer --arg --allow-paper-control --cwd $PWD.Path
-openclaw mcp doctor spreadwerk --probe
+openclaw config set mcp.servers.spreadwerk '{"url":"http://127.0.0.1:8766/mcp","transport":"streamable-http","enabled":true}' --strict-json
+openclaw config get mcp.servers.spreadwerk --json
+```
+
+`openclaw mcp add` und `openclaw mcp doctor --probe` verlangen exklusive Offline-Rechte am State und werden abgelehnt, solange das Gateway läuft (`requires exclusive offline state ownership`). `config set` wird live übernommen; die Prüfung läuft über einen Agentenlauf:
+
+```powershell
+openclaw agent --agent main --thinking off --timeout 180 --model "nvidia/nemotron-3.5-lightning-30b-a3b" --json --message "Rufe das MCP-Werkzeug spreadwerk__status auf und nenne die Anzahl simulierter Trades."
+```
+
+Erwartet: `toolSummary.tools` enthält `spreadwerk__status`, die Antwort nennt den Zähler aus `/api/state`. `start_model_study` ist nur mit `[openclaw] mcp_paper_control = true` (Standard) freigeschaltet und startet ausschließlich das Papier-Training.
+
+## OpenClaw als Rollen-Provider (lokale Brücke)
+
+`openclaw_bridge.py` startet zusammen mit Spreadwerk (Port `18790`, abschaltbar über `[openclaw] bridge = false`) und bietet eine OpenAI-kompatible Sicht auf OpenClaw:
+
+| Spreadwerk-Rolle | Brückenmodell | OpenClaw-Aufruf |
+| --- | --- | --- |
+| `fast_decision` | `openclaw/fast` | `openclaw infer model run --local --agent <fast_agent> --model <fast_model>` |
+| `trainer` | `openclaw/trainer` | dito mit `trainer_agent` / `trainer_model` |
+| `analyst` | `openclaw/analyst` | dito mit `analyst_agent` / `analyst_model` |
+
+Die Zuordnung steht in `config.local.toml` (nicht versioniert) und lässt sich in `config.toml` dokumentieren:
+
+```toml
+[openclaw]
+bridge = true
+bridge_port = 18790
+fast_agent = "main"
+fast_model = "nvidia/nemotron-3.5-lightning-30b-a3b"
+trainer_agent = "main"
+trainer_model = "nvidia/nemotron-3.5-lightning-30b-a3b"
+analyst_agent = "main"
+alyst_model = "nvidia/nemotron-3-ultra-550b-a55b"
+```
+
+- Es werden **keine Gateway-Token** benötigt oder gespeichert: die Brücke ruft die installierte OpenClaw-CLI auf, die ihre eigenen Zugangsdaten verwendet. Ein eigener Agent pro Rolle (`fast_agent = "spreadwerk-trainer"` usw.) wird unterstützt, sobald er in OpenClaw angelegt ist.
+- Jeder Aufruf startet `openclaw infer model run --local` neu (12–35 s typisch, Zeitlimit 110 s in der Brücke, 120 s im Provider-Client). Für `fast_decision` ist das nur bei aktivierter automatischer Analyse spürbar.
+- Im Dashboard unter `#providers` erscheinen die drei Profile **OpenClaw · Schnelle Entscheidung**, **OpenClaw · KI-Trainer** und **OpenClaw · Analyst** mit `http://127.0.0.1:18790/v1`.
+
+Prüfbefehle:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:18790/v1/models
+Invoke-RestMethod -Uri http://127.0.0.1:18790/v1/chat/completions -Method Post -ContentType "application/json" -Body '{"model":"openclaw/trainer","messages":[{"role":"user","content":"Antworte mit OK."}]}'
+# Trainer-Review über die zugewiesene Rolle starten
+Invoke-RestMethod -Uri http://127.0.0.1:8766/api/strategy/coach -Method Post -ContentType "application/json" -Headers @{"X-Bot-Request"="1"} -Body '{}'
 ```
 
 Für ein strikt schreibgeschütztes Profil lasse `--arg --allow-paper-control` weg; dann stehen ausschließlich `spreadwerk__status`, `spreadwerk__research` und `spreadwerk__qualification` zur Verfügung:
@@ -140,7 +185,7 @@ claude mcp add --scope local --transport stdio spreadwerk -- $spreadwerkPython $
 claude mcp get spreadwerk
 ```
 
-Für eine reine Leseanbindung `--allow-paper-control` einfach weglassen. Läuft Spreadwerk auf einem Vorschauport wie `8767`, `--port 8767` ergänzen.
+Für eine reine Leseanbindung `--allow-paper-control` einfach weglassen. Läuft Spreadwerk auf einem Vorschauport wie `8767`, `--port 8767` ergänzen. Für OpenClaw selbst ist die HTTP-Variante (`http://127.0.0.1:8766/mcp`) der empfohlene Weg, siehe oben.
 
 ### Claude Desktop & Freebuff
 

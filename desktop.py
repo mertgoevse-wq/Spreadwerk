@@ -5,13 +5,17 @@ import argparse
 import ctypes
 import json
 import logging
+import os
 import sys
+import time
+import webbrowser
 from contextlib import ExitStack, contextmanager
 from ctypes.wintypes import RECT
 from http.client import HTTPConnection, HTTPException
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from threading import Event, Thread
+from types import SimpleNamespace
 
 from app import (
     HOST,
@@ -26,7 +30,17 @@ from app import main as browser_main
 
 PORT = 8766
 DATA_DIR = ROOT / "data"
+LOAD_TIMEOUT = 30
+BROWSER_IDLE_MINUTES = 45
 LOG = logging.getLogger("spreadwerk.desktop")
+
+
+class WindowHandler(Handler):
+    """Dashboard handler that remembers activity for the browser fallback."""
+
+    def handle_one_request(self):
+        self.server.last_request = time.monotonic()
+        super().handle_one_request()
 
 
 def is_running_spreadwerk(port: int) -> bool:
@@ -48,17 +62,17 @@ def is_running_spreadwerk(port: int) -> bool:
 def dashboard(port: int, data_dir: Path, config: Path | None, paper: bool, research: bool):
     reuse = port == PORT and data_dir == DATA_DIR and config is None and not (paper or research)
     if reuse and is_running_spreadwerk(port):
-        yield f"http://{HOST}:{port}/"
+        yield SimpleNamespace(url=f"http://{HOST}:{port}/", reused=True, server=None)
         return
 
     with ExitStack() as stack:
         try:
             data_dir.mkdir(parents=True, exist_ok=True)
             stack.enter_context(single_workspace(data_dir / "spreadwerk.lock"))
-            server = stack.enter_context(Server((HOST, port), Handler))
+            server = stack.enter_context(Server((HOST, port), WindowHandler))
         except (OSError, RuntimeError):
             if reuse and is_running_spreadwerk(port):
-                yield f"http://{HOST}:{port}/"
+                yield SimpleNamespace(url=f"http://{HOST}:{port}/", reused=True, server=None)
                 return
             raise
 
@@ -73,7 +87,22 @@ def dashboard(port: int, data_dir: Path, config: Path | None, paper: bool, resea
         worker.start()
         stack.callback(worker.join)
         stack.callback(server.shutdown)
-        yield f"http://{HOST}:{server.server_port}/"
+        yield SimpleNamespace(url=f"http://{HOST}:{server.server_port}/", reused=False, server=server)
+
+
+@contextmanager
+def window_profile(data_dir: Path):
+    """Use the shared WebView2 profile, or a private one if another window owns it."""
+    shared = data_dir / "desktop-profile"
+    shared.mkdir(parents=True, exist_ok=True)
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(single_workspace(shared / ".window.lock"))
+        except RuntimeError:
+            LOG.warning("WebView-Profil ist belegt; nutze ein eigenes Profil für diesen Start.")
+            yield data_dir / f"desktop-profile-{os.getpid()}"
+            return
+        yield shared
 
 
 def initial_window_size() -> tuple[int, int]:
@@ -85,29 +114,41 @@ def initial_window_size() -> tuple[int, int]:
     return max(400, min(1280, width - 48)), max(460, min(850, height - 48))
 
 
-def show_window(webview, url: str, profile: Path) -> None:
-    webview.settings["ALLOW_DOWNLOADS"] = True
-    width, height = initial_window_size()
-    window = webview.create_window(
-        "Spreadwerk", url, width=width, height=height, min_size=(400, 460),
-        background_color="#0d151d",
-    )
-    window.events.initialized += lambda renderer: renderer == "edgechromium"
-    ready = Event()
-    load_failed = Event()
-    window.events.loaded += ready.set
-    window.events.closed += ready.set
+def show_window(webview, url: str, profile: Path) -> bool:
+    """Show the dashboard window; return False so the caller can fall back to the browser."""
+    try:
+        webview.settings["ALLOW_DOWNLOADS"] = True
+        width, height = initial_window_size()
+        window = webview.create_window(
+            "Spreadwerk", url, width=width, height=height, min_size=(400, 460),
+            background_color="#0d151d",
+        )
+        ready = Event()
+        window.events.loaded += ready.set
+        window.events.closed += ready.set
 
-    def check_loaded():
-        if window.events.shown.wait(10) and not ready.wait(12):
-            load_failed.set()
-            window.destroy()
+        def check_loaded():
+            if window.events.shown.wait(LOAD_TIMEOUT) and not ready.wait(LOAD_TIMEOUT):
+                LOG.warning("WebView2 hat die Oberfläche nicht innerhalb von %ss geladen.", LOAD_TIMEOUT)
+                window.destroy()
 
-    webview.start(check_loaded, gui="edgechromium", private_mode=False, storage_path=str(profile))
-    if webview.renderer != "edgechromium" or not window.events.shown.is_set():
-        raise RuntimeError("Microsoft Edge WebView2 Runtime fehlt oder ist nicht verfügbar.")
-    if load_failed.is_set():
-        raise RuntimeError("Microsoft Edge WebView2 hat die Oberfläche nicht geladen.")
+        webview.start(check_loaded, gui="edgechromium", private_mode=False, storage_path=str(profile))
+    except Exception:
+        LOG.exception("WebView2 konnte das Fenster nicht öffnen")
+        return False
+    return webview.renderer == "edgechromium" and ready.is_set()
+
+
+def keep_browser_session(server) -> None:
+    """Serve the dashboard in the browser until it has been idle for a while."""
+    idle_limit = BROWSER_IDLE_MINUTES * 60
+    while True:
+        time.sleep(30)
+        last = getattr(server, "last_request", None)
+        if last is None or time.monotonic() - last > idle_limit:
+            LOG.warning("Browser-Fallback nach %s Minuten ohne Zugriff beendet.", BROWSER_IDLE_MINUTES)
+            server.shutdown()
+            return
 
 
 def main() -> int:
@@ -139,8 +180,19 @@ def main() -> int:
                                                           backupCount=1)])
         import webview
 
-        with dashboard(args.port, data_dir, args.config, args.paper, args.research) as url:
-            show_window(webview, url, data_dir / "desktop-profile")
+        with ExitStack() as runtime:
+            instance = runtime.enter_context(dashboard(args.port, data_dir, args.config, args.paper, args.research))
+            if instance.reused:
+                # A running instance already owns the WebView2 profile; a second window would fail.
+                LOG.warning("Spreadwerk läuft bereits; öffne das Dashboard im Browser.")
+                webbrowser.open(instance.url)
+                return 0
+            profile = runtime.enter_context(window_profile(data_dir))
+            if show_window(webview, instance.url, profile):
+                return 0
+            LOG.warning("WebView2 nicht verfügbar; öffne Spreadwerk im Browser unter %s", instance.url)
+            webbrowser.open(instance.url)
+            keep_browser_session(instance.server)
     except Exception as error:
         LOG.exception("Desktop-Start fehlgeschlagen")
         ctypes.windll.user32.MessageBoxW(
