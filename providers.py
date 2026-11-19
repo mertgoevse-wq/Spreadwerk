@@ -1,4 +1,4 @@
-"""Small OpenAI-compatible chat client. Responses are data, never commands."""
+"""OpenAI Chat Completions and Anthropic Messages clients."""
 import json
 import os
 from dataclasses import dataclass, field
@@ -21,6 +21,7 @@ class ProviderConfig:
     api_key_env: str | None = None
     timeout: float = 20.0
     api_key: str | None = field(default=None, repr=False)
+    protocol: str = "openai"
 
     @classmethod
     def ollama(cls, model: str, timeout: float = 20.0):
@@ -72,13 +73,18 @@ def contains_api_key(text: str, key: str | None) -> bool:
 
 
 def _request_json(base_url: str, endpoint: str, *, api_key: str | None, timeout: float,
-                  limit: int, payload: bytes | None = None):
+                  limit: int, payload: bytes | None = None, protocol="openai"):
     base_url = validate_base_url(base_url)
     headers = {"Accept": "application/json"}
+    if protocol == "anthropic":
+        headers["anthropic-version"] = "2023-06-01"
     if api_key:
         if not isinstance(api_key, str) or len(api_key) > 4096 or any(not 33 <= ord(char) <= 126 for char in api_key):
             raise ProviderError("Der API-Schlüssel enthält ungültige Zeichen oder ist zu lang.")
-        headers["Authorization"] = "Bearer " + api_key
+        if protocol == "anthropic":
+            headers["x-api-key"] = api_key
+        else:
+            headers["Authorization"] = "Bearer " + api_key
     if payload is not None:
         headers["Content-Type"] = "application/json"
     request = Request(base_url + endpoint, data=payload, headers=headers)
@@ -113,18 +119,37 @@ def _request_json(base_url: str, endpoint: str, *, api_key: str | None, timeout:
         raise ProviderError("Provider hat eine ungültige Antwort geliefert.") from None
 
 
-def fetch_models(base_url: str, api_key: str | None = None) -> list:
-    """Read the provider's OpenAI model catalog using the same transport as chat."""
-    result = _request_json(base_url, "/models", api_key=api_key, timeout=8.0, limit=4_194_304)
-    if not isinstance(result, dict) or not isinstance(result.get("data"), list):
-        raise ProviderError("Der Provider hat keine gültige Modellliste geliefert.")
-    return result["data"]
+def fetch_models(base_url: str, api_key: str | None = None, *, protocol="openai") -> list:
+    """Read a models catalog using the selected provider protocol."""
+    models = []
+    after = None
+    for _ in range(10):
+        endpoint = "/models"
+        if after:
+            from urllib.parse import urlencode
+            endpoint += "?" + urlencode({"after_id": after})
+        result = _request_json(base_url, endpoint, api_key=api_key, timeout=8.0, limit=4_194_304,
+                               protocol=protocol)
+        if not isinstance(result, dict) or not isinstance(result.get("data"), list):
+            raise ProviderError("Der Provider hat keine gültige Modellliste geliefert.")
+        models.extend(result["data"])
+        if protocol != "anthropic" or result.get("has_more") is not True:
+            return models
+        cursor = result.get("last_id")
+        if not isinstance(cursor, str) or not cursor or cursor == after or len(cursor) > 256:
+            break
+        after = cursor
+    if models:
+        return models
+    raise ProviderError("Der Provider hat keine gültige Modellliste geliefert.")
 
 
 def chat_completion(config: ProviderConfig, messages: list[dict], *, max_tokens: int | None = None) -> str:
     """Send a bounded request and return the model's text without executing it."""
     try:
         if not config.model.strip() or not (0 < config.timeout <= 300) or not messages:
+            raise ValueError
+        if config.protocol not in ("openai", "anthropic"):
             raise ValueError
         if max_tokens is not None and (type(max_tokens) is not int or not 1 <= max_tokens <= 4096):
             raise ValueError
@@ -139,8 +164,18 @@ def chat_completion(config: ProviderConfig, messages: list[dict], *, max_tokens:
         key = os.environ.get(config.api_key_env)
         if not key:
             raise ProviderError("API-Schlüssel in der angegebenen Umgebungsvariable fehlt.")
+    endpoint = "/chat/completions"
     body = {"model": config.model, "messages": messages, "stream": False}
-    if max_tokens is not None:
+    if config.protocol == "anthropic":
+        endpoint = "/messages"
+        body["messages"] = [message for message in messages if message["role"] != "system"]
+        if not body["messages"]:
+            raise ProviderError("Anthropic benötigt mindestens eine Dialognachricht.")
+        system = "\n\n".join(message["content"] for message in messages if message["role"] == "system")
+        if system:
+            body["system"] = system
+        body["max_tokens"] = max_tokens or 512
+    elif max_tokens is not None:
         host = urlsplit(validate_base_url(config.base_url)).hostname
         groq = host == "api.groq.com"
         body["max_completion_tokens" if groq else "max_tokens"] = max_tokens
@@ -152,10 +187,14 @@ def chat_completion(config: ProviderConfig, messages: list[dict], *, max_tokens:
     payload = json.dumps(body).encode("utf-8")
     if len(payload) > 1_048_576:
         raise ProviderError("Provider-Anfrage ist zu groß.")
-    result = _request_json(config.base_url, "/chat/completions", api_key=key,
-                           timeout=config.timeout, limit=1_048_576, payload=payload)
+    result = _request_json(config.base_url, endpoint, api_key=key,
+                           timeout=config.timeout, limit=1_048_576, payload=payload,
+                           protocol=config.protocol)
     try:
-        content = result["choices"][0]["message"]["content"]
+        if config.protocol == "anthropic":
+            content = "\n".join(part["text"] for part in result["content"] if part["type"] == "text")
+        else:
+            content = result["choices"][0]["message"]["content"]
         if not isinstance(content, str) or contains_api_key(content, key):
             raise ValueError
         return content

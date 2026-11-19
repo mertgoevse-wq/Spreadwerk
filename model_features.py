@@ -1,0 +1,119 @@
+"""Causal feature calculation shared by archived bars and current books."""
+from collections import deque
+from dataclasses import dataclass
+from math import isfinite, log
+
+
+FEATURES = (
+    "return_1", "return_5", "return_20", "ema_gap", "macd", "atr", "rsi",
+    "volume_delta", "spread_bps", "book_imbalance", "sentiment", "confidence",
+)
+SELL, HOLD, BUY = range(3)
+LABELS = ("SELL", "HOLD", "BUY")
+MISSING = float("nan")
+
+
+@dataclass(frozen=True)
+class Bar:
+    start: int
+    end: int
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float
+    spread_bps: float = MISSING
+    imbalance: float = MISSING
+
+    def __post_init__(self):
+        prices = self.open, self.high, self.low, self.close
+        if (self.start < 0 or self.end <= self.start
+                or not all(isfinite(price) and price > 0 for price in prices)
+                or not self.low <= min(self.open, self.close) <= max(self.open, self.close) <= self.high
+                or not (isfinite(self.volume) and self.volume >= 0)):
+            raise ValueError("Ungültige Zeitreihe oder Kerze")
+
+
+@dataclass(frozen=True)
+class Sentiment:
+    available_at: float
+    score: float
+    confidence: float
+
+
+class SentimentCursor:
+    def __init__(self, observations=()):
+        self.future = deque(sorted(observations, key=lambda item: item.available_at))
+        self.current = deque()
+
+    def at(self, timestamp):
+        while self.future and self.future[0].available_at <= timestamp:
+            self.current.append(self.future.popleft())
+        while self.current and timestamp - self.current[0].available_at > 6 * 3600:
+            self.current.popleft()
+        weighted = total = confidence = 0.0
+        for item in self.current:
+            decay = 2 ** (-(timestamp - item.available_at) / 3600)
+            weighted += decay * item.confidence * item.score
+            confidence += decay * item.confidence
+            total += decay
+        if total == 0:
+            return MISSING, MISSING
+        return weighted / total, confidence / total
+
+
+class Indicators:
+    def __init__(self):
+        self.closes = deque(maxlen=21)
+        self.volume = None
+        self.fast = self.slow = self.atr = self.gain = self.loss = None
+        self.seen = 0
+
+    @staticmethod
+    def _smooth(previous, value, alpha):
+        return value if previous is None else previous + alpha * (value - previous)
+
+    def add(self, bar, sentiment=(MISSING, MISSING)):
+        prior = self.closes[-1] if self.closes else bar.close
+        change = bar.close - prior
+        self.fast = self._smooth(self.fast, bar.close, 2 / 13)
+        self.slow = self._smooth(self.slow, bar.close, 2 / 27)
+        range_ = max(bar.high - bar.low, abs(bar.high - prior), abs(bar.low - prior))
+        self.atr = self._smooth(self.atr, range_, 1 / 14)
+        self.gain = self._smooth(self.gain, max(change, 0), 1 / 14)
+        self.loss = self._smooth(self.loss, max(-change, 0), 1 / 14)
+        rsi = self.gain / (self.gain + self.loss) if self.gain + self.loss else 0.5
+        volume_delta = log(bar.volume + 1) - log(self.volume + 1) if self.volume is not None else 0.0
+        self.volume = bar.volume
+        self.closes.append(bar.close)
+        self.seen += 1
+        if self.seen < 26:
+            return None
+        return (
+            log(bar.close / self.closes[-2]), log(bar.close / self.closes[-6]),
+            log(bar.close / self.closes[-21]), (bar.close - self.slow) / bar.close,
+            (self.fast - self.slow) / bar.close, self.atr / bar.close, rsi,
+            volume_delta, bar.spread_bps, bar.imbalance, *sentiment,
+        )
+
+
+def label(entry, exit, hurdle_bps):
+    change = exit / entry - 1
+    threshold = hurdle_bps / 10_000
+    return BUY if change > threshold else SELL if change < -threshold else HOLD
+
+
+def causal_examples(bars, horizon, hurdle_bps, observations=()):
+    indicators = Indicators()
+    sentiment = SentimentCursor(observations)
+    for i, bar in enumerate(bars):
+        row = indicators.add(bar, sentiment.at(bar.end))
+        last = i + 1 + horizon
+        if row is not None and last < len(bars):
+            yield i, row, label(bars[i + 1].open, bars[last].open, hurdle_bps), last
+
+
+def prediction(probabilities, minimum=0.48):
+    selected = max(range(len(probabilities)), key=probabilities.__getitem__)
+    confidence = float(probabilities[selected])
+    return (selected if confidence >= minimum else HOLD), confidence

@@ -4,11 +4,13 @@ Spreadwerk läuft lokal unter Windows. Das Dashboard ermittelt native EUR-Spotm�
 
 ## Start
 
-1. Doppelklicke auf `Spreadwerk.cmd`. Der Browser öffnet [Spreadwerk](http://127.0.0.1:8765).
+1. Doppelklicke auf `Spreadwerk.cmd`. Spreadwerk öffnet ein eigenes Windows-Fenster.
 2. Wähle **Papierhandel starten**. Der Kursfeed und die Analyse laufen auch bei pausierter Simulation.
 3. Unter **Analyse** startet **Selbstoptimierung starten** die historische Kalibrierung, die Spielgeld-Simulation und bei eingerichteter KI auch die Analyse. Unter **KI-Anbieter** kannst du Verbindungen verwalten.
 
-Der Starter verwendet Python ab 3.11 und installiert bei Bedarf die WebSocket-Bibliothek in einer lokalen Python-Umgebung. Wenn du Spreadwerk über das Startfenster gestartet hast, beendet **Strg+C** den lokalen Dienst.
+Der Starter verwendet Python ab 3.11 und die Microsoft Edge WebView2 Runtime. Beim ersten Start richtet er die Desktop-Bibliotheken in `.venv` ein. Wenn das Fenster den lokalen Dienst gestartet hat, beendet das Schließen des Fensters auch diesen Dienst. Ein zuvor unabhängig gestarteter Dienst läuft weiter. Guthaben und KI-Profile bleiben im Datenordner erhalten.
+
+Für die Browser-Ansicht starte `./Spreadwerk.cmd --browser` oder `python app.py --open`. Wenn der Browser-Modus einen Dienst gestartet hat, beendet **Strg+C** im Startfenster diesen Dienst.
 
 ## Was die 25 € abdecken
 
@@ -50,3 +52,5 @@ Wähle unter **KI-Anbieter** eine Vorlage, gib bei Bedarf den API-Schlüssel ein
 Die KI erhält kompakte Kennzahlen und kann im Automatikmodus eine zulässige Spielgeldroute priorisieren oder bei einem anhaltenden Ausfall pausieren. Der Motor prüft jede Route erneut bei der Ausführung. Die Historienauswertung kalibriert die Handelsregeln. Dabei bleiben die Modellgewichte des KI-Anbieters unverändert. [Groq Modelle](https://console.groq.com/docs/models), [Kilo Gateway](https://kilo.ai/docs/gateway/models-and-providers), [Ollama Qwen3](https://ollama.com/library/qwen3), [Bionic API](https://lmstudio.ai/blog/muse-glimmer)
 
 Tests lassen sich mit `python -m unittest discover -s tests -v` ausführen.
+
+Die neuen CPU-Modelle, die lokale API und die [Browservorschau](http://127.0.0.1:8766/#strategy) sind im [Modelllabor](docs/ML_LAB.md) beschrieben.

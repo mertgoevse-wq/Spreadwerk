@@ -1,0 +1,6 @@
+lightgbm>=4.6,<5
+numpy>=1.26,<3
+scikit-learn>=1.5,<2
+transformers>=5,<6
+gymnasium>=1.2,<2
+stable-baselines3>=2.8,<3

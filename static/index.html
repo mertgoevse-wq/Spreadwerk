@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
-    <title>Spreadwerk | Papierhandel</title>
+    <title>Spreadwerk · Papierhandel</title>
     <link rel="stylesheet" href="/style.css">
     <script src="/app.js" defer></script>
     <script src="/workbench.js" defer></script>
@@ -21,7 +21,9 @@
                 <a href="#overview" aria-current="location">Übersicht</a>
                 <a href="#markets">Märkte</a>
                 <a href="#analysis">Analyse</a>
-                <a href="#providers">Anbieter</a>
+                <a href="#strategy">Strategien</a>
+                <a href="#qualification">Prüfkonto</a>
+                <a href="#providers">KI-Anbieter</a>
             </nav>
             <div class="header-status">
                 <span class="feed-status" id="feed-status" data-tone="muted">Verbinde …</span>
@@ -47,10 +49,10 @@
     <main class="shell workspace">
         <section id="overview" aria-labelledby="overview-title">
             <div class="intro">
-                <div>
-                    <span class="mode-label">PAPIERHANDEL</span>
+                <div class="intro-copy">
+                    <span class="mode-label">Papierhandel</span>
                     <h1 id="overview-title">Marktübersicht</h1>
-                    <p>Euro-Kurse vergleichen und Preisunterschiede nach Gebühren testen.</p>
+                    <p>Euro-Kurse vergleichen und Preisabstände nach Gebühren prüfen.</p>
                 </div>
                 <div class="run-control">
                     <span class="run-status" id="run-status" data-tone="muted">Lade Kontostand …</span>
@@ -73,12 +75,12 @@
                     <span class="metric-note" id="pnl-note">Seit Start des Papierkontos</span>
                 </div>
                 <div class="metric">
-                    <span class="metric-label">Bester Kursabstand nach Kosten</span>
+                    <span class="metric-label">Bester Netto-Kursabstand</span>
                     <strong id="best-spread" class="metric-value">–</strong>
                     <span class="metric-note" id="best-note">Warte auf vergleichbare Kurse</span>
                 </div>
                 <div class="metric">
-                    <span class="metric-label">Börsen mit aktuellen Kursen</span>
+                    <span class="metric-label">Börsen mit frischen Kursen</span>
                     <strong id="venue-count" class="metric-value">–</strong>
                     <span class="metric-note" id="venue-count-note">Verbindungen werden geladen</span>
                 </div>
@@ -192,11 +194,13 @@
             </div>
             <details class="panel market-catalog" id="observation-panel">
                 <summary><strong>Preisabstände weiterer Börsen</strong><span id="observation-count">Beobachtung</span></summary>
-                <div class="table-wrap directory-body">
-                    <table>
-                        <thead><tr><th>Paar</th><th>Kauf → Verkauf</th><th>Brutto</th><th>Nach Kosten*</th></tr></thead>
-                        <tbody id="observations"></tbody>
-                    </table>
+                <div class="directory-body">
+                    <div class="table-scroll" tabindex="0" aria-label="Preisabstände weiterer Börsen">
+                        <table>
+                            <thead><tr><th scope="col">Paar</th><th scope="col">Kauf → Verkauf</th><th scope="col">Brutto</th><th scope="col">Nach Kosten*</th></tr></thead>
+                            <tbody id="observations"></tbody>
+                        </table>
+                    </div>
                     <p class="status-copy">* Schätzung mit hinterlegten Gebühren. Diese Routen werden beobachtet.</p>
                 </div>
             </details>
@@ -279,6 +283,29 @@
                     </div>
                 </article>
             </div>
+        </section>
+        <section id="strategy" class="analysis-section" aria-labelledby="strategy-title">
+            <div class="section-title"><h2 id="strategy-title">Strategieprüfung</h2></div>
+            <article class="panel tool-panel strategy-panel">
+                <div class="panel-head">
+                    <div><h3>Simulation mit historischen Kursen</h3><p>Strategien nach Gebühren und Kursabweichungen prüfen</p></div>
+                    <button class="button primary" type="button" id="strategy-run" disabled>Strategien prüfen</button>
+                </div>
+                <div class="tool-body strategy-body">
+                    <p class="status-copy" id="strategy-status" role="status">Verbindet …</p>
+                    <dl class="tool-report" id="strategy-summary"></dl>
+                    <div id="strategy-results"></div>
+                    <details class="sentiment-panel">
+                        <summary>Nachrichtenstimmung mit FinBERT</summary>
+                        <form id="sentiment-form">
+                            <label for="sentiment-text">Englische Finanzschlagzeile</label>
+                            <textarea id="sentiment-text" maxlength="1000" rows="3" required></textarea>
+                            <button class="button secondary" type="submit" id="sentiment-run">Stimmung prüfen</button>
+                            <p class="status-copy" id="sentiment-status" role="status"></p>
+                        </form>
+                    </details>
+                </div>
+            </article>
         </section>
         <section id="qualification" class="analysis-section" aria-labelledby="qualification-title">
             <div class="section-title"><h2 id="qualification-title">Live-Prüfkonto</h2><span>25 € Spielgeld · eigener Kontostand</span></div>

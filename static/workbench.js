@@ -66,7 +66,7 @@ function resetProviderForm(profile = null, preferredPreset = null) {
     const preset = selectedPreset();
     const url = byId("provider-url");
     url.value = profile?.base_url || preset.base_url || "";
-    url.readOnly = !["custom", "bionic", "ollama", "lmstudio", "omniroute"].includes(preset.id);
+    url.readOnly = !["custom", "anthropic_custom", "bionic", "ollama", "lmstudio", "omniroute"].includes(preset.id);
     resetKey();
     providerSecret.placeholder = profile?.key_set ? "Schlüssel gespeichert" : preset.key_required ? "Schlüssel eingeben" : "Optional";
     providerModel.value = profile?.model || "";
@@ -244,6 +244,63 @@ byId("optimizer-stop").addEventListener("click", () =>
     act("/api/optimize", { enabled: false }, "Zeitplan für künftige Auswertungen ausgeschaltet."));
 byId("research-cancel").addEventListener("click", () =>
     act("/api/research/cancel", {}, "Der Lauf wird abgebrochen und räumt seine Dateien auf."));
+byId("strategy-run")?.addEventListener("click", () =>
+    act("/api/strategy", {}, "Modellprüfung gestartet."));
+byId("sentiment-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = byId("sentiment-text").value.trim();
+    if (text) act("/api/sentiment", {text}, "FinBERT wertet die Nachricht lokal aus.");
+});
+
+function showStrategy(work) {
+    const button = byId("strategy-run");
+    if (!button) return;
+    const history = work.history || {};
+    const live = work.live || {};
+    const sentiment = work.sentiment || {};
+    const report = history.report;
+    button.disabled = !connected || busy || history.status === "running";
+    const status = history.status === "running" ? "LightGBM prüft historische Zeitfenster."
+        : history.status === "error" ? history.message
+        : report?.qualified ? "Historischer Filter bestanden · Forschungsmodell"
+        : report ? "Historische Prüfung abgeschlossen · keine Freigabe"
+        : "Walk-Forward-Prüfung für BTC/EUR und ETH/EUR.";
+    setText("strategy-status", status);
+    const statusLabels = {waiting: "Wartet auf aktuelle Bücher", collecting: "Sammelt validierte Sekunden",
+        hold_only: "Trainiert · nur HOLD-Labels", shadow: "Aktiv im Schattenmodus",
+        error: "Modellprozess beendet", idle: "Noch nicht gestartet"};
+    const summary = {
+        "Live-Modell": statusLabels[live.status] || "Wartet",
+        "Beobachtete Sekunden": formatNumber(live.samples, decimal),
+        "Verzögert beschriftete Beispiele": formatNumber(live.labeled, decimal),
+        "Live-Signal": live.action || "–",
+        "Median der Modellinferenz": Number.isFinite(live.latency_ms) ? decimal.format(live.latency_ms) + " ms" : "–",
+    };
+    byId("strategy-summary").replaceChildren(...Object.entries(summary).flatMap(
+        ([heading, value]) => [node("dt", heading), node("dd", value)]));
+    const results = (report?.markets || []).map((market) => {
+        const row = node("div", undefined, "strategy-result");
+        const test = market.folds.at(-1);
+        const base = test.results[0];
+        row.append(node("strong", market.symbol + " · jüngstes von " + market.folds.length + " Prüffenstern"),
+            node("span", ["Modell " + formatNumber(base.strategy.ending_eur, money),
+                "Passiv " + formatNumber(base.passive.ending_eur, money),
+                "20/80 " + formatNumber(base.fixed_trend?.ending_eur, money),
+                "EUR-Cash 25 €"].join(" · "), "status-copy"));
+        return row;
+    });
+    byId("strategy-results").replaceChildren(...results);
+    const sentimentStatus = byId("sentiment-status");
+    if (sentimentStatus) {
+        const labels = {negative: "Negativ", positive: "Positiv", neutral: "Neutral"};
+        sentimentStatus.textContent = sentiment.status === "running" ? "FinBERT analysiert auf der CPU."
+            : sentiment.status === "error" ? sentiment.message
+            : sentiment.status === "complete" ? [
+                labels[sentiment.label] || sentiment.label,
+                formatNumber(sentiment.confidence, percent) + " Konfidenz",
+            ].join(" · ") : "Englische Finanztexte, lokal ausgewertet.";
+    }
+}
 byId("qualification-run").addEventListener("click", () => {
     const running = !state.qualification.running;
     act("/api/qualification", {running}, running ? "Live-Prüfkonto gestartet." : "Live-Prüfkonto pausiert.");
@@ -347,6 +404,7 @@ window.addEventListener("spreadwerk:state", (event) => {
     const current = event.detail;
     showTraining(current.research || {}, current.optimizer || {});
     showQualification(current.qualification || {});
+    showStrategy(current.strategy || {});
     showExtraMarkets(current);
     const ai = current.ai || {};
     const labels = { PAUSE: "Pause", HOLD: "Abwarten", BUY_SELL: "Kauf und Verkauf" };

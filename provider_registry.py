@@ -25,6 +25,7 @@ class Preset:
     key_required: bool = False
     hint: str = ""
     suggested: str = ""
+    protocol: str = "openai"
 
 
 PRESETS = {preset.id: preset for preset in (
@@ -44,10 +45,14 @@ PRESETS = {preset.id: preset for preset in (
     Preset("bionic", "Bionic", "http://localhost:1234/v1",
            hint="Aktiviere den Server unter Local Model API. Übernimm bei Bedarf die dort angezeigte /v1-Adresse."),
     Preset("lmstudio", "LM Studio", "http://localhost:1234/v1"),
+    Preset("openai", "OpenAI", "https://api.openai.com/v1", True),
+    Preset("gemini", "Gemini (OpenAI-API)", "https://generativelanguage.googleapis.com/v1beta/openai", True),
+    Preset("anthropic", "Anthropic", "https://api.anthropic.com/v1", True, protocol="anthropic"),
+    Preset("anthropic_custom", "Eigene Anthropic-API", "", protocol="anthropic"),
     Preset("custom", "Eigener Provider", "", hint="Verwende die Basisadresse einer OpenAI-kompatiblen API."),
 )}
 
-_FIXED_ENDPOINTS = {"nvidia", "bluesminds", "groq", "kilo"}
+_FIXED_ENDPOINTS = {"nvidia", "bluesminds", "groq", "kilo", "openai", "gemini", "anthropic"}
 _MAX_PROFILES = 64
 _MAX_FILE_BYTES = 1_048_576
 
@@ -291,7 +296,9 @@ class ProviderRegistry:
         if preset.id in {"bluesminds", "groq"} and not key:
             raise ValueError("Für die Modellliste dieses Providers fehlt der API-Schlüssel.")
         models = {}
-        for item in fetch_models(base_url, key):
+        catalogue = (fetch_models(base_url, key, protocol=preset.protocol)
+                     if preset.protocol != "openai" else fetch_models(base_url, key))
+        for item in catalogue:
             if not isinstance(item, dict):
                 continue
             architecture = item.get("architecture")
@@ -349,4 +356,5 @@ class ProviderRegistry:
             hostname = urlsplit(profile["base_url"]).hostname
             timeout = 55 if hostname in {"localhost", "127.0.0.1", "::1"} else 20
             return profile["label"], ProviderConfig(profile["base_url"], profile["model"],
-                                                     timeout=timeout, api_key=key)
+                                                     timeout=timeout, api_key=key,
+                                                     protocol=PRESETS[profile["preset"]].protocol)

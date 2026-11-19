@@ -1,0 +1,207 @@
+"""Spreadwerk MCP server over stdio. Read-only unless explicitly enabled for a paper study."""
+
+import argparse
+import gzip
+import io
+import json
+import sys
+import zlib
+from http.client import HTTPConnection, HTTPException
+
+PROTOCOL = "2025-11-25"
+SUPPORTED_PROTOCOLS = {PROTOCOL, "2025-06-18", "2025-03-26", "2024-11-05"}
+VENUES = ("Binance", "Bitstamp", "Bitvavo", "Coinbase", "Kraken")
+MAX_REQUEST = 65_536
+MAX_SNAPSHOT = 4_194_304
+STUDY_TOOL = "start_model_study"
+DASHBOARD_ERRORS = (OSError, ValueError, EOFError, HTTPException, RecursionError, zlib.error)
+
+
+def obj(value):
+    return value if isinstance(value, dict) else {}
+
+
+def counts(value, *fields):
+    return {name: value[name] for name in fields if type(value.get(name)) is int and value[name] >= 0}
+
+
+def status(snapshot):
+    coverage = obj(snapshot.get("coverage"))
+    return {
+        "mode": "PAPER_ONLY",
+        "paper_running": snapshot.get("running") is True,
+        "venues": {venue: counts(obj(coverage[venue]), "fresh", "eligible", "indications")
+                   for venue in VENUES if venue in coverage},
+        **counts(obj(snapshot.get("account")), "trade_count"),
+    }
+
+
+def research(snapshot):
+    state = obj(snapshot.get("research"))
+    report = obj(state.get("report"))
+    model_study_state = obj(obj(snapshot.get("strategy")).get("history")).get("status")
+    activity = state.get("status")
+    evidence = report.get("evidence")
+    states = ("idle", "running", "complete", "error")
+    return {
+        "status": activity if activity in states else "unknown",
+        "model_study_status": model_study_state if model_study_state in states else "unavailable",
+        "saved_report_available": bool(report),
+        "saved_holdout_ready": report.get("holdout_ready") is True,
+        "saved_quote_replay": evidence == "quote_replay",
+        **counts(report, "training_rows", "holdout_rows", "holdout_signals", "holdout_positive_after_delay",
+                 "paper_positive_after_delay"),
+        "progress": counts(obj(state.get("progress")), "completed", "total"),
+    }
+
+
+def qualification(snapshot):
+    state = obj(snapshot.get("qualification"))
+    if state.get("error") or type(state.get("running")) is not bool:
+        return {"available": False}
+    stats = obj(state.get("stats"))
+    return {
+        "available": True,
+        "running": state["running"],
+        "aligned": state.get("aligned") is True,
+        **counts(stats, "aligned_frames", "closed_cycles"),
+        **counts(obj(state.get("account")), "trade_count"),
+    }
+
+
+TOOLS = {
+    "status": (status, "Read Spreadwerk paper-simulation status, public feed coverage and simulated trade count."),
+    "research": (research, "Read historical research activity, model study status and saved holdout replay-signal counts."),
+    "qualification": (qualification, "Read separate forward paper qualification status, aligned frames, fills and closed cycles."),
+}
+
+
+def dashboard_json(port, path, expected_status, *, body=None):
+    connection = HTTPConnection("127.0.0.1", port, timeout=4)
+    try:
+        headers = {"Accept": "application/json", "Accept-Encoding": "gzip"}
+        if body is not None:
+            headers.update({"Content-Type": "application/json", "X-Bot-Request": "1"})
+        connection.request("GET" if body is None else "POST", path, body=body, headers=headers)
+        with connection.getresponse() as response:
+            if response.status != expected_status:
+                raise ValueError("Unexpected HTTP status")
+            encoding = response.getheader("Content-Encoding", "identity")
+            raw = response.read(MAX_SNAPSHOT + 1)
+        if len(raw) > MAX_SNAPSHOT:
+            raise ValueError("Unexpected response size")
+        if encoding == "gzip":
+            with gzip.GzipFile(fileobj=io.BytesIO(raw)) as payload:
+                raw = payload.read(MAX_SNAPSHOT + 1)
+        elif encoding != "identity":
+            raise ValueError("Unexpected response encoding")
+        if len(raw) > MAX_SNAPSHOT:
+            raise ValueError("Unexpected response size")
+        return obj(json.loads(raw))
+    finally:
+        connection.close()
+
+
+def load_snapshot(port):
+    snapshot = dashboard_json(port, "/api/state", 200)
+    if snapshot.get("app") != "spreadwerk" or snapshot.get("mode") != "PAPER_ONLY":
+        raise ValueError("Unexpected application or mode")
+    return snapshot
+
+
+def tool_error(message):
+    return {"isError": True, "content": [{"type": "text", "text": message}]}
+
+
+def tool_result(port, name):
+    try:
+        snapshot = load_snapshot(port)
+    except DASHBOARD_ERRORS:
+        return tool_error("Der lokale Spreadwerk-Paper-Status ist nicht erreichbar. Prüfe den Dashboard-Start und Port.")
+    if name == STUDY_TOOL:
+        try:
+            if dashboard_json(port, "/api/strategy", 202, body=b"{}").get("ok") is not True:
+                raise ValueError("Unexpected response")
+        except DASHBOARD_ERRORS:
+            return tool_error("Der Studienstart wurde nicht bestätigt. Prüfe den Status im Spreadwerk-Dashboard.")
+        summary = {"accepted": True}
+    else:
+        summary = TOOLS[name][0](snapshot)
+    return {"content": [{"type": "text", "text": json.dumps(summary, ensure_ascii=False)}],
+            "structuredContent": summary}
+
+
+def rpc(message, port, paper_control):
+    def failure(code, description):
+        return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": description}}
+
+    request = obj(message)
+    request_id = request.get("id")
+    method = request.get("method")
+    if type(request_id) not in (int, str):
+        request_id = None
+    if request.get("jsonrpc") != "2.0" or not isinstance(method, str):
+        return failure(-32600, "Invalid request")
+    if "id" not in request:
+        return None
+    params = request.get("params", {})
+    if request_id is None or not isinstance(params, dict):
+        return failure(-32602, "Invalid request ID or params")
+
+    if method == "initialize":
+        version = params.get("protocolVersion")
+        result = {"protocolVersion": version if isinstance(version, str) and version in SUPPORTED_PROTOCOLS else PROTOCOL,
+                  "serverInfo": {"name": "spreadwerk", "version": "1.0.0"}, "capabilities": {"tools": {}}}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        schema = {"type": "object", "properties": {}, "additionalProperties": False}
+        hints = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
+        result = {"tools": [{"name": name, "description": description, "inputSchema": schema, "annotations": hints}
+                            for name, (_, description) in TOOLS.items()]}
+        if paper_control:
+            result["tools"].append({
+                "name": STUDY_TOOL, "inputSchema": schema,
+                "description": "Start Spreadwerk's historical paper model study after an explicit user request.",
+                "annotations": {**hints, "readOnlyHint": False, "idempotentHint": False, "openWorldHint": True},
+            })
+    elif method == "tools/call":
+        name = params.get("name")
+        allowed = isinstance(name, str) and (name in TOOLS or (name == STUDY_TOOL and paper_control))
+        if not allowed or params.get("arguments", {}) != {}:
+            return failure(-32602, "Expected a listed tool with no arguments")
+        result = tool_result(port, name)
+    else:
+        return failure(-32601, "Method not found")
+    return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8765, help="Spreadwerk's loopback dashboard port")
+    parser.add_argument("--allow-paper-control", action="store_true", help="Publish the optional paper model study tool")
+    args = parser.parse_args()
+    port = args.port
+    if not 1 <= port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+
+    stream = sys.stdin.buffer
+    while raw := stream.readline(MAX_REQUEST + 1):
+        if len(raw) > MAX_REQUEST:
+            while raw and not raw.endswith(b"\n"):
+                raw = stream.readline(MAX_REQUEST + 1)
+            response = {"jsonrpc": "2.0", "id": None,
+                        "error": {"code": -32600, "message": "Request too large"}}
+        else:
+            try:
+                message = json.loads(raw.decode("utf-8"))
+            except (ValueError, RecursionError):
+                response = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
+            else:
+                response = rpc(message, port, args.allow_paper_control)
+        if response is not None:
+            print(json.dumps(response, ensure_ascii=True), flush=True)
+
+
+if __name__ == "__main__":
+    main()

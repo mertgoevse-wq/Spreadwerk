@@ -1,0 +1,179 @@
+"""Run FinBERT on the CPU in a separate process. Outputs contain scores, never text."""
+import argparse
+from datetime import UTC, datetime
+import json
+from math import isfinite
+from pathlib import Path
+import sys
+import time
+
+from model_features import Sentiment
+
+
+MODEL = "ProsusAI/finbert"
+REVISION = "0bc2ac1"
+MAX_TEXT = 2048
+
+
+def timestamp(value):
+    instant = datetime.fromisoformat(value)
+    if instant.tzinfo is None:
+        raise ValueError("Zeitstempel ohne Zeitzone.")
+    return instant.timestamp()
+
+
+def read_scores(path):
+    points = []
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            item = json.loads(line)
+            score, confidence = float(item["score"]), float(item["confidence"])
+            if not (-1 <= score <= 1 and 0 <= confidence <= 1):
+                raise ValueError("Ungültiger Sentimentwert.")
+            published = timestamp(item["published_at"])
+            available = timestamp(item["available_at"])
+            points.append(Sentiment(max(published, available), score, confidence))
+    return points
+
+
+def parse_text(item):
+    text = item.get("text")
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
+        raise ValueError("Nachricht fehlt oder überschreitet 2048 Zeichen.")
+    return text.strip()
+
+
+def load(path=None, *, frozen=True):
+    import torch
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+    torch.set_num_threads(2)
+    settings = {"trust_remote_code": False}
+    if path is None:
+        settings |= {"revision": REVISION, "token": False}
+    source = str(path or MODEL)
+    tokenizer = AutoTokenizer.from_pretrained(source, **settings)
+    model = AutoModelForSequenceClassification.from_pretrained(source, use_safetensors=True, **settings)
+    if frozen:
+        model.eval()
+    return torch, tokenizer, model
+
+
+def scores(engine, items):
+    torch, tokenizer, model = engine
+    texts = [parse_text(item) for item in items]
+    encoded = tokenizer(texts, padding=True, truncation=True, max_length=128, return_tensors="pt")
+    with torch.inference_mode():
+        values = model(**encoded).logits.softmax(-1).tolist()
+    now = datetime.now(UTC).isoformat()
+    labels = {int(idx): name.lower() for idx, name in model.config.id2label.items()}
+    result = []
+    for item, row in zip(items, values):
+        probability = {labels[idx]: value for idx, value in enumerate(row)}
+        value = probability["positive"] - probability["negative"]
+        confidence = max(row)
+        if not isfinite(value) or not isfinite(confidence):
+            raise ValueError("FinBERT-Ergebnis ist ungültig.")
+        published = item.get("published_at", now)
+        prior = item.get("available_at", now)
+        available = max(timestamp(published), timestamp(prior))
+        # Historical availability must come from the news capture, not today's batch date.
+        result.append({
+            "published_at": published, "available_at": datetime.fromtimestamp(available, UTC).isoformat(),
+            "score": round(value, 6), "confidence": round(confidence, 6),
+            "label": max(probability, key=probability.__getitem__),
+        })
+    return result
+
+
+def read_jsonl(path):
+    with path.open(encoding="utf-8-sig") as stream:
+        return [json.loads(line) for line in stream if line.strip()]
+
+
+def batch_score(engine, items):
+    for index in range(0, len(items), 8):
+        yield from scores(engine, items[index:index + 8])
+
+
+def fine_tune(source, output):
+    torch, tokenizer, model = load(frozen=False)
+    seen = set()
+    label_ids = {name.lower(): int(idx) for idx, name in model.config.id2label.items()}
+    points = []
+    for item in sorted(read_jsonl(source), key=lambda item: timestamp(item["available_at"])):
+        text = parse_text(item)
+        signature = " ".join(text.casefold().split())
+        if signature in seen:
+            continue
+        seen.add(signature)
+        available = max(timestamp(item["available_at"]), timestamp(item["published_at"]))
+        points.append((available, text, label_ids[item["label"].lower()]))
+    points.sort(key=lambda point: point[0])
+    cut = len(points) * 4 // 5
+    if len(points) < 30:
+        raise ValueError("Mindestens 30 eigene, unterschiedlich formulierte, zeitgestempelte Labels erforderlich.")
+    start = points[cut][0]
+    train = [row for row in points if row[0] < start]
+    test = [row for row in points if row[0] >= start]
+    if len(train) < 20 or len(test) < 6 or len(set(row[2] for row in train)) < 2:
+        raise ValueError("Trainings- und Prüfgruppe brauchen getrennte Zeiten und mehrere Trainingsklassen.")
+    torch.manual_seed(41)
+    for parameter in model.bert.parameters():
+        parameter.requires_grad = False
+    model.bert.encoder.layer[-1].requires_grad_(True)
+    optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad), lr=1e-5)
+    model.train()
+    for index in range(0, len(train), 4):
+        batch = train[index:index + 4]
+        inputs = tokenizer([row[1] for row in batch], padding=True, truncation=True, max_length=128,
+                           return_tensors="pt")
+        loss = model(**inputs, labels=torch.tensor([row[2] for row in batch])).loss
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    model.eval()
+    pred = list(batch_score((torch, tokenizer, model), [{"text": row[1]} for row in test]))
+    correct = sum(label_ids[item["label"]] == row[2] for item, row in zip(pred, test))
+    output.mkdir(parents=True, exist_ok=True)
+    model.save_pretrained(output)
+    tokenizer.save_pretrained(output)
+    manifest = {"train": len(train), "test": len(test), "test_from": datetime.fromtimestamp(start, UTC).isoformat(),
+                "time_split_accuracy": correct / len(test), "base": MODEL, "revision": REVISION}
+    (output / "validation.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return manifest
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Spreadwerk FinBERT CPU-Forschung")
+    parser.add_argument("--input", type=Path, help="Eigene Nachrichten-JSONL")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--model", type=Path, help="Lokal feinjustiertes Modell")
+    parser.add_argument("--fine-tune", action="store_true")
+    args = parser.parse_args()
+    if args.fine_tune:
+        if not args.input or not args.output:
+            parser.error("--fine-tune benötigt --input und --output")
+        print(json.dumps(fine_tune(args.input, args.output)))
+        return
+    began = time.perf_counter()
+    engine = load(args.model)
+    if args.input:
+        if not args.output:
+            parser.error("--input benötigt --output")
+        items = read_jsonl(args.input)
+        if any("published_at" not in item or "available_at" not in item for item in items):
+            raise ValueError("Historische Nachrichten benötigen Veröffentlichungs- und Erfassungszeit.")
+        with args.output.open("x", encoding="utf-8") as stream:
+            for item in batch_score(engine, items):
+                stream.write(json.dumps(item, allow_nan=False) + "\n")
+        return
+    item = json.loads(sys.stdin.readline())
+    if not isinstance(item, dict):
+        raise ValueError("Nachricht erwartet.")
+    print(json.dumps({**scores(engine, [item])[0], "elapsed_ms": round((time.perf_counter() - began) * 1000)},
+                     allow_nan=False), flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -20,6 +20,7 @@ from urllib.request import urlopen
 from arbitrage import WATCH_FEES_BPS, PaperArbitrage
 from market import VENUES, MarketFeed
 from model_advisor import advice
+from model_services import ModelServices
 from provider_registry import ProviderRegistry
 from providers import ProviderConfig, ProviderError
 from qualification import Qualification
@@ -108,6 +109,7 @@ def available_sample_day():
 class Application:
     def __init__(self, data_dir, settings, running=False):
         self.data_dir = data_dir
+        self.models = ModelServices(data_dir)
         self.lock = RLock()
         self.shutdown_event = Event()
         self.feed = MarketFeed()
@@ -192,12 +194,14 @@ class Application:
 
     def start(self):
         self.feed.start()
+        self.models.start()
         Thread(target=self._loop, name="paper-engine", daemon=True).start()
 
     def stop(self):
         self.shutdown_event.set()
         self.research_cancel.set()
         self.feed.stop()
+        self.models.stop()
         with self.lock:
             if self.qualification:
                 self.qualification.flush()
@@ -217,6 +221,7 @@ class Application:
                 with self.lock:
                     self.frame = frame
                     now = time.time()
+                    self.models.offer(frame["quotes"], now)
                     self.account.update(frame["quotes"], now, running=self.running)
                     self._update_qualification(frame["quotes"], now)
                     if len({quote.venue for quote in self.account.quotes.values()}) == len(self.account.fees):
@@ -450,6 +455,12 @@ class Application:
                     return 503, {"message": "Prüfkonto momentan nicht erreichbar."}
             elif path == "/api/research" and not data:
                 self._start_research("recent")
+            elif path == "/api/strategy" and not data:
+                self.models.request_history()
+            elif (path == "/api/sentiment" and set(data) == {"text"}
+                  and isinstance(data["text"], str) and 0 < len(data["text"].strip()) <= 1000):
+                if not self.models.request_sentiment(data["text"].strip()):
+                    return 409, {"message": "FinBERT wertet bereits eine Nachricht aus."}
             elif path == "/api/research/cancel" and not data:
                 self.research_cancel.set()
             elif path == "/api/optimize" and (
@@ -496,10 +507,12 @@ class Application:
                         observations=list(self.account.observations), optimizer=dict(self.optimizer),
                         qualification=qualification,
                         calibration=self.account.calibration_snapshot(),
-                        research=dict(self.research), ai=dict(self.ai), error=self.error)
+                        research=dict(self.research), ai=dict(self.ai), error=self.error,
+                        strategy=self.models.snapshot())
 
 
 class Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"
     application: Application
 
 
