@@ -16,7 +16,7 @@ import re
 from time import time
 from urllib.parse import urlsplit
 
-from providers import ProviderConfig, ProviderError, chat_completion
+from providers import ProviderConfig, ProviderError, automatic_inference_policy, chat_completion
 from provider_registry import VALID_ROLES
 
 TASKS = {
@@ -197,7 +197,8 @@ class TaskRouter:
         deadline = time() + limit
         errors = []
         for label, config, role in self._candidates(task):
-            paid = not _is_local(config.base_url)
+            policy = automatic_inference_policy(config)
+            paid = not (_is_local(config.base_url) or policy in {"local", "free_model"})
             if paid and (not budget["allow_paid"] or (
                     budget["monthly_limit_eur"] > 0 and budget["spent_eur"] >= budget["monthly_limit_eur"])):
                 errors.append(f"{label}: kostenpflichtig und kein Budget freigegeben.")

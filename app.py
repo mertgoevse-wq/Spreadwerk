@@ -70,7 +70,7 @@ _AGENT_COMMANDS = {
 }
 _AGENT_COMMAND_RE = re.compile(
     r"\b(train_models|start_paper|pause_paper|start_qualification|pause_qualification|start_research|"
-    r"start_autopilot|stop_autopilot)\b"
+    r"start_autopilot|stop_autopilot|start_swarm|stop_swarm)\b"
 )
 _STRATEGY_SCOPES = {"core", "all_markets", "orderbook", "full_history"}
 LOG = logging.getLogger("spreadwerk")
@@ -609,15 +609,20 @@ class Application:
         report = history.get("report") if isinstance(history.get("report"), dict) else None
         qual = qual_snap if qual_snap is not None else self._qualification_snapshot()
         account = account_snap if account_snap is not None else self.account.snapshot()
+        kwargs = {
+            "strategy_report": report,
+            "qualification": qual,
+            "max_coin_share": cfg.get("max_coin_share", 0.40),
+            "reserve_share": cfg.get("reserve_share", 0.20),
+            "current_balances": account.get("balances"),
+        }
+        if "champions" in inspect.signature(compute_allocation).parameters:
+            kwargs["champions"] = self.autopilot.champions.summary()
         return compute_allocation(
             cfg.get("budget_eur", 25.0),
             self.frame.get("quotes", ()),
             self.frame.get("catalog", ()),
-            strategy_report=report,
-            qualification=qual,
-            max_coin_share=cfg.get("max_coin_share", 0.40),
-            reserve_share=cfg.get("reserve_share", 0.20),
-            current_balances=account.get("balances"),
+            **kwargs,
         )
 
     def _live_gate_snapshot(self, *, strategy_snap=None, qual_snap=None, account_snap=None):
@@ -682,19 +687,44 @@ class Application:
             "live_ready": bool((gate_snap or {}).get("live_ready")),
         }
 
+    def _trainer_review_configs(self, *, automatic=False):
+        candidates = []
+        label, config = self.providers.role_config("trainer", assigned_only=True)
+        if config is not None:
+            candidates.append((label, config))
+        candidates.extend(self.providers.trainer_configs())
+        configs = []
+        seen = set()
+        for cand_label, cand_cfg in candidates:
+            if cand_cfg is None:
+                continue
+            key = (
+                cand_cfg.base_url,
+                cand_cfg.model,
+                cand_cfg.protocol,
+                cand_cfg.api_key,
+                cand_cfg.api_key_env,
+            )
+            if key in seen:
+                continue
+            if automatic and not self._automatic_provider_allowed(cand_cfg):
+                continue
+            seen.add(key)
+            configs.append((cand_label, cand_cfg))
+        return configs
+
     def _on_training_complete(self, report=None, **_kwargs):
         with self.lock:
-            label, config = self.providers.role_config("trainer", assigned_only=True)
-            if config and self._automatic_provider_allowed(config):
-                self._start_trainer_review([(label, config)])
+            configs = self._trainer_review_configs(automatic=True)
+            if configs:
+                self._start_trainer_review(configs)
 
     def _start_trainer_review(self, configs=None):
         with self.lock:
             if self.shutdown_event.is_set() or self._trainer_review_running:
                 return False
             if configs is None:
-                label, config = self.providers.role_config("trainer", assigned_only=True)
-                configs = [(label, config)] if config is not None else []
+                configs = self._trainer_review_configs(automatic=False)
             if not configs:
                 return False
             strategy = self.models.snapshot()
@@ -928,6 +958,13 @@ class Application:
             return self.router_command(data)
         if path == "/api/swarm":
             return self.swarm_command(data)
+        if path == "/api/strategy/cancel":
+            if data != {}:
+                return 400, {"message": "Ungültige Aktion."}
+            self.models.cancel_history()
+            if self.autopilot.enabled:
+                self.autopilot.disable(cancel=True)
+            return 202, {"ok": True}
         if path == "/api/strategy" and data.get("scope") == "full_history":
             if set(data) - {"scope", "all_models"}:
                 return 400, {"message": "Ungültiger Trainingsauftrag."}
@@ -960,12 +997,12 @@ class Application:
                     return 400, {"message": "Ungültige Aktion."}
                 self._start_strategy(scope, all_models)
             elif path == "/api/strategy/coach" and not data:
-                label, config = self.providers.role_config("trainer", assigned_only=True)
-                if config is None:
+                configs = self._trainer_review_configs(automatic=False)
+                if not configs:
                     return 409, {"message": "Kein KI-Trainer-Anbieter konfiguriert."}
                 if self._trainer_review_running:
                     return 409, {"message": "KI-Trainer-Auswertung läuft bereits."}
-                self._start_trainer_review([(label, config)])
+                self._start_trainer_review(configs)
             elif path == "/api/allocation":
                 try:
                     self.live_gate.update_config(data)
@@ -1325,6 +1362,7 @@ class Application:
 
 
 class Server(ThreadingHTTPServer):
+    daemon_threads = True
     allow_reuse_address = os.name != "nt"
     application: Application
 
@@ -1332,7 +1370,7 @@ class Server(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
-        self.connection.settimeout(5)
+        self.connection.settimeout(15)
 
     def log_message(self, format, *args):
         pass

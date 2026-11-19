@@ -105,10 +105,18 @@ def run_role(profile: dict, prompt: str) -> str:
         raise BridgeError("OpenClaw hat das Zeitlimit überschritten.") from None
     except OSError:
         raise BridgeError("OpenClaw konnte nicht gestartet werden.") from None
+    raw = completed.stdout or ""
     try:
-        payload = json.loads(completed.stdout)
+        payload = json.loads(raw)
     except (ValueError, RecursionError):
-        raise BridgeError("OpenClaw hat keine gültige Antwort geliefert.") from None
+        start = raw.find("{")
+        end = raw.rfind("}")
+        if start < 0 or end <= start:
+            raise BridgeError("OpenClaw hat keine gültige Antwort geliefert.") from None
+        try:
+            payload = json.loads(raw[start:end + 1])
+        except (ValueError, RecursionError):
+            raise BridgeError("OpenClaw hat keine gültige Antwort geliefert.") from None
     if not isinstance(payload, dict) or payload.get("ok") is not True:
         raise BridgeError("OpenClaw konnte die Anfrage nicht beantworten.")
     outputs = payload.get("outputs")

@@ -47,6 +47,21 @@ TRAIN_TIMEOUT = 3 * 3600
 RESEARCH_TIMEOUT = 3 * 3600
 
 
+_JOB_SNAPSHOT_FIELDS = (
+    "id",
+    "cycle_id",
+    "kind",
+    "state",
+    "progress",
+    "message",
+    "error",
+    "created_at",
+    "started_at",
+    "finished_at",
+)
+_NON_ACTIVE_CYCLE_STATES = ("READY", "FAILED", "IDLE", "STOPPED", "CANCELLED")
+
+
 class JobCancelled(RuntimeError):
     pass
 
@@ -121,7 +136,12 @@ class Autopilot:
             raise ValueError("Unbekannter Trainingsumfang.")
         with self.enable_lock:
             cycle = self.queue.latest_cycle()
-            active = cycle and self.queue.cycle_state(cycle["id"]) not in ("READY", "FAILED", "IDLE")
+            cycle_state = self.queue.cycle_state(cycle["id"]) if cycle else "IDLE"
+            active = bool(
+                cycle
+                and cycle.get("state") not in _NON_ACTIVE_CYCLE_STATES
+                and cycle_state not in _NON_ACTIVE_CYCLE_STATES
+            )
             if active and cycle["scope"] != scope and scope == "full_history":
                 raise RuntimeError("Ein anderer Trainingsauftrag läuft bereits.")
             self.queue.set_meta("continuous", bool(continuous))
@@ -148,6 +168,9 @@ class Autopilot:
                     self.queue.request_cancel(current["id"])
                 self.queue.cancel_pending(cycle["id"])
                 self.queue.update_cycle(cycle["id"], "STOPPED")
+            if (self.app.models.snapshot().get("history") or {}).get("status") == "running":
+                self.app.models.cancel_history()
+        self._last_snapshot = 0.0
         return self.snapshot()
 
     def pause(self):
@@ -237,6 +260,12 @@ class Autopilot:
         if run is None:
             return False
         self.swarm.run_claimed(run, catalog, self.stop_event.is_set)
+        if hasattr(self.champions, "evaluate_swarm_run"):
+            try:
+                self.champions.evaluate_swarm_run(self.swarm.snapshot(run_id=run["id"], details=True))
+            except (OSError, ValueError) as exc:
+                self.queue.event(None, None, "warn", f"Schwarm-Champion-Auswertung übersprungen: {str(exc)[:200]}")
+        self._last_snapshot = 0.0
         return True
 
     def _execute(self, job):
@@ -608,7 +637,10 @@ class Autopilot:
         payload = self.queue.snapshot()
         current = payload.get("current") or {}
         cycle = payload.get("cycle") or {}
-        jobs = payload.get("jobs") or []
+        jobs = [
+            {key: item.get(key) for key in _JOB_SNAPSHOT_FIELDS}
+            for item in (payload.get("jobs") or ())
+        ]
         total = len(self.queue.jobs(cycle_id=cycle.get("id"), limit=200)) if cycle else 0
         done = sum(1 for item in self.queue.jobs(cycle_id=cycle.get("id"), limit=200)
                    if item["state"] in (COMPLETED, FAILED, CANCELLED)) if cycle else 0

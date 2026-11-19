@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from providers import ProviderConfig
 from router import RouterError, TaskRouter
@@ -134,3 +135,25 @@ class RouterTests(TestCase):
         self.assertEqual(status["mode"], "PAPER_ONLY")
         self.assertIn("research_analyst", [item["task"] for item in status["tasks"]])
         self.assertFalse(status["budget"]["allow_paid"])
+
+    def test_free_and_local_gateway_models_run_without_paid_budget(self):
+        free_configs = [
+            ("OpenRouter", ProviderConfig("https://openrouter.ai/api/v1", "openrouter/free", api_key="or-k"), "analyst"),
+            ("Kilo", ProviderConfig("https://ai-gateway.kilo.ai/api/v1", "kilo-auto/free"), "analyst"),
+            ("KiloFree", ProviderConfig("https://ai-gateway.kilo.ai/api/v1", "z-ai/glm-5:free"), "analyst"),
+            ("FreeLLMAPI", ProviderConfig("http://127.0.0.1:3001/v1", "auto", preset="freellmapi"), "analyst"),
+            ("OpenClaw", ProviderConfig("http://127.0.0.1:18790/v1", "openclaw/fast", preset="openclaw"), "fast_decision"),
+        ]
+        for idx, entry in enumerate(free_configs):
+            self.router._candidates = lambda _task, item=entry: [item]
+            with patch("router.chat_completion", return_value="OK") as mock_chat:
+                result = self.router.run("research_analyst", f"free check {idx}")
+            self.assertEqual(result["provider"], entry[0])
+            self.assertEqual(result["data"]["text"], "OK")
+            self.assertEqual(mock_chat.call_count, 1)
+
+        paid_openrouter = ProviderConfig("https://openrouter.ai/api/v1", "openai/gpt-4o", api_key="or-k")
+        self.router._candidates = lambda _task: [("OpenRouterPaid", paid_openrouter, "analyst")]
+        with self.assertRaises(RouterError) as caught:
+            self.router.run("research_analyst", "paid model check")
+        self.assertIn("kostenpflichtig", str(caught.exception))

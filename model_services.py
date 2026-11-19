@@ -3,6 +3,7 @@ import inspect
 import json
 import os
 from collections import deque
+from contextlib import suppress
 from datetime import UTC, datetime
 from importlib.util import find_spec
 from math import isfinite
@@ -99,6 +100,7 @@ class ModelServices:
         self.on_history_complete = None
         self.live_view = {"status": "idle", "mode": "SHADOW"}
         self._last_live_write = 0.0
+        self._history_seq = 0
         self.history = {"status": "idle", "ledger": []}
         self.sentiment = {"status": "idle"}
         self.news = deque(maxlen=32)
@@ -180,34 +182,73 @@ class ModelServices:
             setattr(self, slot, child)
             return child
 
+    def _save_live_shadow(self, live):
+        try:
+            self.output.mkdir(parents=True, exist_ok=True)
+            target = self.output / "live_shadow.json"
+            pending = target.with_suffix(".tmp")
+            pending.write_text(json.dumps(live, ensure_ascii=False, indent=2), encoding="utf-8")
+            pending.replace(target)
+        except (OSError, TypeError, ValueError):
+            pass
+
     def _live(self):
         self.output.mkdir(parents=True, exist_ok=True)
+        restarts = 0
+        max_restarts = 5
         with (self.output / "shadow.log").open("a", encoding="utf-8") as log:
-            child = self._spawn("live_proc", "model_live.py", "--ledger",
-                                self.output / "live_labels.jsonl",
-                                stdin=PIPE, stdout=PIPE, stderr=log)
-            if child is None:
-                return
-            try:
-                while not self.stopped.is_set():
-                    try:
-                        row = self.live_queue.get(timeout=0.5)
-                    except Empty:
-                        continue
-                    child.stdin.write(json.dumps(row) + "\n")
-                    child.stdin.flush()
-                    result = json.loads(child.stdout.readline())
-                    result["ts"] = time.time()
-                    with self.lock:
-                        self.live_view = result
-            except (OSError, ValueError):
-                if not self.stopped.is_set():
+            while not self.stopped.is_set():
+                child = None
+                failed = False
+                try:
+                    child = self._spawn("live_proc", "model_live.py", "--ledger",
+                                        self.output / "live_labels.jsonl",
+                                        stdin=PIPE, stdout=PIPE, stderr=log)
+                    if child is None:
+                        return
+                    while not self.stopped.is_set():
+                        try:
+                            row = self.live_queue.get(timeout=0.5)
+                        except Empty:
+                            if child.poll() is not None:
+                                raise OSError("model_live process exited")
+                            continue
+                        child.stdin.write(json.dumps(row) + "\n")
+                        child.stdin.flush()
+                        line = child.stdout.readline()
+                        if not line:
+                            raise ValueError("model_live EOF")
+                        result = json.loads(line)
+                        result["ts"] = time.time()
+                        with self.lock:
+                            self.live_view = result
+                        if result["ts"] - self._last_live_write > 60:
+                            self._last_live_write = result["ts"]
+                            self._save_live_shadow(dict(result))
+                except (OSError, ValueError):
+                    failed = True
+                finally:
+                    if child is not None:
+                        self._terminate(child)
+                        with self.lock:
+                            if self.live_proc is child:
+                                self.live_proc = None
+                        if child.stdin is not None:
+                            with suppress(OSError):
+                                child.stdin.close()
+                        if child.stdout is not None:
+                            with suppress(OSError):
+                                child.stdout.close()
+                if not failed or self.stopped.is_set():
+                    break
+                if restarts >= max_restarts:
                     with self.lock:
                         self.live_view = {"status": "error", "mode": "SHADOW"}
-            finally:
-                self._terminate(child)
-                child.stdin.close()
-                child.stdout.close()
+                    break
+                restarts += 1
+                with self.lock:
+                    self.live_view = {"status": "restarting", "mode": "SHADOW", "restarts": restarts}
+                self.stopped.wait(3)
 
     def offer(self, frame, now):
         second = int(now)
@@ -241,6 +282,8 @@ class ModelServices:
         with self.lock:
             if self.stopped.is_set() or self.history["status"] == "running":
                 return False
+            self._history_seq += 1
+            run_seq = self._history_seq
             self.history.update(
                 status="running",
                 scope=scope,
@@ -258,15 +301,31 @@ class ModelServices:
             self.train_thread = Thread(
                 target=self._history,
                 args=(scope, bool(all_models), tuple(live_quotes)),
+                kwargs={"seq": run_seq},
                 daemon=True,
                 name="ml-study",
             )
             self.train_thread.start()
             return True
 
-    def _history(self, scope="all_markets", all_models=True, live_quotes=()):
+    def cancel_history(self):
+        with self.lock:
+            self._history_seq += 1
+            proc = self.train_proc
+            self.history.update(status="idle", message="Training abgebrochen.")
+        self._terminate(proc)
+        with self.lock:
+            if self.train_proc is proc:
+                self.train_proc = None
+        return proc is not None
+
+    def _history(self, scope="all_markets", all_models=True, live_quotes=(), *, seq=None):
         self.output.mkdir(parents=True, exist_ok=True)
         child = None
+        with self.lock:
+            run_seq = self._history_seq if seq is None else seq
+            if self._history_seq != run_seq:
+                return
         try:
             args = ["strategy_lab.py", "--output", self.output, "--data-dir", self.data_dir, "--scope", scope]
             if all_models:
@@ -280,6 +339,9 @@ class ModelServices:
                 child = self._spawn("train_proc", *args, **spawn_options)
                 if child is None:
                     return
+                with self.lock:
+                    if self._history_seq != run_seq:
+                        return
                 if live_quotes and child.stdin is not None:
                     try:
                         child.stdin.write(json.dumps(list(live_quotes), allow_nan=False) + "\n")
@@ -287,10 +349,8 @@ class ModelServices:
                     except (OSError, ValueError):
                         pass
                     finally:
-                        try:
+                        with suppress(OSError):
                             child.stdin.close()
-                        except OSError:
-                            pass
                 if child.stdout is not None:
                     try:
                         for line in child.stdout:
@@ -304,13 +364,17 @@ class ModelServices:
                                     payload = None
                                 if isinstance(payload, dict) and payload.get("type") == "progress":
                                     with self.lock:
-                                        self.history["progress"] = payload
+                                        if self._history_seq == run_seq:
+                                            self.history["progress"] = payload
                     finally:
-                        child.stdout.close()
+                        with suppress(OSError):
+                            child.stdout.close()
                 result = child.wait()
             completed_report = None
             callback = None
             with self.lock:
+                if self._history_seq != run_seq:
+                    return
                 if result != 0:
                     self.history.update(status="error", message="Trainingslauf fehlgeschlagen. Details in data/models/train.log.")
                     return
@@ -324,11 +388,13 @@ class ModelServices:
                 self._invoke_history_callback(callback, completed_report)
         except OSError:
             with self.lock:
-                self.history.update(status="error", message="Python-Modellprozess konnte nicht gestartet werden.")
+                if self._history_seq == run_seq:
+                    self.history.update(status="error", message="Python-Modellprozess konnte nicht gestartet werden.")
         finally:
             self._terminate(child)
             with self.lock:
-                self.train_proc = None
+                if self.train_proc is child:
+                    self.train_proc = None
 
     @staticmethod
     def _invoke_history_callback(callback, report):
@@ -356,16 +422,6 @@ class ModelServices:
             history = dict(self.history)
             sentiment = dict(self.sentiment)
             sentiment["news"] = self._news_status(time.time())
-        if live.get("ts") and time.time() - self._last_live_write > 60:
-            self._last_live_write = time.time()
-            try:
-                self.output.mkdir(parents=True, exist_ok=True)
-                target = self.output / "live_shadow.json"
-                pending = target.with_suffix(".tmp")
-                pending.write_text(json.dumps(live, ensure_ascii=False, indent=2), encoding="utf-8")
-                pending.replace(target)
-            except (OSError, TypeError, ValueError):
-                pass
         return {"history": history, "live": live, "sentiment": sentiment}
 
     def _news_status(self, now):
