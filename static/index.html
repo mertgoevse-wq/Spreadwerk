@@ -65,6 +65,7 @@
                         <span class="autopilot-dot" aria-hidden="true"></span>
                         <span id="autopilot-button-label">Training starten</span>
                     </button>
+                    <button type="button" class="button secondary" id="autopilot-stop" hidden>Training stoppen</button>
                     <button type="button" class="button" id="run-button" disabled>
                         <span class="run-icon" aria-hidden="true"></span>
                         <span id="run-button-label">Papierhandel starten</span>
@@ -353,6 +354,7 @@
                             </select>
                         </label>
                         <button class="button primary" type="button" id="strategy-run" disabled>Training starten</button>
+                        <button type="button" class="button secondary" id="strategy-stop" hidden>Abbrechen</button>
                     </div>
                 </div>
                 <div class="tool-body strategy-body">
@@ -445,13 +447,41 @@
                                 <h4 id="swarm-title">Strategie-Schwarm</h4>
                                 <p>Öffentliche EUR-Spotarchive · CPU-Backtests mit Spielgeld</p>
                             </div>
-                            <button class="button secondary" type="button" id="swarm-run" disabled>Schwarm starten</button>
+                            <div class="swarm-controls">
+                                <select id="swarm-scope" aria-label="Schwarm-Marktumfang">
+                                    <option value="core" selected>Kernmärkte: BTC, ETH, SOL, XRP, LINK</option>
+                                    <option value="all">Alle EUR-Spotmärkte</option>
+                                </select>
+                                <select id="swarm-budget" aria-label="Schwarm-Budget">
+                                    <option value="20000">20.000 · Schnelltest</option>
+                                    <option value="100000" selected>100.000 · Standard</option>
+                                    <option value="300000">300.000 · Vollsuche</option>
+                                </select>
+                                <button class="button secondary" type="button" id="swarm-run" disabled>Schwarm starten</button>
+                            </div>
                         </div>
                         <div class="training-progress">
                             <progress id="swarm-meter" max="100" value="0" aria-label="Schwarm-Fortschritt"></progress>
                             <p id="swarm-status" class="status-copy" role="status">Verbindet …</p>
                             <p id="swarm-data" class="status-copy" hidden></p>
                             <p><a id="swarm-report" class="text-link" href="/api/swarm" hidden>Ergebnisse und Quellen (JSON)</a></p>
+                        </div>
+                        <div class="table-scroll swarm-results-wrap" tabindex="0" aria-label="Schwarm-Holdout-Ergebnisse">
+                            <table id="swarm-results-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Markt</th>
+                                        <th scope="col">Familie</th>
+                                        <th scope="col" class="number">Holdout (25 €)</th>
+                                        <th scope="col" class="number">Stress (25 €)</th>
+                                        <th scope="col" class="number">vs. Passiv / Trend</th>
+                                        <th scope="col">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="swarm-results">
+                                    <tr><td colspan="6" class="table-empty">Noch keine abgeschlossenen Schwarm-Ergebnisse.</td></tr>
+                                </tbody>
+                            </table>
                         </div>
                     </section>
 

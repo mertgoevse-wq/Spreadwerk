@@ -633,6 +633,11 @@ function renderAutopilot() {
         button.dataset.running = String(enabled || historyRunning);
         button.disabled = busy || !connected || enabled || historyRunning;
     }
+    const stopButton = byId("autopilot-stop");
+    if (stopButton) {
+        stopButton.hidden = !(connected && (enabled || historyRunning));
+        stopButton.disabled = busy || !connected;
+    }
     setText("autopilot-button-label", enabled || historyRunning ? "Training läuft"
         : fullTraining ? "Training starten" : "Kerntraining starten");
     const statusText = autopilot.paused ? "Pausiert" : enabled ? (autopilot.state || "Bereit") : "Autopilot aus";
@@ -666,12 +671,92 @@ function renderAutopilot() {
     }
 }
 
+const swarmFamilyLabels = {
+    momentum: "Momentum",
+    mean_reversion: "Mean Reversion",
+    breakout: "Breakout",
+    spot_grid: "Spot-Grid",
+    atr_trend: "ATR-Trend",
+};
+
+function renderSwarmResults(candidates, run) {
+    const tbody = byId("swarm-results");
+    if (!tbody) return;
+    const items = Array.isArray(candidates) ? candidates : [];
+    if (!items.length) {
+        const message = run?.id && !["QUEUED", "RUNNING", "CANCELLING"].includes(run.status)
+            ? "Keine Holdout-Ergebnisse in diesem Schwarm-Lauf."
+            : "Noch keine abgeschlossenen Schwarm-Ergebnisse.";
+        tbody.replaceChildren(emptyRow(6, message));
+        return;
+    }
+    const rows = items.map((item) => {
+        const row = node("tr");
+        const rawMarket = typeof item.market === "string" ? item.market
+            : (item.venue && item.symbol ? `${item.venue}:${item.symbol}` : item.symbol || "");
+        const [venuePart, symbolPart] = rawMarket.includes(":")
+            ? rawMarket.split(":", 2)
+            : [item.venue || "", rawMarket];
+        const marketText = symbolPart ? (/EUR$/i.test(symbolPart) ? pair(symbolPart) : symbolPart) : "–";
+        const marketCell = cell(marketText);
+        if (venuePart) marketCell.append(node("small", venueName(venuePart), "table-subline"));
+
+        const familyCell = cell(swarmFamilyLabels[item.family] || item.family || "–");
+        if (item.parameters && typeof item.parameters === "object") {
+            familyCell.title = Object.entries(item.parameters)
+                .map(([key, value]) => `${key}: ${value}`)
+                .join(" · ");
+        }
+        const familyMeta = [
+            Number.isFinite(item.round_trips) ? `${decimal.format(item.round_trips)} Umläufe` : null,
+            Number.isFinite(item.max_drawdown_pct) ? `DD ${decimal.format(item.max_drawdown_pct)} %` : null,
+        ].filter(Boolean).join(" · ");
+        if (familyMeta) familyCell.append(node("small", familyMeta, "table-subline"));
+
+        const holdoutCell = cell(formatNumber(item.ending_eur, money), "number");
+        if (Number.isFinite(item.ending_eur)) {
+            holdoutCell.dataset.tone = movementTone(item.ending_eur - 25);
+        }
+        if (Number.isFinite(item.realized_net_pnl_eur)) {
+            holdoutCell.append(node("small", "Netto " + formatNumber(item.realized_net_pnl_eur, preciseMoney), "table-subline"));
+        }
+
+        const stressCell = cell(formatNumber(item.stress_ending_eur, money), "number");
+        if (Number.isFinite(item.stress_ending_eur)) {
+            stressCell.dataset.tone = movementTone(item.stress_ending_eur - 25);
+        }
+
+        const passiveDelta = Number.isFinite(item.over_passive_eur) ? formatNumber(item.over_passive_eur, preciseMoney) : "–";
+        const trendDelta = Number.isFinite(item.over_trend_eur) ? formatNumber(item.over_trend_eur, preciseMoney) : "–";
+        const vsCell = cell(`${passiveDelta} / ${trendDelta}`, "number");
+        vsCell.title = "Ergebnisdifferenz bei 25 € gegen passives Halten und 20/80-Trend";
+        const deltas = [item.over_passive_eur, item.over_trend_eur].filter(Number.isFinite);
+        if (deltas.length) vsCell.dataset.tone = movementTone(Math.min(...deltas));
+
+        const passed = Boolean(item.passed_at_25);
+        const aboveStart = Number.isFinite(item.ending_eur) && item.ending_eur > 25;
+        const statusLabel = passed ? "Bestanden" : aboveStart ? "> 25 €" : "Geprüft";
+        const statusTone = passed ? "good" : aboveStart ? "warn" : "muted";
+        const statusCell = cell();
+        statusCell.append(makePill(statusLabel, statusTone));
+
+        row.append(marketCell, familyCell, holdoutCell, stressCell, vsCell, statusCell);
+        return row;
+    });
+    tbody.replaceChildren(...rows);
+}
+
 function renderSwarm() {
     const run = state.swarm;
     const button = byId("swarm-run");
+    const scopeSelect = byId("swarm-scope");
+    const budgetSelect = byId("swarm-budget");
     if (!run) {
         button.disabled = true;
+        if (scopeSelect) scopeSelect.disabled = true;
+        if (budgetSelect) budgetSelect.disabled = true;
         setText("swarm-status", "Der laufende Dienst stellt das Schwarm-Labor noch nicht bereit.");
+        renderSwarmResults([], null);
         return;
     }
     const active = ["QUEUED", "RUNNING", "CANCELLING"].includes(run.status);
@@ -681,6 +766,8 @@ function renderSwarm() {
     const marketProgress = (progress.evaluation?.percent || 0) / 100;
     button.disabled = busy || !connected || run.status === "CANCELLING";
     button.textContent = active ? "Schwarm anhalten" : "Schwarm starten";
+    if (scopeSelect) scopeSelect.disabled = busy || !connected || active;
+    if (budgetSelect) budgetSelect.disabled = busy || !connected || active;
     byId("swarm-meter").value = total ? 100 * ((progress.markets_completed || 0) + marketProgress) / total : 0;
     const phases = { IDLE: `${decimal.format(run.candidate_budget_default)} Varianten eingeplant pro Lauf`,
         QUEUED: "Eingeplant", RUNNING: "Läuft", CANCELLING: "Wird angehalten",
@@ -704,6 +791,7 @@ function renderSwarm() {
     const report = byId("swarm-report");
     report.hidden = !run.id;
     if (run.id) report.href = `/api/swarm?run=${encodeURIComponent(run.id)}`;
+    renderSwarmResults(run.top_candidates, run);
 }
 
 function render() {
@@ -743,7 +831,7 @@ async function refresh() {
     if (requesting) return;
     requesting = true;
     try {
-        const response = await fetch("/api/state", { cache: "no-store", signal: AbortSignal.timeout(4000) });
+        const response = await fetch("/api/state", { cache: "no-store", signal: AbortSignal.timeout(8000) });
         if (!response.ok) throw new Error("Status nicht verfügbar");
         state = await response.json();
         connected = true;
@@ -823,10 +911,21 @@ byId("autopilot-button").addEventListener("click", () => {
     act("/api/autopilot", { action: "start", scope: state.capabilities?.full_history ? "full_history" : "core",
         all_models: true, continuous: false }, "Training eingeplant.");
 });
+byId("autopilot-stop")?.addEventListener("click", () => {
+    act("/api/strategy/cancel", {}, "Training wird abgebrochen.");
+});
 byId("swarm-run").addEventListener("click", () => {
-    const stopping = ["QUEUED", "RUNNING"].includes(state.swarm.status);
-    act("/api/swarm", { action: stopping ? "cancel" : "start" },
-        stopping ? "Schwarm wird angehalten." : "Schwarm eingeplant.");
+    const stopping = ["QUEUED", "RUNNING"].includes(state?.swarm?.status);
+    const payload = stopping
+        ? { action: "cancel" }
+        : {
+            action: "start",
+            candidate_budget: Number(byId("swarm-budget")?.value || 100000),
+            ...(byId("swarm-scope")?.value === "core"
+                ? { symbols: ["BTCEUR", "ETHEUR", "SOLEUR", "XRPEUR", "LINKEUR"] }
+                : {}),
+        };
+    act("/api/swarm", payload, stopping ? "Schwarm wird angehalten." : "Schwarm eingeplant.");
 });
 byId("research-button").addEventListener("click", () =>
     act("/api/optimize", { scope: byId("research-scope").value }, "Spielgeld-Selbstoptimierung gestartet."));

@@ -362,6 +362,8 @@ byId("strategy-run")?.addEventListener("click", () =>
         scope: byId("strategy-scope")?.value || "all_markets",
         all_models: true,
     }, "Training eingeplant."));
+byId("strategy-stop")?.addEventListener("click", () =>
+    act("/api/strategy/cancel", {}, "Training wird abgebrochen."));
 byId("news-toggle")?.addEventListener("click", () => {
     const paused = !state?.strategy?.sentiment?.news?.paused;
     act("/api/sentiment/news", { paused }, paused ? "Nachrichten pausiert." : "Nachrichten aktiv.");
@@ -415,6 +417,11 @@ function showStrategy(work) {
     }
 
     button.disabled = !connected || busy || isRunning || isQueued;
+    const stopButton = byId("strategy-stop");
+    if (stopButton) {
+        stopButton.hidden = !(connected && (isRunning || isQueued));
+        stopButton.disabled = busy || !connected;
+    }
     const scopeSelect = byId("strategy-scope");
     if (scopeSelect) {
         scopeSelect.disabled = !connected || busy || isRunning || isQueued;
@@ -509,6 +516,7 @@ function showStrategy(work) {
         idle: "Noch nicht gestartet",
     };
     const scopeLabels = {
+        full_history: "Öffentliche Historie + Echtzeit",
         all_markets: "Alle Krypto-Märkte",
         core: "Kernmärkte",
         orderbook: "Inkl. Tardis 1m-Orderbuch",
@@ -643,6 +651,21 @@ function showStrategy(work) {
         : Number.isFinite(obEnd) ? "1m Geprüft"
         : obReport?.status === "error" || obReport?.status === "unavailable" ? "1m Offline"
         : liveLabel;
+    const liveMarkets = live.markets && typeof live.markets === "object" ? live.markets : null;
+    const marketOrder = ["BTC", "ETH", "SOL"];
+    const marketKeys = liveMarkets
+        ? [...marketOrder.filter((sym) => Object.hasOwn(liveMarkets, sym)),
+            ...Object.keys(liveMarkets).filter((sym) => !marketOrder.includes(sym))]
+        : [];
+    const perMarketCounts = marketKeys
+        .map((sym) => {
+            const entry = liveMarkets[sym];
+            return entry && Number.isFinite(entry.samples)
+                ? sym + " " + decimal.format(entry.samples) + "s"
+                : null;
+        })
+        .filter(Boolean)
+        .join(" · ");
     updateModelCard("orderbook", "ml-ob-pill", "ml-ob-metric", "ml-ob-sub", {
         label: obPill,
         tone: obTone,
@@ -652,6 +675,7 @@ function showStrategy(work) {
                 : (obReport?.status === "error" || obReport?.status === "unavailable" || obReport?.error) ? "1m: Archiv nicht erreichbar" : null,
         ].filter(Boolean).join(" · "),
         sub: [
+            perMarketCounts || null,
             Number.isFinite(live.labeled) ? decimal.format(live.labeled) + " Labels" : null,
             Number.isFinite(live.multi_venue_quotes) ? decimal.format(live.multi_venue_quotes) + " Multi-Börsen-Quotes" : null,
             Number.isFinite(obReport?.coverage?.valid_quote_updates) ? decimal.format(obReport.coverage.valid_quote_updates) + " Tardis-Quotes" : null,
@@ -842,6 +866,7 @@ function renderStrategyLedger(ledger) {
         return;
     }
     const scopeLabels = {
+        full_history: "Öffentliche Historie + Echtzeit",
         all_markets: "Alle Märkte",
         core: "Kernmärkte",
         orderbook: "Inkl. Tardis 1m",
