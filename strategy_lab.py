@@ -14,7 +14,7 @@ from uuid import uuid4
 from archive_training import training_market, training_plan
 from model_data import BINANCE, csv_bars, fingerprint, multi_market_dataset, public_dataset
 from model_data import summarize_live_quotes
-from model_features import BUY, FEATURES, FeatureGuard, HOLD, LABELS, SELL, causal_examples, prediction
+from model_features import BUY, FEATURES, FeatureGuard, HOLD, LABELS, SELL, causal_examples
 from model_portfolio import Risk, replay
 from research_staging import ArchiveStaging
 
@@ -49,15 +49,26 @@ def atomic_write(path, value):
         temporary.unlink(missing_ok=True)
 
 
+DEFAULT_HYSTERESIS = (0.55, 0.55, 3, True)
+
+
 def fit_lightgbm(rows, labels, *, rounds=65):
     import lightgbm as lgb
     import numpy as np
 
-    dataset = lgb.Dataset(np.asarray(rows), label=labels, feature_name=list(FEATURES))
+    counts = Counter(int(label) for label in labels)
+    n_samples = len(labels)
+    n_classes = max(len(counts), 1)
+    weights = np.asarray(
+        [n_samples / (n_classes * counts[int(label)]) for label in labels],
+        dtype=np.float64,
+    ) if n_samples else None
+    dataset = lgb.Dataset(np.asarray(rows), label=labels, weight=weights, feature_name=list(FEATURES))
     params = {
         "objective": "multiclass", "num_class": 3, "num_leaves": 8, "max_depth": 3,
-        "min_data_in_leaf": 16, "learning_rate": 0.06, "num_threads": 2, "verbosity": -1,
-        "deterministic": True, "force_col_wise": True, "seed": 41,
+        "min_data_in_leaf": 20, "learning_rate": 0.06, "lambda_l2": 2.0,
+        "feature_fraction": 0.8, "bagging_fraction": 0.8, "bagging_freq": 1,
+        "num_threads": 2, "verbosity": -1, "deterministic": True, "force_col_wise": True, "seed": 41,
     }
     return lgb.train(params, dataset, num_boost_round=rounds)
 
@@ -66,6 +77,125 @@ def model_predict(model, rows):
     import numpy as np
 
     return model.predict(np.asarray(rows), num_threads=1)
+
+
+def _trend_is_up(features):
+    """Causal uptrend check using EMA20/EMA60, close vs EMA50, and 60-bar drawdown."""
+    if len(features) <= 12:
+        return True
+    trend_20_60 = features[12]
+    if not isfinite(trend_20_60):
+        return True
+    if len(features) > 13 and isfinite(features[13]) and features[13] <= 0.0:
+        return False
+    if len(features) > 19 and isfinite(features[19]) and features[19] < -0.15:
+        return False
+    return trend_20_60 > 0.0
+
+
+def apply_hysteresis(rows_slice, outputs, params=DEFAULT_HYSTERESIS, *, guard=None):
+    """Convert probability vectors into causal actions using hysteresis and optional DI guard."""
+    buy_thresh, sell_thresh, min_hold_bars, trend_gate = params
+    signals = {}
+    di_blocked = 0
+    holding_since = None
+    for step_idx, (row, output) in enumerate(zip(rows_slice, outputs)):
+        p_sell, _p_hold, p_buy = float(output[0]), float(output[1]), float(output[2])
+        features = row[1]
+        trend_ok = (not trend_gate) or _trend_is_up(features)
+        if p_buy >= buy_thresh and p_buy > p_sell and trend_ok:
+            action = BUY
+            if guard is not None and guard.is_outlier(features):
+                action = HOLD
+                di_blocked += 1
+            if action == BUY and holding_since is None:
+                holding_since = step_idx
+        elif ((p_sell >= sell_thresh and p_sell > p_buy)
+              or (trend_gate and holding_since is not None and not trend_ok and p_sell > p_buy)):
+            if holding_since is None or (step_idx - holding_since) >= min_hold_bars:
+                action = SELL
+                holding_since = None
+            else:
+                action = HOLD
+        else:
+            action = HOLD
+        signals[row[0] + 1] = action
+    return signals, di_blocked
+
+
+def select_hysteresis(bars, rules, risk, rows_val, outputs_val, *, guard=None):
+    """Select causal hysteresis parameters strictly on inner validation predictions."""
+    if len(rows_val) < 15 or outputs_val is None or len(outputs_val) != len(rows_val):
+        return DEFAULT_HYSTERESIS
+    try:
+        for output in outputs_val:
+            if len(output) < 3 or not all(isfinite(float(value)) for value in output[:3]):
+                return DEFAULT_HYSTERESIS
+    except (TypeError, ValueError):
+        return DEFAULT_HYSTERESIS
+    first = rows_val[0][0] + 1
+    last = rows_val[-1][0] + 1
+    stress = replace(risk, fee_bps=max(20, 2 * risk.fee_bps), slippage_bps=max(20, 2 * risk.slippage_bps))
+    passive = replay(bars, {first: BUY}, first, last, rules, risk, passive=True)
+    trend = replay(bars, fixed_trend(bars, first, last), first, last, rules, risk)
+    best_score = None
+    best_params = DEFAULT_HYSTERESIS
+    replay_cache = {}
+    any_active = False
+    for buy_thresh in (0.48, 0.52, 0.55, 0.60, 0.65):
+        for sell_thresh in (0.45, 0.50, 0.55, 0.60):
+            for min_hold_bars in (3, 5, 8, 12):
+                for trend_gate in (True, False):
+                    if not trend_gate and buy_thresh < 0.55:
+                        continue
+                    params = (buy_thresh, sell_thresh, min_hold_bars, trend_gate)
+                    signals, _ = apply_hysteresis(rows_val, outputs_val, params, guard=guard)
+                    cache_key = tuple(signals[row[0] + 1] for row in rows_val)
+                    if cache_key not in replay_cache:
+                        replay_cache[cache_key] = (
+                            replay(bars, signals, first, last, rules, risk),
+                            replay(bars, signals, first, last, rules, stress),
+                        )
+                    trade, stress_trade = replay_cache[cache_key]
+                    if trade["fills"] > 0:
+                        any_active = True
+                    ending = trade["ending_eur"]
+                    over_cash = ending - 25.0
+                    over_trend = ending - trend["ending_eur"]
+                    over_passive = ending - passive["ending_eur"]
+                    stress_over_cash = stress_trade["ending_eur"] - 25.0
+                    excess = (
+                        0.40 * over_cash
+                        + 0.35 * over_trend
+                        + 0.25 * max(over_passive, -5.0)
+                        + 0.25 * stress_over_cash
+                    )
+                    worst_dd = max(trade["max_drawdown_pct"], stress_trade["max_drawdown_pct"])
+                    penalty = 0.0
+                    if trade["drawdown_locked"]:
+                        penalty += 50.0
+                    if stress_trade["drawdown_locked"]:
+                        penalty += 25.0
+                    if trade["round_trips"] == 0:
+                        penalty += 4.0 if trade["fills"] == 0 else 1.5
+                    if not trend_gate:
+                        penalty += 2.5
+                    penalty += 0.35 * worst_dd + 1.5 * max(0.0, worst_dd - 7.5)
+                    score = (
+                        round(excess - penalty, 8),
+                        not trade["drawdown_locked"],
+                        not stress_trade["drawdown_locked"],
+                        trade["round_trips"] > 0,
+                        round(-worst_dd, 8),
+                        trend_gate,
+                        buy_thresh,
+                        min_hold_bars,
+                        sell_thresh,
+                    )
+                    if best_score is None or score > best_score:
+                        best_score = score
+                        best_params = params
+    return best_params if any_active else DEFAULT_HYSTERESIS
 
 
 def fixed_trend(bars, first, last):
@@ -93,19 +223,30 @@ def evaluate(bars, rules, profile, directory, *, name, sentiment=(), staging=Non
             test_first = rows[left][0]
             train = [row for row in rows[:left] if row[3] < test_first]
             test = rows[left:right]
+            hysteresis = DEFAULT_HYSTERESIS
+            if len(train) >= 60:
+                inner_cut = len(train) * 3 // 4
+                inner_val = train[inner_cut:]
+                inner_val_first = inner_val[0][0]
+                inner_train = [row for row in train[:inner_cut] if row[3] < inner_val_first]
+                if len(inner_train) >= 25 and len(inner_val) >= 15 and len({row[2] for row in inner_train}) >= 2:
+                    try:
+                        inner_features = [row[1] for row in inner_train]
+                        inner_labels = [row[2] for row in inner_train]
+                        inner_guard = FeatureGuard().fit(inner_features)
+                        inner_model = fit_lightgbm(inner_features, inner_labels)
+                        inner_outputs = model_predict(inner_model, [row[1] for row in inner_val])
+                        hysteresis = select_hysteresis(
+                            bars, rules, risk, inner_val, inner_outputs, guard=inner_guard,
+                        )
+                    except Exception:
+                        hysteresis = DEFAULT_HYSTERESIS
             labels = [row[2] for row in train]
             train_features = [row[1] for row in train]
             guard = FeatureGuard().fit(train_features)
             model = fit_lightgbm(train_features, labels)
             outputs = model_predict(model, [row[1] for row in test])
-            signals = {}
-            di_blocked = 0
-            for row, output in zip(test, outputs):
-                action = prediction(output)[0]
-                if guard.is_outlier(row[1]) and action == BUY:
-                    action = HOLD
-                    di_blocked += 1
-                signals[row[0] + 1] = action
+            signals, di_blocked = apply_hysteresis(test, outputs, hysteresis, guard=guard)
             first, last = test_first + 1, test[-1][0] + 1
             trend = fixed_trend(bars, first, last)
             results = []
@@ -125,6 +266,12 @@ def evaluate(bars, rules, profile, directory, *, name, sentiment=(), staging=Non
                 "labels": {LABELS[key]: value for key, value in Counter(labels).items()},
                 "signals": {LABELS[key]: value for key, value in Counter(signals.values()).items()},
                 "di_blocked_signals": di_blocked,
+                "hysteresis": {
+                    "buy_thresh": hysteresis[0],
+                    "sell_thresh": hysteresis[1],
+                    "min_hold_bars": hysteresis[2],
+                    "trend_gate": hysteresis[3],
+                },
                 "results": results,
             })
         return outcomes, model
@@ -427,7 +574,7 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
             step_base = market_count
             exp_report = run_experiments(
                 primary_bars, primary_rules, directory,
-                market=primary_symbol, algorithm="both", staging=staging,
+                market=primary_symbol, algorithm="both", staging=staging, risk=risk,
                 progress=lambda phase: emit(
                     phase,
                     10 + 70 * (step_base + (1 if phase == "ppo" else 0)) / max(total_steps, 1),

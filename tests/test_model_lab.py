@@ -10,9 +10,22 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import model_data
+import model_experiments
 import strategy_lab
 from model_advisor import training_review
-from model_features import BUY, HOLD, LABELS, Bar, FeatureGuard, Sentiment, SentimentCursor, causal_examples
+from model_features import (
+    BUY,
+    FEATURES,
+    HOLD,
+    LABELS,
+    SELL,
+    Bar,
+    FeatureGuard,
+    Indicators,
+    Sentiment,
+    SentimentCursor,
+    causal_examples,
+)
 from model_live import LiveFeatures
 from model_portfolio import Portfolio, Risk
 from model_services import ModelServices, validate_finbert_corpus
@@ -249,17 +262,17 @@ class ModelLabTests(unittest.TestCase):
             return [[0.15, 0.25, 0.60] if idx % 3 == 0 else [0.60, 0.25, 0.15] if idx % 3 == 1 else [0.15, 0.70, 0.15]
                     for idx, _ in enumerate(rows)]
 
-        def fake_lstm(_bars, _rows, _train, test, directory, tag):
+        def fake_lstm(_bars, _rows, _train, test, directory, tag, *, rules=None, risk=None):
             artifact = f"{tag}.lstm.pt"
             (Path(directory) / artifact).write_bytes(b"lstm")
             actions = {row[0] + 1: BUY if idx % 2 == 0 else HOLD for idx, row in enumerate(test)}
             return {"engine": "PyTorch LSTM + scikit-learn", "epochs": 5, "artifact": artifact}, actions
 
-        def fake_ppo(_bars, _rules, _train_rows, test_rows, directory, tag, *, strict_finrl=False):
+        def fake_ppo(_bars, _rules, _train_rows, test_rows, directory, tag, *, strict_finrl=False, risk=None):
             artifact = f"{tag}.ppo.zip"
             (Path(directory) / artifact).write_bytes(b"ppo")
             actions = {row[0] + 1: BUY if idx % 4 == 0 else HOLD for idx, row in enumerate(test_rows)}
-            return {"engine": "FinRL DRLAgent · Stable-Baselines3 PPO", "training_steps": 4096, "artifact": artifact}, actions
+            return {"engine": "FinRL DRLAgent · Stable-Baselines3 PPO", "training_steps": 8192, "artifact": artifact}, actions
 
         with TemporaryDirectory() as folder:
             data_dir = Path(folder)
@@ -577,4 +590,222 @@ class ModelLabTests(unittest.TestCase):
         ):
             with self.assertRaises(ProviderError):
                 training_review(env_cfg, summary)
+
+    def test_extended_causal_features_indices_flat_bars_and_causality(self):
+        self.assertEqual(
+            FEATURES[:12],
+            (
+                "return_1", "return_5", "return_20", "ema_gap", "macd", "atr", "rsi",
+                "volume_delta", "spread_bps", "book_imbalance", "sentiment", "confidence",
+            ),
+        )
+        self.assertEqual(
+            FEATURES[12:],
+            (
+                "trend_20_60", "close_vs_ema50", "donchian_pos_20", "donchian_pos_60",
+                "vol_ratio", "ret_60", "sharpe_20", "drawdown_60",
+            ),
+        )
+        self.assertEqual(len(FEATURES), 20)
+
+        flat_bars = [Bar(i + 1, i + 2, 100.0, 100.0, 100.0, 100.0, 10.0) for i in range(70)]
+        flat_ind = Indicators()
+        outputs = [flat_ind.add(bar) for bar in flat_bars]
+        self.assertTrue(all(item is None for item in outputs[:25]))
+        for vec in outputs[25:]:
+            self.assertEqual(len(vec), 20)
+            # Indices 8..11 are optional orderbook/news inputs (NaN when omitted); 0..7 and 12..19 must be finite.
+            self.assertTrue(all(math.isfinite(vec[idx]) for idx in (*range(8), *range(12, 20))))
+            self.assertEqual(vec[14], 0.5)
+            self.assertEqual(vec[15], 0.5)
+            self.assertEqual(vec[16], 1.0)
+            self.assertEqual(vec[18], 0.0)
+            self.assertEqual(vec[19], 0.0)
+
+        bars = daily_bars(100)
+        altered = bars[:50] + [replace(b, open=b.open * 3, high=b.high * 3, low=b.low * 3, close=b.close * 3) for b in bars[50:]]
+        orig_ind = Indicators()
+        alt_ind = Indicators()
+        orig_vecs = [orig_ind.add(b) for b in bars]
+        alt_vecs = [alt_ind.add(b) for b in altered]
+        self.assertEqual(repr(orig_vecs[:50]), repr(alt_vecs[:50]))
+        for vec in orig_vecs[25:]:
+            self.assertTrue(0.0 <= vec[14] <= 1.0)
+            self.assertTrue(0.0 <= vec[15] <= 1.0)
+            self.assertGreater(vec[16], 0.0)
+            self.assertLessEqual(vec[19], 0.0)
+
+    def test_apply_hysteresis_min_hold_trend_gate_and_inner_validation_isolation(self):
+        # Verify apply_hysteresis enforces trend_gate, min_hold_bars, and DI outlier blocking.
+        up_feat = [0.0] * 20
+        up_feat[12] = 0.02
+        up_feat[13] = 0.03
+        down_feat = [0.0] * 20
+        down_feat[12] = -0.02
+        down_feat[13] = -0.03
+        synth_rows = [
+            (10, tuple(down_feat), HOLD, 15),  # blocked by trend_gate
+            (11, tuple(up_feat), BUY, 16),     # enters BUY
+            (12, tuple(up_feat), SELL, 17),    # held: 1 < min_hold_bars=3 -> HOLD
+            (13, tuple(up_feat), SELL, 18),    # held: 2 < min_hold_bars=3 -> HOLD
+            (14, tuple(up_feat), SELL, 19),    # 3 >= min_hold_bars=3 -> SELL
+        ]
+        probs = [
+            [0.05, 0.10, 0.85],
+            [0.05, 0.10, 0.85],
+            [0.80, 0.10, 0.10],
+            [0.80, 0.10, 0.10],
+            [0.80, 0.10, 0.10],
+        ]
+        signals, di_blocked = strategy_lab.apply_hysteresis(
+            synth_rows, probs, (0.55, 0.55, 3, True),
+        )
+        self.assertEqual(di_blocked, 0)
+        self.assertEqual([signals[r[0] + 1] for r in synth_rows], [HOLD, BUY, HOLD, HOLD, SELL])
+
+        # Verify evaluate() uses inner validation strictly inside train with zero test leakage
+        # and falls back to DEFAULT_HYSTERESIS when inner predictions fail.
+        bars = daily_bars(240)
+        seen_batches = []
+
+        class DummyLGBM:
+            def model_to_string(self):
+                return "dummy-hyst-model"
+
+        def spy_predict(_model, batch):
+            seen_batches.append(len(batch))
+            return [[0.10, 0.15, 0.75] if idx % 5 == 0 else [0.75, 0.15, 0.10] if idx % 5 == 3 else [0.10, 0.80, 0.10]
+                    for idx, _ in enumerate(batch)]
+
+        with TemporaryDirectory() as folder:
+            out_dir = Path(folder)
+            with (
+                patch("strategy_lab.fit_lightgbm", return_value=DummyLGBM()),
+                patch("strategy_lab.model_predict", side_effect=spy_predict),
+            ):
+                report1 = strategy_lab.evaluate(bars, RULES, strategy_lab.PROFILE["crypto_daily"], out_dir, name="BTCEUR")
+
+            # Each of the 3 folds predicts on inner_val first, then test -> 6 calls total.
+            self.assertEqual(len(seen_batches), 6)
+            for fold in report1["folds"]:
+                self.assertIn("hysteresis", fold)
+
+            # Corrupting test-only predictions must not alter the inner-selected hysteresis parameters.
+            call_counter = {"n": 0}
+
+            def test_altered_predict(_model, batch):
+                call_counter["n"] += 1
+                if call_counter["n"] % 2 == 1:
+                    return spy_predict(_model, batch)
+                return [[0.85, 0.10, 0.05] for _ in batch]
+
+            with (
+                patch("strategy_lab.fit_lightgbm", return_value=DummyLGBM()),
+                patch("strategy_lab.model_predict", side_effect=test_altered_predict),
+            ):
+                report2 = strategy_lab.evaluate(bars, RULES, strategy_lab.PROFILE["crypto_daily"], out_dir, name="BTCEUR")
+
+            self.assertEqual(
+                [f["hysteresis"] for f in report1["folds"]],
+                [f["hysteresis"] for f in report2["folds"]],
+            )
+
+            # Fallback to (0.55, 0.55, 3, True) when inner_val prediction fails / mismatches length.
+            call_counter["n"] = 0
+
+            def broken_inner_predict(_model, batch):
+                call_counter["n"] += 1
+                if call_counter["n"] % 2 == 1:
+                    return [[0.1, 0.8, 0.1]]  # mismatched length triggers graceful fallback
+                return [[0.1, 0.8, 0.1] for _ in batch]
+
+            with (
+                patch("strategy_lab.fit_lightgbm", return_value=DummyLGBM()),
+                patch("strategy_lab.model_predict", side_effect=broken_inner_predict),
+            ):
+                fallback_report = strategy_lab.evaluate(bars, RULES, strategy_lab.PROFILE["crypto_daily"], out_dir, name="BTCEUR")
+            for fold in fallback_report["folds"]:
+                self.assertEqual(
+                    fold["hysteresis"],
+                    {"buy_thresh": 0.55, "sell_thresh": 0.55, "min_hold_bars": 3, "trend_gate": True},
+                )
+
+    def test_run_experiments_risk_alignment_and_full_history_propagation(self):
+        bars = daily_bars(240)
+        archive_risk = Risk(fee_bps=80, slippage_bps=5)
+        recorded = {}
+
+        def fake_lstm(b_arg, rows, train, test, directory, tag, *, rules=None, risk=None):
+            recorded["lstm_risk"] = risk
+            recorded["lstm_rows_len"] = len(rows)
+            recorded["lstm_labels"] = [r[2] for r in rows]
+            artifact = f"{tag}.lstm.pt"
+            (Path(directory) / artifact).write_bytes(b"lstm")
+            return {"engine": "PyTorch LSTM + scikit-learn", "epochs": 3, "artifact": artifact}, {
+                row[0] + 1: HOLD for row in test
+            }
+
+        def fake_ppo(b_arg, rules, train_rows, test_rows, directory, tag, *, strict_finrl=False, risk=None):
+            recorded["ppo_risk"] = risk
+            artifact = f"{tag}.ppo.zip"
+            (Path(directory) / artifact).write_bytes(b"ppo")
+            return {"engine": "Stable-Baselines3 PPO", "training_steps": 8192, "artifact": artifact}, {
+                row[0] + 1: HOLD for row in test_rows
+            }
+
+        with TemporaryDirectory() as folder:
+            out_dir = Path(folder)
+            with (
+                patch("model_experiments.lstm_fit", side_effect=fake_lstm),
+                patch("model_experiments.ppo_fit", side_effect=fake_ppo),
+            ):
+                exp = model_experiments.run_experiments(
+                    bars, RULES, out_dir, market="BTCEUR", algorithm="both", risk=archive_risk,
+                )
+
+        self.assertEqual(exp["risk"], {"fee_bps": 80, "slippage_bps": 5, "max_position": 0.5, "close_stop": 0.06, "drawdown_limit": 0.12})
+        self.assertEqual(recorded["lstm_risk"], archive_risk)
+        self.assertEqual(recorded["ppo_risk"], archive_risk)
+        expected_hurdle = 2 * (archive_risk.fee_bps + archive_risk.slippage_bps)
+        self.assertEqual(recorded["lstm_labels"], [r[2] for r in causal_examples(bars, 4, expected_hurdle)])
+
+        # Verify strategy_lab.run(scope="full_history", train_all=True) passes archive risk to run_experiments.
+        class DummyPlan:
+            key = "Binance-BTCEUR"
+            symbol = "BTCEUR"
+            start = "2025-01-01"
+            end = "2026-01-01"
+
+        class DummyLGBM:
+            def model_to_string(self):
+                return "dummy-full-hist"
+
+        captured_run_exp = {}
+
+        def spy_run_experiments(*args, **kwargs):
+            captured_run_exp["risk"] = kwargs.get("risk")
+            return {
+                "train": 100, "test": 30, "test_from": "2026-01-01T00:00:00+00:00",
+                "test_until": "2026-02-01T00:00:00+00:00",
+                "lstm": {"engine": "PyTorch LSTM + scikit-learn", "artifact": "a.lstm.pt"},
+                "ppo": {"engine": "Stable-Baselines3 PPO", "artifact": "a.ppo.zip"},
+                "baseline": {},
+            }
+
+        with TemporaryDirectory() as folder:
+            data_dir = Path(folder)
+            models_dir = data_dir / "models"
+            models_dir.mkdir(parents=True)
+            (models_dir / "a.lstm.pt").write_bytes(b"1")
+            (models_dir / "a.ppo.zip").write_bytes(b"2")
+            with (
+                patch("strategy_lab.training_plan", return_value=([DummyPlan()], {"Binance": {}})),
+                patch("strategy_lab.training_market", return_value=(bars, RULES, {"venue": "Binance", "symbol": "BTCEUR"})),
+                patch("strategy_lab.fit_lightgbm", return_value=DummyLGBM()),
+                patch("strategy_lab.model_predict", side_effect=lambda _m, r: [[0.1, 0.8, 0.1] for _ in r]),
+                patch("model_experiments.run_experiments", side_effect=spy_run_experiments),
+            ):
+                strategy_lab.run(models_dir, scope="full_history", train_all=True, data_dir=data_dir)
+        self.assertEqual(captured_run_exp["risk"], Risk(fee_bps=80, slippage_bps=5))
+
 
