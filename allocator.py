@@ -1,6 +1,8 @@
 """Micro-capital portfolio allocator with spread/depth scoring, Hummingbot inventory skew, and ML gating."""
 from math import ceil, floor, isfinite, log1p
 
+from universe import STABLES
+
 
 def _validated_float(value, label, minimum, maximum):
     if isinstance(value, bool) or value is None:
@@ -80,7 +82,7 @@ def _extract_holdings_eur(current_balances, mid_by_key, mid_by_symbol):
     def _add_asset(venue, raw_sym, raw_qty):
         sym = _normalize_symbol(raw_sym)
         qty = _positive_float(raw_qty)
-        if not sym or qty is None:
+        if not sym or sym in STABLES or qty is None:
             return
         mid = mid_by_key.get((venue, sym)) if venue else None
         if mid is None:
@@ -121,10 +123,55 @@ def _extract_holdings_eur(current_balances, mid_by_key, mid_by_symbol):
     return venue_holdings, symbol_holdings, has_venue_level, total_holdings_eur
 
 
-def _build_reason(ml_qualified, spread_bps, inventory_adj):
+def _champion_symbols(champions):
+    """Extract normalized active non-stablecoin symbols from a champions payload or summary."""
+    if not champions:
+        return set()
+    symbols = set()
+
+    def _add_entry(raw_sym, entry=None):
+        if isinstance(entry, dict) and (entry.get("qualified") is False or entry.get("active") is False):
+            return
+        text = raw_sym.strip() if isinstance(raw_sym, str) else ""
+        if ":" in text:
+            text = text.split(":", 1)[1]
+        sym = _normalize_symbol(text)
+        if sym and sym not in STABLES:
+            symbols.add(sym)
+
+    if isinstance(champions, dict):
+        if "markets" in champions or "best" in champions or "champions" in champions:
+            markets = champions.get("markets")
+            if isinstance(markets, dict):
+                for raw_sym, entry in markets.items():
+                    key_sym = entry.get("symbol") if isinstance(entry, dict) and entry.get("symbol") else raw_sym
+                    _add_entry(key_sym, entry)
+            elif isinstance(markets, list):
+                for entry in markets:
+                    if isinstance(entry, dict):
+                        _add_entry(entry.get("symbol"), entry)
+            best = champions.get("best")
+            if isinstance(best, dict):
+                _add_entry(best.get("symbol"), best)
+        else:
+            for raw_sym, entry in champions.items():
+                key_sym = entry.get("symbol") if isinstance(entry, dict) and entry.get("symbol") else raw_sym
+                _add_entry(key_sym, entry)
+    elif isinstance(champions, (list, tuple, set, frozenset)):
+        for item in champions:
+            if isinstance(item, dict):
+                _add_entry(item.get("symbol"), item)
+            elif isinstance(item, str):
+                _add_entry(item)
+    return symbols
+
+
+def _build_reason(ml_qualified, spread_bps, inventory_adj, champion=False):
     parts = []
     if ml_qualified:
         parts.append("ML-qualifiziert")
+    if champion:
+        parts.append("Champion")
     if inventory_adj >= 3.0:
         parts.append("Bestand untergewichtet")
     elif inventory_adj <= -3.0:
@@ -145,6 +192,7 @@ def compute_allocation(
     *,
     strategy_report=None,
     qualification=None,
+    champions=None,
     max_coin_share=0.40,
     reserve_share=0.20,
     current_balances=None,
@@ -183,7 +231,7 @@ def compute_allocation(
         venue = quote.get("venue")
         raw_sym = quote.get("symbol")
         norm_sym = _normalize_symbol(raw_sym)
-        if not isinstance(venue, str) or not venue.strip() or not norm_sym:
+        if not isinstance(venue, str) or not venue.strip() or not norm_sym or norm_sym in STABLES:
             continue
         venue = venue.strip()
 
@@ -229,6 +277,7 @@ def compute_allocation(
 
     eligible_count = len(parsed_markets)
     qualified_set = _qualified_symbols(strategy_report)
+    champion_set = _champion_symbols(champions)
     qual_symbol, qual_venues = _qualification_targets(qualification)
 
     mid_by_key = {key: item["mid"] for key, item in parsed_markets.items()}
@@ -250,6 +299,8 @@ def compute_allocation(
         min_quote_penalty = 4.0 * (item["min_quote_eur"] / max(deployable_eur, 1.0))
         ml_qualified = sym in qualified_set
         ml_bonus = 25.0 if ml_qualified else 0.0
+        is_champion = sym in champion_set
+        champion_bonus = 20.0 if is_champion else 0.0
         qual_bonus = 5.0 if (sym == qual_symbol and venue in qual_venues) else 0.0
 
         inventory_adj = 0.0
@@ -264,7 +315,8 @@ def compute_allocation(
                 inventory_adj = -15.0 * coin_skew
 
         score = round(
-            50.0 + depth_score - spread_penalty - min_quote_penalty + inventory_adj + ml_bonus + qual_bonus,
+            50.0 + depth_score - spread_penalty - min_quote_penalty
+            + inventory_adj + ml_bonus + champion_bonus + qual_bonus,
             2,
         )
         candidate = {
@@ -272,7 +324,8 @@ def compute_allocation(
             "spread_bps": round(item["spread_bps"], 2),
             "score": score,
             "ml_qualified": ml_qualified,
-            "reason": _build_reason(ml_qualified, item["spread_bps"], inventory_adj),
+            "champion": is_champion,
+            "reason": _build_reason(ml_qualified, item["spread_bps"], inventory_adj, champion=is_champion),
         }
         prior = best_by_symbol.get(sym)
         if prior is None or (
@@ -358,6 +411,7 @@ def compute_allocation(
             "spread_bps": cand["spread_bps"],
             "score": cand["score"],
             "ml_qualified": cand["ml_qualified"],
+            "champion": cand["champion"],
             "reason": cand["reason"],
         })
 

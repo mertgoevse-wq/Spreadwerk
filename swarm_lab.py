@@ -16,7 +16,40 @@ MAX_BUDGET = 424_800
 CAPITALS = (25, 100, 1_000, 25_000)
 VENUES = ("Binance", "Bitvavo", "Bitstamp", "Coinbase")
 ACTIVE = ("QUEUED", "RUNNING", "CANCELLING")
-RECIPE = "spot-daily-swarm-v3"
+RECIPE = "spot-daily-swarm-v4"
+
+
+def _best_holdout(report):
+    """Extract the top holdout candidate summary at 25 EUR for compact storage."""
+    best = None
+    best_rank = None
+    for row in report.get("holdout") or ():
+        if not isinstance(row, dict):
+            continue
+        res25 = (row.get("results") or {}).get("25")
+        if not isinstance(res25, dict) or "ending_eur" not in res25:
+            continue
+        stress25 = (row.get("stress_results") or {}).get("25") or {}
+        passed = bool((row.get("paper_evidence") or {}).get("25") is True)
+        ending = float(res25["ending_eur"])
+        stress_ending = float(stress25["ending_eur"]) if "ending_eur" in stress25 else None
+        rank = (passed, ending, stress_ending if stress_ending is not None else float("-inf"))
+        if best_rank is None or rank > best_rank:
+            best_rank = rank
+            best = {
+                "key": row.get("key"),
+                "family": row.get("family"),
+                "parameters": row.get("parameters"),
+                "ending_eur": res25["ending_eur"],
+                "realized_net_pnl_eur": res25.get("realized_net_pnl_eur"),
+                "stress_ending_eur": stress25.get("ending_eur"),
+                "over_passive_eur": res25.get("over_passive_eur"),
+                "over_trend_eur": res25.get("over_trend_eur"),
+                "round_trips": res25.get("round_trips"),
+                "max_drawdown_pct": res25.get("max_drawdown_pct"),
+                "passed_at_25": passed,
+            }
+    return best
 
 
 def _stamp():
@@ -118,7 +151,7 @@ class SwarmLab:
             else:
                 run = db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
             if run is None:
-                return {"status": "IDLE", "candidate_budget_default": DEFAULT_BUDGET}
+                return {"status": "IDLE", "candidate_budget_default": DEFAULT_BUDGET, "top_candidates": []}
             summaries = db.execute("SELECT market, summary FROM markets WHERE run_id=? ORDER BY market",
                                    (run["id"],)).fetchall()
         result = dict(run)
@@ -133,6 +166,25 @@ class SwarmLab:
         result["observed_until"] = max((item["data_until"] for item in markets if item.get("data_until")), default=None)
         result["candidate_budget_default"] = DEFAULT_BUDGET
         result["mode"] = "PAPER_ONLY"
+        top_candidates = [
+            {
+                "market": entry.get("market"),
+                "data_from": entry.get("data_from"),
+                "data_until": entry.get("data_until"),
+                **entry["best_holdout"],
+            }
+            for entry in markets
+            if isinstance(entry.get("best_holdout"), dict)
+        ]
+        top_candidates.sort(
+            key=lambda item: (
+                bool(item.get("passed_at_25") is True),
+                float(item.get("ending_eur") or 0.0),
+                float(item.get("stress_ending_eur") or 0.0),
+            ),
+            reverse=True,
+        )
+        result["top_candidates"] = top_candidates[:10]
         if not details:
             result.pop("coverage")
         else:
@@ -305,8 +357,10 @@ class SwarmLab:
         cached = self._cached(signature)
         if cached:
             source_run, summary = cached
+            reused_extra = {"best_holdout": summary["best_holdout"]} if isinstance(summary.get("best_holdout"), dict) else {}
             self._record(run_id, plan.key, None, {"source_run": source_run, "provenance": provenance},
-                         status="REUSED", reused=1, bars=summary["bars"], source_run=source_run, **source_dates)
+                         status="REUSED", reused=1, bars=summary["bars"], source_run=source_run,
+                         **source_dates, **reused_extra)
             return
         last_update = 0.0
 
@@ -339,4 +393,5 @@ class SwarmLab:
                      status=status, bars=len(data.bars), screened=counts.get("screened", 0),
                      finalists=counts.get("finalists_evaluated", 0), holdout_evaluated=counts.get("holdout_evaluated", 0),
                      passed_at_25=sum(row.get("paper_evidence", {}).get("25") is True for row in report.get("holdout", ())),
-                     failed=int(status in {"INSUFFICIENT_DATA", "DEPENDENCY_UNAVAILABLE"}), **source_dates)
+                     failed=int(status in {"INSUFFICIENT_DATA", "DEPENDENCY_UNAVAILABLE"}),
+                     best_holdout=_best_holdout(report), **source_dates)

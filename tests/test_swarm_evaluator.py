@@ -5,7 +5,7 @@ from unittest import TestCase
 
 from model_features import BUY, HOLD, SELL, Bar
 from model_portfolio import Risk
-from swarm_evaluator import _Features, _replay, candidate_registry, evaluate_swarm
+from swarm_evaluator import _Features, _replay, _screen, candidate_registry, evaluate_swarm
 
 
 RULES = {"step": "0.0001", "min_base": "0.0001", "min_quote": "5"}
@@ -32,7 +32,106 @@ class SwarmEvaluatorTests(TestCase):
         self.assertEqual(len({(candidate.family, candidate.values) for candidate in registry}), 100_001)
         self.assertEqual(registry[-3:], list(islice(candidate_registry(), 99_998, None)))
         self.assertEqual({candidate.family for candidate in registry},
-                         {"momentum", "mean_reversion", "breakout", "spot_grid"})
+                         {"momentum", "mean_reversion", "breakout", "spot_grid", "atr_trend"})
+
+    def test_max_budget_registry_is_duplicate_free_and_deterministic(self):
+        keys = set()
+        count = 0
+        for candidate in candidate_registry(424_800):
+            keys.add(candidate.key)
+            count += 1
+        self.assertEqual(count, 424_800)
+        self.assertEqual(len(keys), 424_800)
+        self.assertEqual(list(islice(candidate_registry(424_800), 424_795, None)),
+                         list(islice(candidate_registry(424_800), 424_795, None)))
+
+    def test_atr_trend_is_causal_caps_volatility_and_trails_atr_stop(self):
+        import numpy as np
+        from swarm_evaluator import Candidate
+
+        # Calm uptrend followed by a sharp drop, then a high-volatility spike breakout.
+        closes = ([100.0] * 90
+                  + [100.0 + i * 1.2 for i in range(1, 20)]
+                  + [122.8, 121.0, 117.0, 112.0, 110.0]
+                  + [110.0, 125.0, 105.0, 130.0])
+        bars = []
+        prev = closes[0]
+        for i, close in enumerate(closes):
+            high = max(prev, close) + (12.0 if i >= len(closes) - 4 else 0.5)
+            low = min(prev, close) - (12.0 if i >= len(closes) - 4 else 0.5)
+            bars.append(Bar(i * 86_400, (i + 1) * 86_400, prev, high, low, close, 100))
+            prev = close
+
+        tight_vol = Candidate("atr_trend-test1", "atr_trend", (20, 5, 8, 150, 350))
+        loose_vol = Candidate("atr_trend-test2", "atr_trend", (20, 5, 8, 150, 2000))
+        features = _Features(np, bars, 80, len(bars))
+        actions_tight = features.actions(tight_vol)
+        actions_loose = features.actions(loose_vol)
+        self.assertIn(BUY, actions_tight)
+        self.assertIn(SELL, actions_tight)
+        first_buy = int(np.flatnonzero(actions_tight == BUY)[0])
+        first_sell = int(np.flatnonzero(actions_tight == SELL)[0])
+        self.assertGreater(first_sell, first_buy)
+        # Re-entry after trailing stop exit in the final volatile spike is blocked by max_vol_bps=350,
+        # while loose_vol=2000 allows it.
+        self.assertEqual(int((actions_tight[first_sell + 1:] == BUY).sum()), 0)
+        self.assertGreater(int((actions_loose[first_sell + 1:] == BUY).sum()), 0)
+        # Causality: changing bars after bar (80 + first_buy - 1) cannot change the decision at first_buy.
+        cutoff = 80 + first_buy
+        perturbed = [replace(b, close=b.close * 2, high=b.high * 2, low=b.low * 2, open=b.open * 2)
+                     if idx >= cutoff else b for idx, b in enumerate(bars)]
+        features_perturbed = _Features(np, perturbed, 80, len(perturbed))
+        self.assertEqual(int(features_perturbed.actions(tight_vol)[first_buy]), BUY)
+
+    def test_screen_penalizes_drawdown_above_risk_limit(self):
+        import numpy as np
+        from swarm_evaluator import Candidate
+
+        # Construct a rally -> 34% drop -> second rally so momentum holds through >11% portfolio DD,
+        # while atr_trend exits on the initial break with low drawdown.
+        closes = ([100.0] * 90
+                  + [100.0 + i * 2.0 for i in range(1, 26)]
+                  + [142.0, 128.0, 114.0, 100.0, 99.0, 99.0]
+                  + [104.0 + i * 3.0 for i in range(1, 26)]
+                  + [172.0, 165.0])
+        bars = [Bar(i * 86_400, (i + 1) * 86_400, closes[max(0, i - 1)],
+                    max(closes[max(0, i - 1)], c) + 0.3,
+                    min(closes[max(0, i - 1)], c) - 0.3, c, 100)
+                for i, c in enumerate(closes)]
+        features = _Features(np, bars, 80, len(bars))
+        risk = Risk(fee_bps=80, slippage_bps=5, drawdown_limit=0.12)
+        low_dd = Candidate("atr_trend-lowdd", "atr_trend", (20, 5, 8, 150, 1500))
+        high_dd = Candidate("momentum-highdd", "momentum", (40, 10, 0, 240))
+        results = {c.key: (ret, dd, cycles, score)
+                   for c, ret, dd, cycles, score in _screen(np, features, [low_dd, high_dd], risk)}
+        self.assertGreater(results[low_dd.key][2], 0)
+        self.assertGreater(results[high_dd.key][2], 0)
+        self.assertLessEqual(results[low_dd.key][1], 11.0)
+        self.assertGreater(results[high_dd.key][1], 11.0)
+        self.assertGreater(results[low_dd.key][3], results[high_dd.key][3])
+
+    def test_rank_validation_orders_joint_pass_and_clean_both_ahead_of_locked(self):
+        # Verify evaluate_swarm orders finalists by (joint_pass, clean_both, completed, viable_25, margin, -dd, key)
+        bars = bars_for_test(400)
+        result = evaluate_swarm(bars, RULES, candidate_count=200, finalist_count=16, holdout_count=4)
+        self.assertEqual(result["status"], "COMPLETE")
+        finalists = result["finalists"]
+        self.assertGreaterEqual(len(finalists), 4)
+
+        def expected_key(row):
+            tr = row["train"]["25000"]
+            va = row["validation"]["25000"]
+            tr25 = row["train"]["25"]
+            va25 = row["validation"]["25"]
+            joint = all(p["beats_all_baselines_with_closed_trade"] and p["realized_net_pnl_eur"] > 0 and not p["drawdown_locked"] for p in (tr, va))
+            clean = all(p["round_trips"] > 0 and not p["drawdown_locked"] and p["realized_net_pnl_eur"] > 0 for p in (tr, va))
+            comp = tr["round_trips"] > 0 and va["round_trips"] > 0
+            p25 = all(p["beats_all_baselines_with_closed_trade"] and p["realized_net_pnl_eur"] > 0 and not p["drawdown_locked"] for p in (tr25, va25))
+            c25 = all(p["round_trips"] > 0 and not p["drawdown_locked"] and p["realized_net_pnl_eur"] > 0 for p in (tr25, va25))
+            margin = min(va["over_cash_eur"], va["over_passive_eur"], va["over_trend_eur"])
+            return joint, clean, comp, (p25, c25), margin, -va["max_drawdown_pct"], row["key"]
+
+        self.assertEqual(finalists, sorted(finalists, key=expected_key, reverse=True))
 
     def test_atr_grid_spaces_levels_and_applies_the_two_leg_hurdle(self):
         import numpy as np
