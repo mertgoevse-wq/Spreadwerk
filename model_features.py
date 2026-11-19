@@ -7,6 +7,8 @@ from math import isfinite, log, sqrt
 FEATURES = (
     "return_1", "return_5", "return_20", "ema_gap", "macd", "atr", "rsi",
     "volume_delta", "spread_bps", "book_imbalance", "sentiment", "confidence",
+    "trend_20_60", "close_vs_ema50", "donchian_pos_20", "donchian_pos_60",
+    "vol_ratio", "ret_60", "sharpe_20", "drawdown_60",
 )
 SELL, HOLD, BUY = range(3)
 LABELS = ("SELL", "HOLD", "BUY")
@@ -65,9 +67,15 @@ class SentimentCursor:
 
 class Indicators:
     def __init__(self):
-        self.closes = deque(maxlen=21)
+        self.closes = deque(maxlen=61)
+        self.highs_20 = deque(maxlen=20)
+        self.lows_20 = deque(maxlen=20)
+        self.highs_60 = deque(maxlen=60)
+        self.lows_60 = deque(maxlen=60)
+        self.returns = deque(maxlen=20)
         self.volume = None
-        self.fast = self.slow = self.atr = self.gain = self.loss = None
+        self.fast = self.slow = self.ema20 = self.ema50 = self.ema60 = None
+        self.atr = self.atr50 = self.gain = self.loss = None
         self.seen = 0
 
     @staticmethod
@@ -79,22 +87,56 @@ class Indicators:
         change = bar.close - prior
         self.fast = self._smooth(self.fast, bar.close, 2 / 13)
         self.slow = self._smooth(self.slow, bar.close, 2 / 27)
+        self.ema20 = self._smooth(self.ema20, bar.close, 2 / 21)
+        self.ema50 = self._smooth(self.ema50, bar.close, 2 / 51)
+        self.ema60 = self._smooth(self.ema60, bar.close, 2 / 61)
         range_ = max(bar.high - bar.low, abs(bar.high - prior), abs(bar.low - prior))
         self.atr = self._smooth(self.atr, range_, 1 / 14)
+        self.atr50 = self._smooth(self.atr50, range_, 1 / 50)
         self.gain = self._smooth(self.gain, max(change, 0), 1 / 14)
         self.loss = self._smooth(self.loss, max(-change, 0), 1 / 14)
         rsi = self.gain / (self.gain + self.loss) if self.gain + self.loss else 0.5
         volume_delta = log(bar.volume + 1) - log(self.volume + 1) if self.volume is not None else 0.0
         self.volume = bar.volume
+        if self.closes:
+            self.returns.append(log(bar.close / prior))
         self.closes.append(bar.close)
+        self.highs_20.append(bar.high)
+        self.lows_20.append(bar.low)
+        self.highs_60.append(bar.high)
+        self.lows_60.append(bar.low)
         self.seen += 1
         if self.seen < 26:
             return None
+        ret_20 = log(bar.close / self.closes[-21])
+        high_20 = max(self.highs_20)
+        low_20 = min(self.lows_20)
+        span_20 = high_20 - low_20
+        donchian_pos_20 = (bar.close - low_20) / span_20 if span_20 > 0 else 0.5
+        high_60 = max(self.highs_60)
+        low_60 = min(self.lows_60)
+        span_60 = high_60 - low_60
+        donchian_pos_60 = (bar.close - low_60) / span_60 if span_60 > 0 else 0.5
+        vol_ratio = self.atr / self.atr50 if self.atr50 > 0 else 1.0
+        ret_60 = log(bar.close / self.closes[0])
+        n_ret = len(self.returns)
+        mean_ret = sum(self.returns) / n_ret
+        vol_20 = sqrt(sum((ret - mean_ret) ** 2 for ret in self.returns) / n_ret) * sqrt(n_ret)
+        sharpe_20 = ret_20 / vol_20 if vol_20 > 1e-12 else 0.0
+        drawdown_60 = (bar.close - high_60) / high_60
         return (
             log(bar.close / self.closes[-2]), log(bar.close / self.closes[-6]),
-            log(bar.close / self.closes[-21]), (bar.close - self.slow) / bar.close,
+            ret_20, (bar.close - self.slow) / bar.close,
             (self.fast - self.slow) / bar.close, self.atr / bar.close, rsi,
             volume_delta, bar.spread_bps, bar.imbalance, *sentiment,
+            (self.ema20 - self.ema60) / bar.close,
+            (bar.close - self.ema50) / bar.close,
+            donchian_pos_20,
+            donchian_pos_60,
+            vol_ratio,
+            ret_60,
+            sharpe_20,
+            drawdown_60,
         )
 
 
