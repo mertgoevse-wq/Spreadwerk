@@ -10,11 +10,17 @@ Nach größeren Änderungen `python tools/project_graph.py` ausführen und die P
 - [x] Gemockter Everything-Kettentest ohne Downloads (237 Tests grün).
 - [x] Regime-Gate gegen Long-Einstiege im Abwärtstrend + Volatilitäts-Sizing.
 - [x] Projektkarte `docs/PROJECT_GRAPH.json` und `docs/PROJECT_GRAPH.md` erzeugt.
+- [x] Roadmap mit Nutzen/Aufwand-Rangliste: `docs/ROADMAP.md`.
 
 ## Jetzt / als Nächstes
 - [x] **FinBERT live**: Reuters-/Markt-Feeds über Google News, 60-s-Abruf, Auto-Fine-Tuning ab 30
-      neuen High-Confidence-Labels (max. alle 6 h). Lokales Modell wird für Live-Scores genutzt.
-      Live verifiziert: CoinDesk, Cointelegraph, Reuters Crypto, Reuters Markets = `ok`.
+      neuen Labels. Live verifiziert: CoinDesk, Cointelegraph, Reuters Crypto, Reuters Markets = `ok`.
+- [x] **Fine-Tuning entkoppelt**: privater Temp-Korpus statt `ArchiveStaging`; kein
+      `research.lock`; Labels aus echter Kursreaktion (30 min, 20 bp) statt Modell-Scores.
+      Das lokale `finbert-local` wird für neue Live- und manuelle Scores verwendet.
+- [ ] **Live-Abnahme FinBERT**: 30 Reaktionslabels sammeln und Manifest/Accuracy prüfen.
+- [ ] **Bot-Netzwerk**: freie Provider als Research-/Risiko-/Trainer-/Kritiker-Rat,
+      JSONL-Bus, Mehrheitsentscheid, keine Orderberechtigung. Siehe `docs/ROADMAP.md`.
 - [ ] **FinBERT-Labels prüfen**: Pseudo-Labels sind Modell-Destillation, kein Goldstandard.
       Später echte Labels aus Kursreaktion (z. B. +30 min) ergänzen und getrennt validieren.
 - [ ] **FinRL/PPO**: Im Everything-Lauf trainieren; Reward, Checkpoint-Auswahl und
@@ -23,7 +29,8 @@ Nach größeren Änderungen `python tools/project_graph.py` ausführen und die P
       BUY/SELL/HOLD-Signal mit Konfidenz bündeln; erst Paper, nie automatisch Echtgeld.
 - [x] **Video-Transkripte**: 3-h-Kurs (79.713 Wörter) vollständig geparst; 19 weitere
       Transkripte geladen und gescreent; Erkenntnisse in `docs/VIDEO_RESEARCH_2026-11.md`.
-- [ ] **Restliche Videos**: 6× keine englische Spur, 1× IpBlocked; später erneut versuchen.
+- [ ] **Restliche Videos**: 60× keine englische Spur, 18× IpBlocked, 2× deaktiviert;
+      mit yt-dlp und alternativen Sprachen erneut versuchen. 100 neue Kandidaten fehlen noch.
 - [ ] **Kill-Linien & Korrelation**: 2× schlechtester Test-Drawdown je Strategie und
       Korrelation ≤ 0,6 für neue Strategien brauchen eine Strategie-Registry.
 - [ ] **Triple-Barrier + Nachbartest**: Tagesmodelle mit Gewinn-/Verlust-/Zeitbarriere labeln

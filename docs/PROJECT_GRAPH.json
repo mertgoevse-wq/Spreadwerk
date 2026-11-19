@@ -1,12 +1,12 @@
 {
- "generated_at": "2026-11-19T22:13:32+00:00",
+ "generated_at": "2026-11-19T22:32:36+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 81,
-  "imports": 142,
+  "modules": 83,
+  "imports": 143,
   "endpoints": 32,
-  "tests": 36,
-  "docs": 13
+  "tests": 37,
+  "docs": 14
  },
  "nodes": [
   {
@@ -140,7 +140,7 @@
   {
    "id": "autopilot.py",
    "kind": "module",
-   "lines": 784,
+   "lines": 782,
    "functions": [
     "_read_json",
     "_report_fresh"
@@ -602,7 +602,7 @@
   {
    "id": "model_services.py",
    "kind": "module",
-   "lines": 765,
+   "lines": 778,
    "functions": [
     "ml_python",
     "_parse_iso_ts",
@@ -625,11 +625,12 @@
     "subprocess",
     "subprocess",
     "sys",
+    "tempfile",
     "threading",
     "time",
     "news_feed",
-    "model_features",
-    "research_staging"
+    "news_labels",
+    "model_features"
    ]
   },
   {
@@ -671,6 +672,22 @@
     "urllib.request",
     "xml.etree",
     "model_features"
+   ]
+  },
+  {
+   "id": "news_labels.py",
+   "kind": "module",
+   "lines": 79,
+   "functions": [
+    "reaction_label",
+    "schedule",
+    "resolve",
+    "_iso"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "math"
    ]
   },
   {
@@ -1400,10 +1417,11 @@
   {
    "id": "tests/test_finbert_auto.py",
    "kind": "module",
-   "lines": 55,
+   "lines": 75,
    "functions": [],
    "classes": [
-    "FinBertAutoTests"
+    "FinBertAutoTests",
+    "LocalModelTests"
    ],
    "imports": [
     "tempfile",
@@ -1411,7 +1429,8 @@
     "pathlib",
     "unittest.mock",
     "model_services",
-    "news_feed"
+    "news_feed",
+    "tests.test_news_labels"
    ]
   },
   {
@@ -1596,6 +1615,21 @@
     "model_features",
     "model_services",
     "news_feed"
+   ]
+  },
+  {
+   "id": "tests/test_news_labels.py",
+   "kind": "module",
+   "lines": 45,
+   "functions": [],
+   "classes": [
+    "Story",
+    "Score",
+    "NewsLabelTests"
+   ],
+   "imports": [
+    "unittest",
+    "news_labels"
    ]
   },
   {
@@ -2232,12 +2266,12 @@
   },
   {
    "from": "model_services",
-   "to": "model_features",
+   "to": "news_labels",
    "kind": "import"
   },
   {
    "from": "model_services",
-   "to": "research_staging",
+   "to": "model_features",
    "kind": "import"
   },
   {
@@ -2596,6 +2630,11 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_news_labels",
+   "to": "news_labels",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_openclaw_bridge",
    "to": "openclaw_bridge",
    "kind": "import"
@@ -2771,6 +2810,7 @@
   "tests/test_model_advisor.py",
   "tests/test_model_lab.py",
   "tests/test_news_feed.py",
+  "tests/test_news_labels.py",
   "tests/test_openclaw_bridge.py",
   "tests/test_openclaw_mcp.py",
   "tests/test_optimizer.py",
@@ -2796,6 +2836,7 @@
   "docs/ORDERBOOK_LAB.md",
   "docs/PROJECT_GRAPH.md",
   "docs/PROJEKTANALYSE_2026-11-19.md",
+  "docs/ROADMAP.md",
   "docs/SWARM_LAB.md",
   "docs/VIDEO_BPn8QK7epbs.md",
   "docs/VIDEO_RESEARCH.md",
@@ -2811,6 +2852,7 @@
    "ML_LAB.md",
    "OPENCLAW.md",
    "PROJECT_GRAPH.md",
+   "ROADMAP.md",
    "SWARM_LAB.md",
    "VIDEO_BPn8QK7epbs.md",
    "VIDEO_RESEARCH_2026-11.md",
@@ -2828,6 +2870,7 @@
   "docs/ORDERBOOK_LAB.md": [],
   "docs/PROJECT_GRAPH.md": [],
   "docs/PROJEKTANALYSE_2026-11-19.md": [],
+  "docs/ROADMAP.md": [],
   "docs/SWARM_LAB.md": [
    "VIDEO_BPn8QK7epbs.md"
   ],

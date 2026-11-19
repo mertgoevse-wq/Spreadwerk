@@ -12,24 +12,26 @@ from queue import Empty, Full, Queue
 import subprocess
 from subprocess import PIPE, Popen, STDOUT, TimeoutExpired
 import sys
+import tempfile
 from threading import Event, Lock, Thread
 import time
 
 from news_feed import (MAX_BATCH, MAX_NEWS_AGE, MAX_PENDING, MAX_SCORE_ROWS, NEWS_POLL_SECONDS, SCORE_FILE,
                        NewsFeeds, NewsScore, market_sentiment, read_news_scores, write_news_scores)
+from news_labels import resolve as resolve_reactions, schedule as schedule_reactions
 from model_features import LIVE_SYMBOLS
-from research_staging import ArchiveStaging
 
 
 ROOT = Path(__file__).resolve().parent
 VALID_SCOPES = ("core", "all_markets", "orderbook", "full_history")
 VALID_FINBERT_LABELS = frozenset({"positive", "neutral", "negative"})
-FINBERT_LABEL_FILE = "finbert-live-labels.jsonl"
 FINBERT_TUNE_FILE = "finbert-tune-state.json"
-FINBERT_MIN_CONFIDENCE = 0.85
 FINBERT_TUNE_MIN_NEW = 30
 FINBERT_TUNE_INTERVAL = 6 * 3600
 MAX_FINBERT_LABELS = 2_000
+FINBERT_REACTION_FILE = "finbert-reaction-labels.jsonl"
+FINBERT_PENDING_FILE = "finbert-pending-reactions.json"
+MAX_PENDING_REACTIONS = 240
 
 
 def ml_python():
@@ -118,12 +120,15 @@ class ModelServices:
             self.news_paused.set()
         self.news_scores = read_news_scores(self.output / SCORE_FILE)
         self.news_view = {"status": "idle", "sources": {}, "scored": 0, "checked_at": None}
-        self._finbert_labels = self._read_finbert_labels()
+        self._reaction_labels = self._read_reaction_labels()
+        self._pending_reactions = self._read_pending_reactions()
         self._finbert_tune = self._read_finbert_tune_state()
+        self.last_prices = {}
+        self.price_seen = {}
         self._read_report()
 
-    def _read_finbert_labels(self):
-        path = self.output / FINBERT_LABEL_FILE
+    def _read_reaction_labels(self):
+        path = self.output / FINBERT_REACTION_FILE
         rows = []
         try:
             for line in path.read_text(encoding="utf-8").splitlines()[-MAX_FINBERT_LABELS:]:
@@ -136,6 +141,44 @@ class ModelServices:
         except (OSError, ValueError):
             return []
         return rows
+
+    def _read_pending_reactions(self):
+        try:
+            rows = json.loads((self.output / FINBERT_PENDING_FILE).read_text(encoding="utf-8"))
+            return [row for row in rows if isinstance(row, dict)][-MAX_PENDING_REACTIONS:]
+        except (OSError, TypeError, ValueError):
+            return []
+
+    def _write_reaction_state(self):
+        try:
+            self.output.mkdir(parents=True, exist_ok=True)
+            labels = self.output / (FINBERT_REACTION_FILE + ".tmp")
+            labels.write_text("\n".join(json.dumps(item, ensure_ascii=False)
+                                        for item in self._reaction_labels) + "\n", encoding="utf-8")
+            labels.replace(self.output / FINBERT_REACTION_FILE)
+            pending = self.output / (FINBERT_PENDING_FILE + ".tmp")
+            pending.write_text(json.dumps(self._pending_reactions), encoding="utf-8")
+            pending.replace(self.output / FINBERT_PENDING_FILE)
+        except OSError:
+            pass
+
+    def _fresh_prices(self, now):
+        return {symbol: price for symbol, price in self.last_prices.items()
+                if now - self.price_seen.get(symbol, 0) <= 120}
+
+    def _schedule_reactions(self, stories, fresh, now):
+        with self.lock:
+            rows = schedule_reactions(stories, fresh, self._fresh_prices(now), now=now)
+            self._pending_reactions = (self._pending_reactions + rows)[-MAX_PENDING_REACTIONS:]
+            self._write_reaction_state()
+
+    def _resolve_reactions(self, now):
+        with self.lock:
+            self._pending_reactions, labels = resolve_reactions(
+                self._pending_reactions, self._fresh_prices(now), now=now)
+            if labels:
+                self._reaction_labels = (self._reaction_labels + labels)[-MAX_FINBERT_LABELS:]
+            self._write_reaction_state()
 
     def _read_finbert_tune_state(self):
         try:
@@ -154,52 +197,19 @@ class ModelServices:
         except OSError:
             pass
 
-    def _remember_finbert_labels(self, stories, fresh):
-        """Keep only high-confidence, derived labels for later local fine-tuning."""
-        by_digest = {story.digest: story for story in stories}
-        seen = {" ".join(item["text"].casefold().split()) for item in self._finbert_labels}
-        added = []
-        for item in fresh:
-            story = by_digest.get(item.digest)
-            if story is None or item.confidence < FINBERT_MIN_CONFIDENCE:
-                continue
-            label = "positive" if item.score > 0.2 else "negative" if item.score < -0.2 else "neutral"
-            signature = " ".join(story.text.casefold().split())
-            if signature in seen:
-                continue
-            seen.add(signature)
-            added.append({
-                "text": story.text,
-                "label": label,
-                "published_at": datetime.fromtimestamp(story.published, UTC).isoformat(),
-                "available_at": datetime.fromtimestamp(item.available, UTC).isoformat(),
-            })
-        if not added:
-            return 0
-        self._finbert_labels = (self._finbert_labels + added)[-MAX_FINBERT_LABELS:]
-        try:
-            self.output.mkdir(parents=True, exist_ok=True)
-            pending = self.output / (FINBERT_LABEL_FILE + ".tmp")
-            pending.write_text("\n".join(json.dumps(item, ensure_ascii=False)
-                                        for item in self._finbert_labels) + "\n", encoding="utf-8")
-            pending.replace(self.output / FINBERT_LABEL_FILE)
-        except OSError:
-            pass
-        return len(added)
-
     def _maybe_finetune_finbert(self):
-        """Retrain FinBERT automatically once 30 new confident labels arrived."""
+        """Retrain FinBERT from mature price-reaction labels, even during training."""
         with self.lock:
-            if (self.news_paused.is_set() or self.stopped.is_set() or self.train_proc is not None
+            if (self.news_paused.is_set() or self.stopped.is_set()
                     or self.sentiment.get("status") == "running" or self.sentiment_proc is not None
                     or self.news_busy):
                 return False
             threshold = self._finbert_tune["tuned"] + FINBERT_TUNE_MIN_NEW
-            if len(self._finbert_labels) < threshold:
+            if len(self._reaction_labels) < threshold:
                 return False
             if time.time() - self._finbert_tune["attempt"] < FINBERT_TUNE_INTERVAL:
                 return False
-            labels = list(self._finbert_labels)
+            labels = list(self._reaction_labels)
         self._finbert_tune["attempt"] = time.time()
         self._write_finbert_tune_state()
         return self.request_finbert_finetune(labels)
@@ -348,6 +358,16 @@ class ModelServices:
         quotes = list(frame)
         by_symbol = {row.get("symbol"): row for row in quotes if row.get("venue") == "Binance"}
         with self.lock:
+            for row in quotes:
+                if row.get("venue") != "Binance" or not row.get("symbol"):
+                    continue
+                try:
+                    bid, ask = float(row["bid"]), float(row["ask"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if isfinite(bid) and isfinite(ask) and bid > 0 and ask >= bid:
+                    self.last_prices[row["symbol"]] = (bid + ask) / 2
+                    self.price_seen[row["symbol"]] = time.time()
             manual = tuple(self.news)
             automatic = self.news_scores if not self.news_paused.is_set() else ()
         markets = {}
@@ -526,7 +546,7 @@ class ModelServices:
                 "status": "paused" if paused else self.news_view["status"],
                 "active_scores": sum(0 <= now - item.available <= MAX_NEWS_AGE for item in self.news_scores)
                 if not paused else 0,
-                "labels": len(self._finbert_labels),
+                "labels": len(self._reaction_labels),
                 "finetuned": self._finbert_tune.get("tuned", 0)}
 
     def set_news_paused(self, paused):
@@ -556,6 +576,7 @@ class ModelServices:
     def _poll_news(self, feeds, pending):
         stories, sources = feeds.collect(now=time.time(), cancelled=self._news_cancelled)
         now = time.time()
+        self._resolve_reactions(now)
         with self.lock:
             self.news_view.update(sources=sources, checked_at=now)
             archive = self.news_scores
@@ -591,7 +612,7 @@ class ModelServices:
                     self.news_view["status"] = "cache_unavailable"
             for item in fresh:
                 pending.pop(item.digest, None)
-            self._remember_finbert_labels(ranked[:MAX_BATCH], fresh)
+            self._schedule_reactions(ranked[:MAX_BATCH], fresh, time.time())
             with self.lock:
                 self.news_scores = combined
                 self.news_view["scored"] += len(fresh)
@@ -689,52 +710,44 @@ class ModelServices:
             return True
 
     def _finbert_finetune(self, items):
+        """Fine-tune from a private temp corpus; no archive-staging lock is needed."""
         self.output.mkdir(parents=True, exist_ok=True)
         finetune_dir = self.output / "finbert-local"
-        staging = ArchiveStaging(self.data_dir)
         child = None
+        cleanup = {"created": 0, "deleted": 0, "remaining": 0, "verified": False}
         try:
-            with staging.run(), staging.archive() as temp_jsonl:
+            with tempfile.TemporaryDirectory(prefix="finbert-corpus-", dir=self.output) as folder:
+                temp_jsonl = Path(folder) / "labels.jsonl"
                 temp_jsonl.write_text(
                     "\n".join(json.dumps(item, ensure_ascii=False) for item in items) + "\n",
                     encoding="utf-8",
                 )
+                cleanup = {"created": 1, "deleted": 0, "remaining": 0, "verified": False}
                 with (self.output / "finbert-finetune.log").open("w", encoding="utf-8") as log:
                     child = self._spawn(
-                        "sentiment_proc",
-                        "sentiment_worker.py",
-                        "--fine-tune",
-                        "--input",
-                        temp_jsonl,
-                        "--output",
-                        finetune_dir,
-                        stdout=PIPE,
-                        stderr=log,
+                        "sentiment_proc", "sentiment_worker.py", "--fine-tune",
+                        "--input", temp_jsonl, "--output", finetune_dir,
+                        stdout=PIPE, stderr=log,
                     )
                     if child is None:
-                        return
+                        raise RuntimeError("FinBERT worker konnte nicht gestartet werden.")
                     output, _ = child.communicate(timeout=600)
-            cleanup = staging.audit()
+            cleanup.update(deleted=1, verified=not Path(folder).exists())
             if child.returncode != 0:
                 raise ValueError("FinBERT fine-tuning failed")
             manifest = json.loads(output)
             with self.lock:
-                self._finbert_tune = {"tuned": len(self._finbert_labels),
+                self._finbert_tune = {"tuned": len(self._reaction_labels),
                                       "attempt": self._finbert_tune.get("attempt", time.time())}
                 self._write_finbert_tune_state()
                 self.sentiment = {
-                    "status": "complete",
-                    "mode": "fine_tune",
-                    "manifest": manifest,
-                    "cleanup": cleanup,
+                    "status": "complete", "mode": "fine_tune",
+                    "manifest": manifest, "cleanup": cleanup,
                 }
         except (OSError, ValueError, RuntimeError, TimeoutExpired):
-            cleanup = staging.audit()
             with self.lock:
                 self.sentiment = {
-                    "status": "error",
-                    "mode": "fine_tune",
-                    "cleanup": cleanup,
+                    "status": "error", "mode": "fine_tune", "cleanup": cleanup,
                     "message": "FinBERT Fine-Tuning fehlgeschlagen. Details in data/models/finbert-finetune.log.",
                 }
         finally:
