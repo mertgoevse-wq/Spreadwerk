@@ -11,6 +11,10 @@ Spreadwerk kombiniert eine schnelle Kurs-Pipeline für Spielgeld mit einem einhe
 
 ## Einklick-Training, DI-Filter & Trainings-Register
 
+**Training starten** in der Übersicht plant standardmäßig einen `full_history`-Lauf ein. Er wartet auf das laufende Archiv und lädt danach pro EUR-Paar die verfügbaren Tageskerzen von Binance, Bitvavo, Bitstamp und Coinbase. LightGBM prüft die längste zusammenhängende Reihe pro Börse und Paar in drei zeitlich getrennten Fenstern. Die Kostenannahmen für diese Studie sind pro Seite 80 Bp. Gebühr und 5 Bp. Slippage, unter Stress 160 Bp. und 20 Bp. Die Rohdaten und Feature-Matrizen dieses Laufs bleiben im Arbeitsspeicher. Der Bericht speichert Quellenabdeckung, ausgelassene Märkte und Fingerabdrücke.
+
+Die Live-Schattenschicht sammelt getrennte Sekundenmerkmale für BTC, ETH und SOL aus Binance. Historische Tagesmodelle und Live-Sekundenmodelle sind getrennt. FinBERT verarbeitet öffentliche Feeds von CoinDesk, Cointelegraph und der Federal Reserve mit den vorhandenen lokalen Modellgewichten. Ein Score kann frühestens nach seiner tatsächlichen lokalen Bewertung als Merkmal dienen. Historische Nachrichten vor diesem Zeitpunkt bleiben ohne Score. Fine-Tuning benötigt weiterhin einen eigenen beschrifteten Korpus. [FinBERT](https://huggingface.co/ProsusAI/finbert)
+
 Im Abschnitt **KI-Modelllabor · Einklick-Training & Strategieprüfung** (`#strategy`) stehen drei Trainingsumfänge bereit:
 
 | Auswahl (`#strategy-scope`) | Umfang | Modelle im Lauf |

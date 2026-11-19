@@ -8,7 +8,7 @@ import json
 import math
 import sys
 
-from model_features import BUY, Bar, FeatureGuard, HOLD, Indicators, LABELS, Sentiment, SentimentCursor, label, prediction
+from model_features import BUY, Bar, FeatureGuard, HOLD, Indicators, LABELS, LIVE_SYMBOLS, Sentiment, SentimentCursor, label, prediction
 from strategy_lab import fit_lightgbm, model_predict
 
 
@@ -154,9 +154,16 @@ def main():
     args = parser.parse_args()
     from pathlib import Path
     state = LiveFeatures(Path(args.ledger) if args.ledger else None)
+    markets = {"BTC": state, **{symbol: LiveFeatures() for symbol in LIVE_SYMBOLS if symbol != "BTC"}}
     for line in sys.stdin:
         try:
-            result = state.observe(json.loads(line))
+            data = json.loads(line)
+            if "markets" in data:
+                views = {symbol: market.observe(data["markets"].get(symbol, {"second": data["second"]}))
+                         for symbol, market in markets.items()}
+                result = {**views["BTC"], "markets": views}
+            else:
+                result = state.observe(data)
         except (TypeError, ValueError, KeyError):
             result = state.status("waiting", HOLD, 0)
         print(json.dumps(result, allow_nan=False), flush=True)

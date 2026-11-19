@@ -36,7 +36,8 @@ PRESETS = {preset.id: preset for preset in (
            "OpenRouter-Gateway mit Gratis- (:free) und Cloud-Modellen.",
            "openrouter/free"),
     Preset("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", True,
-           "Der Modellkatalog ist öffentlich. Für Analysen brauchst du einen NVIDIA-API-Schlüssel."),
+           "Der Modellkatalog ist öffentlich. Für Analysen brauchst du einen NVIDIA-API-Schlüssel.",
+           "nvidia/nemotron-3.5-bolt-e4b"),
     Preset("bluesminds", "BluesMinds", "https://api.bluesminds.com/v1", True,
            "Hier stehen ausschließlich Nemotron-Modelle zur Auswahl."),
     Preset("omniroute", "OmniRoute", "http://localhost:20128/v1",
@@ -318,7 +319,7 @@ class ProviderRegistry:
         return role_choice
 
     @staticmethod
-    def _updated_roles(current_roles: dict, profile: dict, ready: bool, role_choice: str) -> dict:
+    def _updated_roles(current_roles: dict, profile: dict, ready: bool, role_choice: str, *, suggest: bool) -> dict:
         profile_id = profile["id"]
         roles = dict(current_roles)
         if role_choice == "none" or not ready:
@@ -336,7 +337,7 @@ class ProviderRegistry:
             else:
                 roles[role_choice] = profile_id
             return roles
-        if not any(assigned == profile_id for assigned in roles.values()):
+        if suggest and not any(assigned == profile_id for assigned in roles.values()):
             preset_id = profile["preset"]
             if preset_id in _FAST_PRESETS and roles.get("fast_decision") is None:
                 roles["fast_decision"] = profile_id
@@ -362,7 +363,8 @@ class ProviderRegistry:
                 self._require_ready(profile, key)
                 active = profile_id
             ready = self._is_ready(profile, key)
-            roles = self._updated_roles(self._roles, profile, ready, role_choice)
+            suggest = existing is None or not self._is_ready(existing, self._keys.get(profile_id))
+            roles = self._updated_roles(self._roles, profile, ready, role_choice, suggest=suggest)
             if changed and key and os.name == "nt":
                 try:
                     blob = _dpapi(key.encode("ascii"), _profile_entropy(profile), protect=True)
@@ -406,6 +408,10 @@ class ProviderRegistry:
                 continue
             if (not model_id or model_id in models or contains_api_key(model_id, key)
                     or (preset.id == "bluesminds" and "nemotron" not in model_id.casefold())):
+                continue
+            if preset.id == "groq" and (item.get("active") is False or model_id.startswith((
+                    "whisper-", "canopylabs/orpheus-", "meta-llama/llama-prompt-guard-",
+                    "openai/gpt-oss-safeguard-"))):
                 continue
             model = {"id": model_id}
             if preset.id in {"kilo", "openrouter"} and _is_free_model(model_id, item.get("pricing")):
@@ -469,25 +475,29 @@ class ProviderRegistry:
             timeout=timeout,
             api_key=key,
             protocol=PRESETS[profile["preset"]].protocol,
+            preset=profile["preset"],
         )
 
     def active_config(self) -> tuple[str, ProviderConfig | None]:
         with self._lock:
             return self._profile_config(self._active)
 
-    def role_config(self, role: str) -> tuple[str, ProviderConfig | None]:
+    def role_config(self, role: str, *, assigned_only=False) -> tuple[str, ProviderConfig | None]:
         if role not in VALID_ROLES:
             raise ValueError("Ungültige Anbieter-Rolle.")
         with self._lock:
             profile_id = self._roles.get(role)
             if profile_id is None:
-                if role == "fast_decision":
+                if role == "fast_decision" and not assigned_only:
                     return self.active_config()
                 return "off", None
             return self._profile_config(profile_id)
 
-    def trainer_configs(self) -> list[tuple[str, ProviderConfig]]:
+    def trainer_configs(self, *, assigned_only=False) -> list[tuple[str, ProviderConfig]]:
         with self._lock:
+            if assigned_only:
+                label, config = self._profile_config(self._roles["trainer"])
+                return [(label, config)] if config is not None else []
             configs = []
             seen = set()
             for role in ("trainer", "analyst"):

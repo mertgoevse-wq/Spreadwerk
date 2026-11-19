@@ -28,10 +28,10 @@ import openclaw_bridge
 import openclaw_mcp
 from live_gate import LiveGate
 from market import VENUES, MarketFeed
-from model_advisor import advice, training_review
+from model_advisor import advice, select_paper_route, training_review
 from model_services import ModelServices
 from provider_registry import VALID_ROLES, ProviderRegistry
-from providers import ProviderConfig, ProviderError
+from providers import ProviderConfig, ProviderError, automatic_inference_policy
 from qualification import Qualification
 from research import recover_research_staging, run_research
 
@@ -72,7 +72,7 @@ _AGENT_COMMAND_RE = re.compile(
     r"\b(train_models|start_paper|pause_paper|start_qualification|pause_qualification|start_research|"
     r"start_autopilot|stop_autopilot)\b"
 )
-_STRATEGY_SCOPES = {"core", "all_markets", "orderbook"}
+_STRATEGY_SCOPES = {"core", "all_markets", "orderbook", "full_history"}
 LOG = logging.getLogger("spreadwerk")
 REPORT_FIELDS = ("timestamp", "message", "evidence", "markets", "observations", "training_rows",
                  "holdout_rows", "training_dates", "holdout_dates", "holdout_signals",
@@ -261,6 +261,7 @@ class Application:
             automatic=False,
             message="Bereit zur Analyse" if self.provider else "Wähle einen Anbieter im Dashboard.",
             roles=self._role_summary(),
+            analyst_configured=self.providers.role_config("analyst", assigned_only=True)[1] is not None,
             trainer_review=self._load_trainer_review(),
         )
         self.models.on_history_complete = self._on_training_complete
@@ -391,11 +392,31 @@ class Application:
         self._request_ai(True)
 
     def _request_ai(self, automatic):
-        if self.provider is None:
+        execution_role = "fast_decision"
+        if automatic:
+            label, provider = self.ai["provider"], self.provider
+        else:
+            label, provider = self.providers.role_config("analyst", assigned_only=True)
+            execution_role = "analyst"
+            if provider is None:
+                label, provider = self.ai["provider"], self.provider
+                execution_role = "manual_fallback"
+        if provider is None:
             return
         history = self.research.get("report", {})
         candidates = self.account.opportunities
         eligible = [item for item in candidates if item["eligible"]][:3]
+        if automatic and (not eligible or self._feed_alert() or not self.running):
+            self.ai.update(status="complete", action="HOLD", route=None, latency_ms=None,
+                           execution_role="local_rules", execution_provider=None, execution_model=None,
+                           message="Warte auf eine zulässige Paper-Route.", ts=time.time())
+            self.next_ai = time.monotonic() + self.ai_interval
+            return
+        if automatic and not self._automatic_provider_allowed(provider):
+            self.ai.update(status="waiting", action="HOLD", route=None, latency_ms=None,
+                           execution_role="local_rules", message="Automatische Provider-Nutzung ist nicht freigegeben.")
+            self.next_ai = time.monotonic() + max(self.ai_interval, 60)
+            return
         context = dict(
             mode="PAPER_ONLY", active=self.running, feeds=self.frame["venues"],
             routes=[dict(symbol=item["symbol"], buy=item["buy"], sell=item["sell"], eligible=True,
@@ -408,10 +429,17 @@ class Application:
             feed_alert=self._feed_alert(),
             error=self.error,
         )
-        self.ai.update(status="running", message="KI wertet den aktuellen Marktstatus aus.")
+        self.ai.update(status="running", message="KI wertet den aktuellen Marktstatus aus.",
+                       execution_role=execution_role, execution_provider=label,
+                       execution_model=provider.model)
         self.next_ai = time.monotonic() + self.ai_interval
-        Thread(target=self._analyze, args=(context, automatic, self.revision, self.provider),
+        Thread(target=self._analyze, args=(context, automatic, self.revision, provider),
                name="ai-advisor", daemon=True).start()
+
+    def _automatic_provider_allowed(self, provider):
+        budget = self.autopilot.router.budget()
+        return (automatic_inference_policy(provider) in {"local", "free_model"}
+                or budget["allow_paid"] and budget["spent_eur"] < budget["monthly_limit_eur"])
 
     @staticmethod
     def _has_route(rows, route):
@@ -421,9 +449,11 @@ class Application:
     def _analyze(self, context, automatic, revision, provider=None):
         started = time.monotonic()
         route = None
+        retry_after = 0
         provider = provider or self.provider
         try:
-            action, message, *details = advice(provider, context)
+            action, message, *details = (select_paper_route(provider, context["routes"])
+                                         if automatic else advice(provider, context))
             if action == "BUY_SELL":
                 route = details[0]
                 if not self._has_route(context["routes"], route):
@@ -431,21 +461,17 @@ class Application:
                     message = "Für die Modell-Empfehlung lag keine zulässige Paper-Route vor."
         except ProviderError as exc:
             status, message, action = "error", str(exc), None
+            retry_after = exc.retry_after or 0
         except Exception:
             LOG.exception("Fehler beim KI-Provider")
             status, message, action = "error", "Unerwarteter KI-Fehler.", None
         else:
             status = "complete"
         with self.lock:
-            if provider is not self.provider:
+            assigned_analyst = self.providers.role_config("analyst", assigned_only=True)[1] if not automatic else None
+            if provider != (assigned_analyst or self.provider):
                 return
             can_control = automatic and self.ai["automatic"] and revision == self.revision
-            if action == "PAUSE" and can_control:
-                if self.running and context["feed_alert"] and self._feed_alert():
-                    self._set_running(False)
-                    message = f"Simulation pausiert. {message}"
-                elif self.running:
-                    message = "Beide Börsen liefern weiterhin Kurse. Die Simulation läuft weiter."
             if (route and can_control and self.running and self.account.pending is None
                     and time.monotonic() - started <= 4
                     and self._has_route(self.account.opportunities, route)):
@@ -453,7 +479,7 @@ class Application:
             self.ai.update(status=status, message=message, action=action, route=route,
                            latency_ms=round((time.monotonic() - started) * 1000), ts=time.time())
             if status == "error" and automatic:
-                self.next_ai = max(self.next_ai, time.monotonic() + 60)
+                self.next_ai = max(self.next_ai, time.monotonic() + max(60, retry_after))
 
     def _report_summary(self, report):
         summary = {key: report[key] for key in REPORT_FIELDS if key in report}
@@ -528,7 +554,7 @@ class Application:
         for role in VALID_ROLES:
             pid = roles.get(role)
             info = profiles.get(pid) if pid else None
-            cfg_label, cfg = self.providers.role_config(role)
+            cfg_label, cfg = self.providers.role_config(role, assigned_only=(role != "fast_decision"))
             if info is not None:
                 summary[role] = {
                     "id": info["id"],
@@ -536,6 +562,7 @@ class Application:
                     "preset": info["preset"],
                     "model": info["model"],
                     "ready": cfg is not None,
+                    "automation": automatic_inference_policy(cfg) if cfg is not None else None,
                 }
             elif role == "fast_decision" and cfg is not None:
                 summary[role] = {
@@ -657,13 +684,17 @@ class Application:
 
     def _on_training_complete(self, report=None, **_kwargs):
         with self.lock:
-            self._start_trainer_review()
+            label, config = self.providers.role_config("trainer", assigned_only=True)
+            if config and self._automatic_provider_allowed(config):
+                self._start_trainer_review([(label, config)])
 
     def _start_trainer_review(self, configs=None):
         with self.lock:
             if self.shutdown_event.is_set() or self._trainer_review_running:
                 return False
-            configs = configs if configs is not None else self.providers.trainer_configs()
+            if configs is None:
+                label, config = self.providers.role_config("trainer", assigned_only=True)
+                configs = [(label, config)] if config is not None else []
             if not configs:
                 return False
             strategy = self.models.snapshot()
@@ -745,13 +776,15 @@ class Application:
                     self.ai["trainer_review"] = result_payload
 
     def _sync_provider(self):
+        previous_roles = self.ai.get("roles")
         self.ai["roles"] = self._role_summary()
+        self.ai["analyst_configured"] = self.providers.role_config("analyst", assigned_only=True)[1] is not None
         label, provider = self.providers.role_config("fast_decision")
         if provider is None:
             label, provider = self.providers.active_config()
         if provider is None:
             label, provider = self.configured_ai
-        if provider == self.provider and self.ai["provider"] == label:
+        if provider == self.provider and self.ai["provider"] == label and previous_roles == self.ai["roles"]:
             return
         self.provider = provider
         self.revision += 1
@@ -826,6 +859,8 @@ class Application:
             else:
                 return 400, {"message": "Unbekannte Autopilot-Aktion."}
             return 202, {"ok": True, "autopilot": result}
+        except RuntimeError as exc:
+            return 409, {"message": str(exc)}
         except (ValueError, TypeError) as exc:
             return 400, {"message": str(exc)}
         except (OSError, sqlite3.Error):
@@ -893,6 +928,13 @@ class Application:
             return self.router_command(data)
         if path == "/api/swarm":
             return self.swarm_command(data)
+        if path == "/api/strategy" and data.get("scope") == "full_history":
+            if set(data) - {"scope", "all_models"}:
+                return 400, {"message": "Ungültiger Trainingsauftrag."}
+            return self.autopilot_command("/api/autopilot", {
+                "action": "start", "scope": "full_history", "continuous": False,
+                "all_models": data.get("all_models", True),
+            })
         with self.lock:
             if (self.autopilot.swarm.running.is_set()
                     and (path in ("/api/research", "/api/strategy") or path == "/api/optimize" and "scope" in data)):
@@ -918,12 +960,12 @@ class Application:
                     return 400, {"message": "Ungültige Aktion."}
                 self._start_strategy(scope, all_models)
             elif path == "/api/strategy/coach" and not data:
-                configs = self.providers.trainer_configs()
-                if not configs:
+                label, config = self.providers.role_config("trainer", assigned_only=True)
+                if config is None:
                     return 409, {"message": "Kein KI-Trainer-Anbieter konfiguriert."}
                 if self._trainer_review_running:
                     return 409, {"message": "KI-Trainer-Auswertung läuft bereits."}
-                self._start_trainer_review(configs)
+                self._start_trainer_review([(label, config)])
             elif path == "/api/allocation":
                 try:
                     self.live_gate.update_config(data)
@@ -957,6 +999,8 @@ class Application:
                   and isinstance(data["text"], str) and 0 < len(data["text"].strip()) <= 1000):
                 if not self.models.request_sentiment(data["text"].strip()):
                     return 409, {"message": "FinBERT wertet bereits eine Nachricht aus."}
+            elif path == "/api/sentiment/news" and set(data) == {"paused"} and type(data["paused"]) is bool:
+                self.models.set_news_paused(data["paused"])
             elif path == "/api/research/cancel" and not data:
                 self.research_cancel.set()
             elif path == "/api/optimize" and (
@@ -976,7 +1020,7 @@ class Application:
                 (data.keys() == {"automatic"} and type(data["automatic"]) is bool)
                 or (data.keys() == {"analyze"} and data["analyze"] is True)
             ):
-                if self.provider is None:
+                if self.provider is None and ("automatic" in data or not self.ai["analyst_configured"]):
                     return 409, {"message": self.ai["message"]}
                 if "automatic" in data:
                     self.ai["automatic"] = data["automatic"]
@@ -1264,6 +1308,7 @@ class Application:
             )
             universe_frame = {**frame, "catalog": list(self.frame.get("catalog", ()))}
             return dict(**frame, app="spreadwerk", mode="PAPER_ONLY", running=self.running,
+                        capabilities={"full_history": True, "ambient_news": True},
                         account=account_snap, opportunities=self.account.opportunities[:30],
                         observations=list(self.account.observations), optimizer=dict(self.optimizer),
                         qualification=qualification,

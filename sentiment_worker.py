@@ -43,12 +43,12 @@ def parse_text(item):
     return text.strip()
 
 
-def load(path=None, *, frozen=True):
+def load(path=None, *, frozen=True, local_only=False):
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
     torch.set_num_threads(2)
-    settings = {"trust_remote_code": False}
+    settings = {"trust_remote_code": False, "local_files_only": local_only}
     if path is None:
         settings |= {"revision": REVISION, "token": False}
     source = str(path or MODEL)
@@ -150,7 +150,26 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--model", type=Path, help="Lokal feinjustiertes Modell")
     parser.add_argument("--fine-tune", action="store_true")
+    parser.add_argument("--live-batch", action="store_true", help="Lokaler FinBERT-Abruf einer begrenzten Nachrichtenliste")
     args = parser.parse_args()
+    if args.live_batch:
+        from news_feed import MAX_BATCH
+
+        if args.input or args.output or args.fine_tune:
+            parser.error("--live-batch erwartet ausschließlich JSON über stdin")
+        line = sys.stdin.readline(65_537)
+        if len(line) > 65_536:
+            parser.error("Live-Nachrichten-Charge zu groß")
+        items = json.loads(line)
+        if not isinstance(items, list) or not 1 <= len(items) <= MAX_BATCH or not all(isinstance(item, dict) for item in items):
+            parser.error("Ungültige Live-Nachrichten-Charge")
+        try:
+            engine = load(args.model, local_only=True)
+        except (ImportError, OSError):
+            print(json.dumps({"status": "model_unavailable"}), flush=True)
+            return
+        print(json.dumps({"status": "complete", "scores": list(batch_score(engine, items))}, allow_nan=False), flush=True)
+        return
     if args.fine_tune:
         if not args.input or not args.output:
             parser.error("--fine-tune benötigt --input und --output")

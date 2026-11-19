@@ -2,6 +2,14 @@
 
 Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\Users\Win11 Pro\Documents\ChatGPT\Tradingbot`. Die vorherige [Freebuff-Übergabe](../FREEBUFF_HANDOFF.md) erklärt das bestehende Binance/Bitvavo-Prüfkonto. Die [MCP- und API-Anleitung](OPENCLAW.md) beschreibt OpenClaw, Codex, Claude und Freebuff; die [Modell- und API-Anleitung](ML_LAB.md) dokumentiert alle fünf KI-Architekturen, das Trainings-Register und den Allokator; die [Open-Source-Methodenrecherche](GITHUB_RESEARCH.md) ordnet Freqtrade/FreqAI, Hummingbot und FinRL ein.
 
+## Einklick-Training und operative KI-Rollen
+
+- `POST /api/strategy` mit `{"scope":"full_history"}` plant einen einmaligen, dauerhaften Auftrag. Er wartet auf laufende Archivarbeit. Der Standardknopf in der Übersicht nutzt denselben Ablauf. Der Schwarm und ausführliche Modellberichte sind im Trainingsbereich einklappbar.
+- Die geprüfte Hauptinstanz auf Port `8766` hatte OpenRouter Free als Schnellrolle mit HTTP 429, NVIDIA Nemotron Ultra als Trainer und FreeLLMAPI `auto` als Analyst. Groq war nicht hinterlegt. Gespeicherte Rollen und der Archivlauf blieben erhalten. Die neue Vorschau auf Port `8768` verwendet den separaten Datenordner `data/role-archive-proof`.
+- FinBERT bewertete in einem getrennten Test drei echte aktuelle Meldungen lokal. Zeitgestempelte Scores gehören nur in spätere Feature-Zeiträume. Der Trainer liefert Vorschläge und hat keinen Zugriff auf die Ausführung. [Training und Nachrichten](ML_LAB.md)
+- Abnahme `full_history`: vier LightGBM-Modelle für SOL/EUR mit zusammen 7.464 Tageskerzen. Alle Rohdatei-Zähler blieben bei null. Die Historie endete vor den neu erkannten Nachrichten, daher hatte dieser Lauf null Sentiment-Zeilen. Kein Modell bestand die historische Freigabeprüfung.
+- [Aktualisierte Untertitelrecherche](VIDEO_RESEARCH_REFRESH.md) dokumentiert 61 Textquellen sowie den validierten Zusatztest mit höheren Kosten. Der SOL/EUR-Probelauf belegte keinen Kandidaten für die Vorwärtsprüfung.
+
 ## Spreadwerk 3.0 · Strategie-Schwarm
 
 - [Schwarm-Labor](SWARM_LAB.md) dokumentiert den Einklick-Lauf, die vier öffentlichen EUR-Tagesdatenquellen, die Auswahl aus 300.000 Konfigurationen und die Loopback- und MCP-Schnittstellen. [Video-Auswertung](VIDEO_BPn8QK7epbs.md) belegt die Herkunft der ATR- und Grid-Varianten.

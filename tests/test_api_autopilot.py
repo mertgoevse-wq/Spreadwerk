@@ -68,7 +68,7 @@ class AutopilotApiTests(unittest.TestCase):
         self.assertTrue(raw.startswith(b"\x00\x00\x01\x00"))
         status, _, raw = self._request("GET", "/")
         self.assertEqual(status, 200)
-        self.assertIn(b"AUTOPILOT STARTEN", raw)
+        self.assertIn(b"Training starten", raw)
         self.assertIn(b"SPREADWERK", raw)
 
     def test_invalid_actions_are_rejected(self):
@@ -119,3 +119,15 @@ class AutopilotApiTests(unittest.TestCase):
         self.assertIn("start_strategy_swarm", {tool["name"] for tool in tools})
         status, _, raw = self._request("POST", "/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"})
         self.assertEqual((status, raw), (202, b""))
+
+    def test_full_training_queues_without_restarting_the_archive(self):
+        self.application.research.update(status="running", progress={"percent": 50})
+        status, _, raw = self._request("POST", "/api/strategy", {"scope": "full_history"})
+        self.assertEqual(status, 202, raw)
+        cycle = self.application.autopilot.queue.latest_cycle()
+        self.assertEqual(cycle["scope"], "full_history")
+        kinds = {item["kind"] for item in self.application.autopilot.queue.jobs(cycle["id"])}
+        self.assertIn("train", kinds)
+        self.assertNotIn("research", kinds)
+        self.assertNotIn("ai_review", kinds)
+        self.assertFalse(self.application.research_cancel.is_set())

@@ -1,11 +1,10 @@
-import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from app import Application
-from model_advisor import advice
+from model_advisor import advice, select_paper_route
 from providers import ProviderConfig, ProviderError
 
 
@@ -27,12 +26,22 @@ class ModelAdvisorTests(unittest.TestCase):
             self.assertEqual(advice(ProviderConfig.ollama("local"), {}),
                              ("BUY_SELL", "Geeignete Route.", ("BTC", "Kraken", "Coinbase")))
 
-    def test_automatic_pause_requires_a_persistent_feed_problem(self):
-        with TemporaryDirectory() as folder, patch("app.advice", return_value=("PAUSE", "Feed prüfen.")):
+    def test_automatic_route_advice_skips_network_without_an_eligible_route(self):
+        with TemporaryDirectory() as folder, patch("app.select_paper_route") as chooser:
             app = Application(Path(folder), {}, running=True)
-            app.ai["automatic"] = True
-            app._analyze({"feed_alert": False}, True, app.revision)
+            app.provider = ProviderConfig.ollama("local")
+            app._request_ai(True)
+            chooser.assert_not_called()
             self.assertTrue(app.running)
-            app.last_complete_feed = time.monotonic() - 16
-            app._analyze({"feed_alert": True}, True, app.revision)
-            self.assertFalse(app.running)
+            self.assertEqual((app.ai["action"], app.ai["execution_role"]), ("HOLD", "local_rules"))
+
+    def test_fast_provider_is_limited_to_an_existing_route_and_short_request(self):
+        route = {"symbol": "BTC", "buy": "Kraken", "sell": "Coinbase", "net_bps": 50}
+        with patch("model_advisor.chat_completion", return_value='{"index":0}') as request:
+            self.assertEqual(select_paper_route(ProviderConfig.ollama("local"), [route])[2],
+                             ("BTC", "Kraken", "Coinbase"))
+            self.assertEqual(request.call_args.args[0].timeout, 3)
+            self.assertEqual(request.call_args.kwargs["max_tokens"], 64)
+        for invalid in ('{"index":1}', '{"index":true}', '{"index":0,"order":true}'):
+            with patch("model_advisor.chat_completion", return_value=invalid), self.assertRaises(ProviderError):
+                select_paper_route(ProviderConfig.ollama("local"), [route])

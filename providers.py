@@ -13,6 +13,12 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 class ProviderError(Exception):
     """The provider configuration or request could not be completed."""
 
+    def __init__(self, message: str, *, http_status: int | None = None,
+                 retry_after: int | None = None):
+        super().__init__(message)
+        self.http_status = http_status
+        self.retry_after = retry_after
+
 
 @dataclass(frozen=True)
 class ProviderConfig:
@@ -22,10 +28,11 @@ class ProviderConfig:
     timeout: float = 20.0
     api_key: str | None = field(default=None, repr=False)
     protocol: str = "openai"
+    preset: str | None = None
 
     @classmethod
     def ollama(cls, model: str, timeout: float = 20.0):
-        return cls("http://localhost:11434/v1", model, timeout=timeout)
+        return cls("http://localhost:11434/v1", model, timeout=timeout, preset="ollama")
 
     @classmethod
     def nvidia(cls, model: str, api_key_env: str = "NVIDIA_API_KEY", timeout: float = 20.0):
@@ -72,6 +79,27 @@ def contains_api_key(text: str, key: str | None) -> bool:
     return bool(key and (text == key or (len(key) >= 8 and key in text)))
 
 
+def automatic_inference_policy(config: ProviderConfig) -> str:
+    """Classify endpoints whose model identifier or local setup indicates no API fee."""
+    endpoint = urlsplit(validate_base_url(config.base_url))
+    host = endpoint.hostname
+    model = config.model.casefold()
+    if _loopback(host):
+        if config.preset == "ollama" or endpoint.port == 11434 and endpoint.path == "/v1":
+            if not model.endswith(("-cloud", ":cloud")) and not model.startswith("cloud/"):
+                return "local"
+        elif config.preset in {"lmstudio", "bionic"}:
+            return "local"
+    if endpoint.scheme == "https" and endpoint.port in (None, 443):
+        if host == "openrouter.ai" and endpoint.path == "/api/v1":
+            if config.model == "openrouter/free" or config.model.endswith(":free"):
+                return "free_model"
+        if host == "ai-gateway.kilo.ai" and endpoint.path == "/api/v1":
+            if config.model == "kilo-auto/free" or config.model.endswith(":free"):
+                return "free_model"
+    return "unknown"
+
+
 def _request_json(base_url: str, endpoint: str, *, api_key: str | None, timeout: float,
                   limit: int, payload: bytes | None = None, protocol="openai"):
     base_url = validate_base_url(base_url)
@@ -107,12 +135,20 @@ def _request_json(base_url: str, endpoint: str, *, api_key: str | None, timeout:
         return json.loads(raw)
     except HTTPError as exc:
         code = exc.code
+        retry = exc.headers.get("Retry-After", "") if exc.headers else ""
+        retry_after = min(3600, int(retry)) if retry.isascii() and retry.isdigit() and len(retry) <= 8 else None
+        hostname = urlsplit(base_url).hostname
         exc.close()
         if code in (401, 403):
-            raise ProviderError(f"Provider verweigert den Zugriff (HTTP {code}). Prüfe Schlüssel und Berechtigungen.") from None
+            raise ProviderError(f"Provider verweigert den Zugriff (HTTP {code}). Prüfe Schlüssel und Berechtigungen.",
+                                http_status=code) from None
         if code == 429:
-            raise ProviderError("Anfragelimit des Providers erreicht (HTTP 429).") from None
-        raise ProviderError(f"Provider hat HTTP-Fehler {code} gemeldet.") from None
+            raise ProviderError("Anfragelimit des Providers erreicht (HTTP 429).",
+                                http_status=code, retry_after=retry_after) from None
+        if hostname == "api.groq.com" and endpoint == "/chat/completions" and code in (400, 404, 422):
+            raise ProviderError(f"Groq lehnt die Anfrage ab (HTTP {code}). Lade die Modellliste neu und wähle ein verfügbares Chatmodell.",
+                                http_status=code) from None
+        raise ProviderError(f"Provider hat HTTP-Fehler {code} gemeldet.", http_status=code) from None
     except (OSError, HTTPException):
         raise ProviderError("Provider nicht erreichbar oder Zeitlimit überschritten.") from None
     except (ValueError, RecursionError):
@@ -176,11 +212,18 @@ def chat_completion(config: ProviderConfig, messages: list[dict], *, max_tokens:
             body["system"] = system
         body["max_tokens"] = max_tokens or 512
     elif max_tokens is not None:
-        host = urlsplit(validate_base_url(config.base_url)).hostname
+        endpoint_url = urlsplit(validate_base_url(config.base_url))
+        host = endpoint_url.hostname
         groq = host == "api.groq.com"
         body["max_completion_tokens" if groq else "max_tokens"] = max_tokens
         if groq and config.model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
             body.update(reasoning_effort="low", response_format={"type": "json_object"})
+        elif (host == "integrate.api.nvidia.com" and config.model == "nvidia/nemotron-3.5-bolt-e4b"
+              and max_tokens <= 128):
+            body["chat_template_kwargs"] = {"enable_thinking": False}
+        elif (_loopback(host) and (config.preset == "ollama" or endpoint_url.port == 11434)
+              and config.model.startswith(("qwen3:", "qwen3.5:")) and max_tokens <= 128):
+            body["reasoning_effort"] = "none"
         elif _loopback(host) and config.model == "nvidia/nemotron-3-nano-4b":
             body.update(max_tokens=min(max_tokens, 192), temperature=0,
                         chat_template_kwargs={"enable_thinking": False})

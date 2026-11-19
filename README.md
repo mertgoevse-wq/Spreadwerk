@@ -1,6 +1,16 @@
 # Spreadwerk
 
-Spreadwerk ist eine lokale Spielgeld-, Paper-Arbitrage-, Mikro-Kapital- und CPU-Modelllabor-Anwendung auf Branch `main`. Das Dashboard ermittelt native EUR-Spotmärkte auf **Kraken**, **Coinbase**, **Bitstamp**, **Bitvavo** und **Binance** mit öffentlichen Marktdaten, verwaltet Multi-Provider-KI-Rollen (Live-Entscheider, KI-Trainer, Analyst), prüft fünf ML-Architekturen im Walk-Forward-Verfahren und schützt den Übergang über ein verifiziertes Trainings-Register sowie eine 5-Gate-Schutzschleuse (`PAPER_ONLY`).
+Lokaler Papierhandel und Krypto-Forschung für Windows. Spreadwerk zeigt öffentliche Euro-Kurse, prüft Strategien nach Kosten und trainiert Modelle auf der CPU. Im Hauptfenster genügen **Training starten** und **Papierhandel starten**. Ergebnisse, Modellkarten und der Strategietest liegen unter **Training → Modelle, Ergebnisse & erweiterte Tests**.
+
+![Spreadwerk-Übersicht mit Spielgeld, Training und öffentlichen Kursen](docs/images/overview.png)
+
+| Bereich | Funktion |
+| --- | --- |
+| Märkte | Öffentliche EUR-Kurse von Binance, Bitstamp, Bitvavo, Coinbase und Kraken |
+| Einklick-Training | LightGBM über öffentliche Tagesarchive von vier Börsen, LSTM und PPO auf einer Referenzreihe sowie getrenntes Live-Schattenlernen |
+| Nachrichten | FinBERT bewertet öffentliche Schlagzeilen lokal. Der Speicher enthält zeitgestempelte Scores mit begrenzter Aufbewahrung |
+| KI-Anbieter | Schnellauswahl für geprüfte Paper-Routen, Trainer für Ergebnisse, Analyst für manuelle Marktanalysen |
+| Strategietest | Bis zu 300.000 Parameterkombinationen, getrennte Prüffenster und Kostenstress für eingefrorene Finalisten |
 
 ## Start
 
@@ -9,7 +19,7 @@ Spreadwerk ist eine lokale Spielgeld-, Paper-Arbitrage-, Mikro-Kapital- und CPU-
 3. **ML-Umgebung**: Für LightGBM, PyTorch LSTM, FinRL/PPO und FinBERT einmalig `Spreadwerk-ML.cmd` ausführen (Python 3.12 CPU in `.venv-ml`).
 4. **Getrennte Vorschau**: `Spreadwerk.cmd --port 8767 --data-dir data/preview` nutzt einen eigenen Datenordner, ohne die Hauptinstanz zu stören.
 
-**Strategie-Schwarm** im KI-Labor startet einen lokalen Paper-Backtest mit bis zu 300.000 Konfigurationen im Standardlauf. Datenquellen, Fortschritt, Gebühren und Abschlusstests sind im [Schwarm-Labor](docs/SWARM_LAB.md) dokumentiert.
+**Weiterlesen** · [Training & Daten](docs/ML_LAB.md) · [Anbieter & Agenten](docs/OPENCLAW.md) · [Strategie-Schwarm](docs/SWARM_LAB.md) · [Übergabe](docs/AGENT_HANDOFF.md)
 
 ## Paper-Arbitrage (25 €) & Live-Prüfkonto
 

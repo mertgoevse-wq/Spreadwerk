@@ -457,6 +457,11 @@ tbody tr:hover { background: var(--surface-raised); }
     font-weight: 600;
 }
 .strategy-body { justify-items: stretch; }
+.workspace-links { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; margin-top: 10px; }
+.training-details { width: 100%; }
+.training-details > summary { cursor: pointer; color: var(--muted); }
+.training-details[open] > summary { margin-bottom: 14px; }
+.training-details > :is(.strategy-subpanel, .sentiment-panel, .tool-report, #strategy-results) { margin-top: 14px; }
 #strategy-summary:empty, #strategy-results:empty { display: none; }
 #strategy-results { min-width: 0; display: grid; gap: 8px; }
 .strategy-body .tool-report { width: 100%; }

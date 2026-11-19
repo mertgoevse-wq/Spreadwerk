@@ -16,7 +16,7 @@ MAX_BUDGET = 424_800
 CAPITALS = (25, 100, 1_000, 25_000)
 VENUES = ("Binance", "Bitvavo", "Bitstamp", "Coinbase")
 ACTIVE = ("QUEUED", "RUNNING", "CANCELLING")
-RECIPE = "spot-daily-swarm-v2"
+RECIPE = "spot-daily-swarm-v3"
 
 
 def _stamp():

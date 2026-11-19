@@ -3,9 +3,11 @@ import os
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from unittest.mock import patch
+from urllib.error import HTTPError
 
-from providers import ProviderConfig, ProviderError, chat_completion
+from providers import ProviderConfig, ProviderError, automatic_inference_policy, chat_completion
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -17,6 +19,8 @@ class Handler(BaseHTTPRequestHandler):
         size = int(self.headers["Content-Length"])
         type(self).last_request = (self.path, dict(self.headers), json.loads(self.rfile.read(size)))
         self.send_response(type(self).status)
+        if type(self).status == 429:
+            self.send_header("Retry-After", "49")
         self.end_headers()
         self.wfile.write(json.dumps(type(self).response).encode())
 
@@ -81,6 +85,56 @@ class ProviderTests(unittest.TestCase):
     def test_defaults(self):
         self.assertEqual(ProviderConfig.ollama("m").base_url, "http://localhost:11434/v1")
         self.assertEqual(ProviderConfig.nvidia("m").base_url, "https://integrate.api.nvidia.com/v1")
+
+    def test_rate_limit_preserves_only_status_and_bounded_retry(self):
+        Handler.status = 429
+        Handler.response = {"error": "private provider response"}
+        with self.assertRaises(ProviderError) as caught:
+            chat_completion(ProviderConfig.custom(self.base, "m"), [{"role": "user", "content": "hi"}])
+        self.assertEqual((caught.exception.http_status, caught.exception.retry_after), (429, 49))
+        self.assertNotIn("private provider", str(caught.exception))
+
+    def test_groq_unavailable_model_reports_actionable_error_without_remote_body(self):
+        endpoint = "https://api.groq.com/openai/v1"
+        error = HTTPError(endpoint, 404, "not found", {}, BytesIO(b"private error"))
+        with patch("providers.build_opener") as opener:
+            opener.return_value.open.side_effect = error
+            with self.assertRaises(ProviderError) as caught:
+                chat_completion(ProviderConfig(endpoint, "m"), [{"role": "user", "content": "hi"}])
+        self.assertEqual(caught.exception.http_status, 404)
+        self.assertIn("Modellliste", str(caught.exception))
+        self.assertNotIn("private error", str(caught.exception))
+
+    def test_bounded_completion_uses_host_specific_thinking_controls(self):
+        messages = [{"role": "user", "content": "Return one JSON object."}]
+        bolt = ProviderConfig.nvidia("nvidia/nemotron-3.5-bolt-e4b")
+        groq = ProviderConfig("https://api.groq.com/openai/v1", "openai/gpt-oss-20b")
+        defaults = ProviderConfig.custom(self.base, "qwen3.5:2b")
+        expected_options = (
+            (bolt, {"chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 64}),
+            (groq, {"reasoning_effort": "low", "max_completion_tokens": 64}),
+            (ProviderConfig.ollama("qwen3.5:2b"), {"reasoning_effort": "none", "max_tokens": 64}),
+            (defaults, {"max_tokens": 64}),
+        )
+        response = {"choices": [{"message": {"content": "{}"}}]}
+        with (patch("providers._request_json", return_value=response) as send,
+              patch.dict(os.environ, {"NVIDIA_API_KEY": "test-token"})):
+            for provider, expected in expected_options:
+                chat_completion(provider, messages, max_tokens=64)
+                payload = json.loads(send.call_args.kwargs["payload"])
+                self.assertEqual({field: payload[field] for field in expected}, expected)
+            chat_completion(bolt, messages, max_tokens=1024)
+            self.assertNotIn("chat_template_kwargs", json.loads(send.call_args.kwargs["payload"]))
+
+    def test_automatic_policy_distinguishes_local_inference_from_gateways(self):
+        self.assertEqual(automatic_inference_policy(ProviderConfig.ollama("qwen3.5:2b")), "local")
+        self.assertEqual(automatic_inference_policy(ProviderConfig.ollama("qwen3:cloud")), "unknown")
+        self.assertEqual(automatic_inference_policy(ProviderConfig("http://localhost:18790/v1", "openclaw/fast")), "unknown")
+        self.assertEqual(automatic_inference_policy(ProviderConfig("http://localhost:3001/v1", "auto")), "unknown")
+        self.assertEqual(automatic_inference_policy(ProviderConfig("https://openrouter.ai/api/v1", "openrouter/free")), "free_model")
+        self.assertEqual(automatic_inference_policy(ProviderConfig("https://ai-gateway.kilo.ai/api/v1", "z-ai/glm-5:free")), "free_model")
+        self.assertEqual(automatic_inference_policy(ProviderConfig("https://api.groq.com/openai/v1", "openai/gpt-oss-20b")), "unknown")
+        self.assertEqual(automatic_inference_policy(ProviderConfig.nvidia("nvidia/nemotron-3.5-bolt-e4b")), "unknown")
 
 
 if __name__ == "__main__":

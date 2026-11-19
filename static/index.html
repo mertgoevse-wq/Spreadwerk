@@ -28,11 +28,8 @@
             <nav aria-label="Hauptnavigation">
                 <a href="#overview" aria-current="location">Übersicht</a>
                 <a href="#markets">Märkte</a>
-                <a href="#analysis">Analyse</a>
-                <a href="#strategy">KI-Labor</a>
-                <a href="#qualification">Prüfkonto</a>
-                <a href="#capital">Kapital &amp; Schutz</a>
-                <a href="#providers">KI-Anbieter</a>
+                <a href="#strategy">Training</a>
+                <a href="#providers">Anbieter</a>
             </nav>
             <div class="header-status">
                 <span class="feed-status" id="feed-status" data-tone="muted">Verbinde …</span>
@@ -61,13 +58,12 @@
                 <div class="terminal-title">
                     <span class="mode-label">PAPER ONLY</span>
                     <h1 id="overview-title">SPREADWERK</h1>
-                    <p>Autonome Research- und Papierhandels-Pipeline. Keine echten Orders.</p>
                 </div>
                 <div class="terminal-actions">
                     <span class="run-status" id="run-status" data-tone="muted">Lade Kontostand …</span>
                     <button type="button" class="button autopilot-button" id="autopilot-button" disabled>
                         <span class="autopilot-dot" aria-hidden="true"></span>
-                        <span id="autopilot-button-label">AUTOPILOT STARTEN</span>
+                        <span id="autopilot-button-label">Training starten</span>
                     </button>
                     <button type="button" class="button" id="run-button" disabled>
                         <span class="run-icon" aria-hidden="true"></span>
@@ -78,12 +74,12 @@
 
             <div class="terminal-kpis" aria-label="Kennzahlen">
                 <div class="kpi">
-                    <span>Paper Equity</span>
+                    <span>Spielgeld</span>
                     <strong id="equity">–</strong>
                     <small id="equity-note">Startkapital wird geladen</small>
                 </div>
                 <div class="kpi">
-                    <span>Netto-PnL</span>
+                    <span>Nettoergebnis</span>
                     <strong id="pnl">–</strong>
                     <small id="pnl-note">Seit Start des Papierkontos</small>
                 </div>
@@ -128,6 +124,14 @@
             <details class="terminal-log">
                 <summary>Aktivitätsprotokoll</summary>
                 <ul id="activity-log"></ul>
+            </details>
+            <details class="activity-details">
+                <summary>Weitere Bereiche</summary>
+                <div class="workspace-links">
+                    <a href="#analysis">Marktanalyse</a>
+                    <a href="#qualification">Prüfkonto</a>
+                    <a href="#capital">Kapital &amp; Schutz</a>
+                </div>
             </details>
         </section>
 
@@ -330,25 +334,25 @@
         </section>
         <section id="strategy" class="analysis-section" aria-labelledby="strategy-title">
             <div class="section-title">
-                <h2 id="strategy-title">KI-Modelllabor · Einklick-Training &amp; Strategieprüfung</h2>
-                <span>Forschung &amp; Spielgeld · Keine automatische Orderausführung</span>
+                <h2 id="strategy-title">Training</h2>
+                <span>Spielgeld</span>
             </div>
             <article class="panel tool-panel strategy-panel">
                 <div class="panel-head strategy-head">
                     <div>
-                        <h3>Multi-Markt-Training, Deep Learning &amp; Orderbuch-Prüfung</h3>
-                        <p>Chronologische Walk-Forward-Prüfung gegen EUR-Cash (25 €), Passiv und 20/80-Trend nach Gebühren</p>
+                        <h3>Modelltraining</h3>
                     </div>
                     <div class="strategy-controls">
                         <label class="strategy-scope-label" for="strategy-scope">
                             <span>Trainingsumfang</span>
                             <select id="strategy-scope">
-                                <option value="all_markets" selected>Alle Krypto-Märkte &amp; Börsen (Historie + Echtzeit)</option>
+                                <option value="full_history" selected>Öffentliche Historie + Echtzeit</option>
+                                <option value="all_markets">Kürzerer Multi-Markt-Test</option>
                                 <option value="core">Kernmärkte (BTC, ETH, SOL, XRP, LINK + Echtzeit)</option>
                                 <option value="orderbook">Inkl. Tardis 1m-Orderbuch-Archiv (BTC/EUR)</option>
                             </select>
                         </label>
-                        <button class="button primary" type="button" id="strategy-run" disabled>Alle KI-Modelle trainieren (Historie + Echtzeit)</button>
+                        <button class="button primary" type="button" id="strategy-run" disabled>Training starten</button>
                     </div>
                 </div>
                 <div class="tool-body strategy-body">
@@ -363,6 +367,8 @@
                     </div>
                     <p id="strategy-cleanup" class="cleanup-badge status-copy" data-tone="muted" hidden></p>
 
+                    <details class="training-details">
+                    <summary>Modelle, Ergebnisse &amp; erweiterte Tests</summary>
                     <div id="strategy-models-grid" class="models-grid" aria-label="KI-Modellarchitekturen">
                         <article class="ml-card" data-model="lightgbm">
                             <div class="ml-card-head">
@@ -492,13 +498,18 @@
                     </div>
 
                     <details class="sentiment-panel">
-                        <summary>Nachrichtenstimmung mit FinBERT</summary>
+                        <summary>FinBERT-Nachrichten</summary>
+                        <div class="workspace-links">
+                            <span id="news-status" role="status"></span>
+                            <button type="button" class="button secondary" id="news-toggle" disabled>Nachrichten pausieren</button>
+                        </div>
                         <form id="sentiment-form">
                             <label for="sentiment-text">Englische Finanzschlagzeile</label>
                             <textarea id="sentiment-text" maxlength="1000" rows="3" placeholder="z. B. Bitcoin spot ETF inflows surge as euro liquidity deepens" required></textarea>
                             <button class="button secondary" type="submit" id="sentiment-run">Stimmung prüfen</button>
                             <p class="status-copy" id="sentiment-status" role="status"></p>
                         </form>
+                    </details>
                     </details>
                 </div>
             </article>

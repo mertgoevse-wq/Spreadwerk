@@ -11,7 +11,9 @@ import sys
 from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
+from archive_training import training_market, training_plan
 from model_data import BINANCE, csv_bars, fingerprint, multi_market_dataset, public_dataset
+from model_data import summarize_live_quotes
 from model_features import BUY, FEATURES, FeatureGuard, HOLD, LABELS, SELL, causal_examples, prediction
 from model_portfolio import Risk, replay
 from research_staging import ArchiveStaging
@@ -22,6 +24,7 @@ PROFILE = {
     "crypto_scalp": {"seconds": 1, "horizon": 12, "description": "Krypto · Sekunden"},
     "equity_swing": {"seconds": None, "horizon": 4, "description": "Aktien/ETF · Sitzungsbalken"},
 }
+SCOPES = ("core", "all_markets", "orderbook", "full_history")
 
 
 def iso(value):
@@ -74,8 +77,8 @@ def fixed_trend(bars, first, last):
     }
 
 
-def evaluate(bars, rules, profile, directory, *, name, sentiment=(), staging=None):
-    risk = Risk()
+def evaluate(bars, rules, profile, directory, *, name, sentiment=(), staging=None, risk=None):
+    risk = risk or Risk()
     horizon = profile["horizon"]
     hurdle = 2 * (risk.fee_bps + risk.slippage_bps)
     seconds = profile["seconds"]
@@ -106,7 +109,8 @@ def evaluate(bars, rules, profile, directory, *, name, sentiment=(), staging=Non
             first, last = test_first + 1, test[-1][0] + 1
             trend = fixed_trend(bars, first, last)
             results = []
-            for case, cost in (("base", risk), ("stress", replace(risk, fee_bps=20, slippage_bps=20))):
+            stress = replace(risk, fee_bps=max(20, 2 * risk.fee_bps), slippage_bps=max(20, 2 * risk.slippage_bps))
+            for case, cost in (("base", risk), ("stress", stress)):
                 trade = replay(bars, signals, first, last, rules, cost)
                 passive = replay(bars, {first: BUY}, first, last, rules, cost, passive=True)
                 fixed = replay(bars, trend, first, last, rules, cost)
@@ -324,17 +328,17 @@ def append_training_ledger(directory, report, started_at, finished_at):
 
 
 def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news=(),
-        scope="core", train_all=False, data_dir=None, live_quotes=(), progress=None):
+        scope="core", train_all=False, data_dir=None, live_quotes=(), progress=None, archive_symbols=None):
     started_at = iso(datetime.now(UTC).timestamp())
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     base_dir = Path(data_dir) if data_dir is not None else directory.parent
     base_dir.mkdir(parents=True, exist_ok=True)
     profile = PROFILE[profile_id]
-    if csv_path is None and scope not in ("core", "all_markets", "orderbook"):
+    if csv_path is None and scope not in SCOPES:
         raise ValueError(f"Unbekannter Modellumfang: {scope}")
 
-    def emit(phase, percent, completed, total, current_market=None):
+    def emit(phase, percent, completed, total, current_market=None, **details):
         if progress is not None:
             progress({
                 "type": "progress",
@@ -343,42 +347,84 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
                 "completed": int(completed),
                 "total": int(total),
                 "current_market": current_market,
+                **details,
             })
 
     deep_models = None
     orderbook_status = None
+    archives = csv_path is None and scope == "full_history"
+    archive_coverage = {}
+    archive_markets = []
+    risk = Risk(fee_bps=80, slippage_bps=5) if archives else Risk()
+    historical_venues = set()
     with ArchiveStaging(base_dir).run() as staging:
         if csv_path is None:
             if profile_id != "crypto_daily":
                 raise ValueError("Für dieses Profil eine eigene chronologische CSV angeben.")
             emit("discovering", 5, 0, 1, None)
             market_scope = "core" if scope == "orderbook" else scope
-            dataset, realtime_context, venues_covered = multi_market_dataset(
-                scope=market_scope, staging=staging, live_quotes=live_quotes,
-            )
-            if not dataset:
-                raise ValueError("Keine EUR-Märkte mit mindestens 220 zusammenhängenden Tageskerzen verfügbar.")
+            if archives:
+                plans, archive_coverage = training_plan(archive_symbols)
+                realtime_context = summarize_live_quotes(live_quotes)
+                venues_covered = sorted({venue for info in realtime_context.values() for venue in info.get("venues", ())})
+                market_count = len(plans)
+            else:
+                dataset, realtime_context, venues_covered = multi_market_dataset(
+                    scope=market_scope, staging=staging, live_quotes=live_quotes,
+                )
+                market_count = len(dataset)
         else:
             if rules is None:
                 raise ValueError("Mindestmenge, Mindestwert und Mengenschritt des Handelsplatzes angeben.")
             dataset = {csv_path.stem: (csv_bars(csv_path), rules)}
             realtime_context = {}
             venues_covered = []
+            market_count = len(dataset)
 
         orderbook_step = 1 if (scope == "orderbook" and csv_path is None) else 0
-        total_steps = len(dataset) + (2 if train_all else 0) + orderbook_step
+        total_steps = market_count + (2 if train_all else 0) + orderbook_step
         evaluated = []
-        for index, (name, (bars, limits)) in enumerate(dataset.items()):
-            emit("lightgbm", 10 + 70 * index / max(total_steps, 1), index, total_steps, name)
-            evaluated.append(evaluate(bars, limits, profile, directory, name=name, sentiment=news, staging=staging))
+        primary = None
+        def load_markets():
+            if not archives:
+                for name, (bars, limits) in dataset.items():
+                    yield name, name, bars, limits, None
+                return
+            for index, plan in enumerate(plans):
+                emit("archive", 10 + 70 * index / max(total_steps, 1), index, total_steps, plan.key,
+                     from_date=str(plan.start), to_date=str(plan.end))
+                bars, limits, source = training_market(plan)
+                yield plan.key, plan.symbol, bars, limits, source
+
+        if csv_path is None:
+            from news_feed import market_sentiment, read_news_scores
+            live_news = read_news_scores(directory / "finbert-news-scores.json")
+        for index, (name, symbol, bars, limits, source) in enumerate(load_markets()):
+            if source is not None:
+                source["trained"] = bool(bars)
+                archive_markets.append(source)
+            if not bars:
+                continue
+            if train_all and (primary is None or (symbol == "BTCEUR" and primary[0] != "BTCEUR")):
+                primary = symbol, bars, limits
+            emit("lightgbm", 10 + 70 * index / max(total_steps, 1), index, total_steps, name,
+                 from_date=iso(bars[0].start), to_date=iso(bars[-1].end))
+            sentiment = news if csv_path is not None else (*news, *market_sentiment(live_news, symbol))
+            result = evaluate(bars, limits, profile, directory, name=name, sentiment=sentiment,
+                              staging=None if archives else staging, risk=risk)
+            if source is not None:
+                historical_venues.add(source["venue"])
+                result["archive"] = source
+            evaluated.append(result)
             emit("lightgbm", 10 + 70 * (index + 1) / max(total_steps, 1), index + 1, total_steps, name)
 
+        if not evaluated:
+            raise ValueError("Keine EUR-Märkte mit ausreichend zusammenhängenden Tageskerzen verfügbar.")
         if train_all:
             from model_experiments import run_experiments
 
-            primary_symbol = "BTCEUR" if "BTCEUR" in dataset else next(iter(dataset))
-            primary_bars, primary_rules = dataset[primary_symbol]
-            step_base = len(dataset)
+            primary_symbol, primary_bars, primary_rules = primary
+            step_base = market_count
             exp_report = run_experiments(
                 primary_bars, primary_rules, directory,
                 market=primary_symbol, algorithm="both", staging=staging,
@@ -438,17 +484,17 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
         "profile": profile_id,
         "profile_label": profile["description"],
         "ts": finished_at,
-        "source": BINANCE if csv_path is None else "user_csv",
+        "source": "public_eur_daily_archives" if archives else BINANCE if csv_path is None else "user_csv",
         "scope": scope if csv_path is None else "user_csv",
         "data_from": data_from,
         "data_until": data_until,
         "realtime_window": realtime_window,
-        "venues_covered": list(venues_covered),
+        "venues_covered": sorted(historical_venues | set(venues_covered)) if archives else list(venues_covered),
         "models_trained": models_trained,
         "realtime_context": realtime_context,
         "deep_models": deep_models,
         "features": list(FEATURES),
-        "risk": asdict(Risk()),
+        "risk": asdict(risk),
         "initial_eur": 25,
         "markets": evaluated,
         "di_blocked_signals": sum(item.get("di_blocked_signals", 0) for item in evaluated),
@@ -459,6 +505,9 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
     }
     if orderbook_status is not None:
         report["orderbook"] = orderbook_status
+    if archives:
+        report["archive_training"] = {"coverage": archive_coverage, "planned": market_count,
+                                      "trained": len(evaluated), "markets": archive_markets}
 
     emit("cleanup", 96, total_steps, max(1, total_steps), None)
     report_filename = f"{profile_id}.json"
@@ -477,11 +526,14 @@ def main():
     parser.add_argument("--csv", type=Path)
     parser.add_argument("--rules", type=Path, help="JSON mit step, min_base und min_quote als Dezimalstrings")
     parser.add_argument("--sentiment", type=Path, help="JSONL aus der FinBERT-Pipeline für genau diesen Markt")
-    parser.add_argument("--scope", choices=("core", "all_markets", "orderbook"), default="core")
+    parser.add_argument("--scope", choices=SCOPES, default="core")
+    parser.add_argument("--market", action="append", help="Öffentliches EUR-Paar im scope full_history eingrenzen, z. B. BTCEUR")
     parser.add_argument("--all-models", action="store_true")
     parser.add_argument("--data-dir", type=Path, default=None)
     parser.add_argument("--live-quotes-stdin", action="store_true")
     args = parser.parse_args()
+    if args.market and (args.scope != "full_history" or args.csv):
+        parser.error("--market setzt --scope full_history voraus")
     rules = json.loads(args.rules.read_text(encoding="utf-8")) if args.rules else None
     news = ()
     if args.sentiment:
@@ -506,6 +558,7 @@ def main():
         train_all=args.all_models,
         data_dir=args.data_dir,
         live_quotes=live_quotes,
+        archive_symbols=args.market,
         progress=lambda event: print(json.dumps(event, ensure_ascii=False), flush=True),
     )
     print(json.dumps({

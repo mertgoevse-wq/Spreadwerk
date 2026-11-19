@@ -4,6 +4,10 @@ Starte Spreadwerk mit `Spreadwerk.cmd` (oder `python app.py --open`). Der Dienst
 
 ## KI-Anbieter, Rollenverteilung & Gateway-Presets
 
+Die Schnellrolle erhält eine kurze JSON-Aufgabe mit höchstens drei bereits geprüften Paper-Routen. Sie kann einen Index oder HOLD zurückgeben. Eine Präferenz gilt nur bei frischer, weiterhin zulässiger Route. Die Programmlogik entscheidet weiterhin lokal über Risiko und Paper-Ausführung. Der Trainer prüft abgeschlossene Berichte. Der Analyst beantwortet manuell angeforderte Marktanalysen. Die Anwendung übernimmt Vorschläge nicht als Modellgewichte oder Handelsregeln.
+
+Die automatische Nutzung verwendet verifizierbare lokale Modellpfade, ausgewiesene Gratismodelle oder eine explizite Budgetfreigabe. Die manuelle Trainer-Abfrage nutzt das zugewiesene Profil. Für die schnelle NVIDIA-Rolle kann Bolt E4B mit deaktiviertem Denken eingesetzt werden. Groq listet nur geeignete Chatmodelle und hat pro Konto unterschiedliche Zugriffsmöglichkeiten. [NVIDIA Bolt](https://build.nvidia.com/nvidia/nemotron-3.5-bolt-e4b/api) · [Groq-Modelle](https://console.groq.com/docs/models)
+
 Unter **KI-Anbieter** (`#providers`) im Dashboard verwaltet `provider_registry.py` mehrere Profile gleichzeitig mit Windows-DPAPI-verschlüsselter Schlüsselspeicherung (`data/provider_profiles.json`). Schlüssel können im Klartext eingegeben und über **Nur speichern (Schlüssel sichern)** (`activate=false`) auch dann verschlüsselt hinterlegt werden, wenn noch kein Modell ausgewählt ist (`key_set: true`, Anzeige `✓ API-Schlüssel sicher gespeichert`).
 
 | Preset / Anbieter | Standard-Basisadresse | Besonderheiten |

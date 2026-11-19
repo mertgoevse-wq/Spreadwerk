@@ -598,12 +598,13 @@ function renderTools() {
     byId("live-calibration").hidden = !liveRows.length;
     if (ai.configured) renderToolStatus("ai-status", ai.status);
     else present("ai-status", "Nicht eingerichtet", "muted");
-    setText("ai-provider", ai.configured && ai.provider ? [ai.provider, ai.model].filter(Boolean).join(" · ") : "Anbieter auswählen");
+    setText("ai-provider", ai.execution_role === "local_rules" ? "Lokale Regeln"
+        : [ai.execution_provider || ai.provider, ai.execution_model || ai.model].filter(Boolean).join(" · ") || "Anbieter auswählen");
     setText("ai-message", ai.message || (ai.configured ? "Die KI kann den Marktstand einordnen." : "Lokalen oder externen KI-Anbieter in der Konfigurationsdatei aktivieren."));
     byId("auto-button").setAttribute("aria-pressed", String(Boolean(ai.automatic)));
     const active = ["running", "loading", "queued"];
     byId("research-button").disabled = busy || !connected || active.includes(research.status);
-    byId("ai-button").disabled = busy || !connected || !ai.configured || active.includes(ai.status);
+    byId("ai-button").disabled = busy || !connected || !(ai.configured || ai.analyst_configured) || active.includes(ai.status);
     byId("auto-button").disabled = busy || !connected || !ai.configured;
 }
 
@@ -623,14 +624,17 @@ function renderAutopilot() {
     const live = (state.strategy || {}).live || {};
     const ai = state.ai || {};
     const enabled = Boolean(autopilot.enabled);
+    const historyRunning = history.status === "running";
+    const fullTraining = state.capabilities?.full_history === true;
     const current = autopilot.current || {};
     const progress = autopilot.progress || {};
     const button = byId("autopilot-button");
     if (button) {
-        button.dataset.running = String(enabled);
-        button.disabled = busy || !connected;
+        button.dataset.running = String(enabled || historyRunning);
+        button.disabled = busy || !connected || enabled || historyRunning;
     }
-    setText("autopilot-button-label", enabled ? "AUTOPILOT STOPPEN" : "AUTOPILOT STARTEN");
+    setText("autopilot-button-label", enabled || historyRunning ? "Training läuft"
+        : fullTraining ? "Training starten" : "Kerntraining starten");
     const statusText = autopilot.paused ? "Pausiert" : enabled ? (autopilot.state || "Bereit") : "Autopilot aus";
     if (byId("autopilot-status")) present("autopilot-status", statusText, toneForAutopilot(autopilot.state, enabled));
     setText("drawdown", Number.isFinite(account.max_drawdown_pct) ? decimal.format(account.max_drawdown_pct) + " %" : "–");
@@ -816,9 +820,8 @@ byId("run-button").addEventListener("click", () => {
     act("/api/run", { running }, running ? "Papierhandel gestartet." : "Papierhandel pausiert.");
 });
 byId("autopilot-button").addEventListener("click", () => {
-    const enabled = Boolean(state.autopilot && state.autopilot.enabled);
-    act("/api/autopilot", { action: enabled ? "stop" : "start", scope: "core", all_models: false, continuous: true },
-        enabled ? "Autopilot gestoppt." : "Autopilot gestartet.");
+    act("/api/autopilot", { action: "start", scope: state.capabilities?.full_history ? "full_history" : "core",
+        all_models: true, continuous: false }, "Training eingeplant.");
 });
 byId("swarm-run").addEventListener("click", () => {
     const stopping = ["QUEUED", "RUNNING"].includes(state.swarm.status);
@@ -835,6 +838,9 @@ byId("auto-button").addEventListener("click", () => {
 
 function updateNav() {
     const section = location.hash || "#overview";
+    const target = byId(section.slice(1));
+    for (let details = target?.parentElement?.closest("details"); details;
+        details = details.parentElement?.closest("details")) details.open = true;
     for (const link of document.querySelectorAll(".header-inner nav a")) {
         if (link.hash === section) link.setAttribute("aria-current", "location");
         else link.removeAttribute("aria-current");

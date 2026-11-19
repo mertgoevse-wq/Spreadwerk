@@ -34,6 +34,14 @@ CYCLE_JOBS = (
     ("report", "report", None, ("paper", "ai")),
     ("cleanup", "cleanup", "archive-staging", ("report",)),
 )
+ARCHIVE_TRAINING_JOBS = (
+    ("data", "data_check", None, ()),
+    ("train", "train", "archive-staging", ("data",)),
+    ("validate", "validate", None, ("train",)),
+    ("paper", "paper_evaluate", None, ("validate",)),
+    ("report", "report", None, ("paper",)),
+    ("cleanup", "cleanup", "archive-staging", ("report",)),
+)
 RESEARCH_FRESH_HOURS = 18
 TRAIN_TIMEOUT = 3 * 3600
 RESEARCH_TIMEOUT = 3 * 3600
@@ -84,6 +92,7 @@ class Autopilot:
         self.stop_event = Event()
         self.thread = None
         self.lock = Lock()
+        self.enable_lock = Lock()
         self._last_snapshot = 0.0
         self._cache = None
         self._cooldown_until = 0.0
@@ -108,20 +117,24 @@ class Autopilot:
             thread.join(timeout=8)
 
     def enable(self, *, scope="core", all_models=False, continuous=True):
-        if scope not in ("core", "all_markets", "orderbook"):
+        if scope not in ("core", "all_markets", "orderbook", "full_history"):
             raise ValueError("Unbekannter Trainingsumfang.")
-        self.queue.set_meta("enabled", True)
-        self.queue.set_meta("continuous", bool(continuous))
-        self.queue.set_meta("scope", scope)
-        self.queue.set_meta("all_models", bool(all_models))
-        self.queue.set_paused(False)
-        self._last_snapshot = 0.0
-        self.start_worker()
-        cycle = self.queue.latest_cycle()
-        if not cycle or self.queue.cycle_state(cycle["id"]) in ("READY", "FAILED", "IDLE"):
-            self.start_cycle(scope=scope, all_models=all_models, continuous=continuous)
-        self.queue.event(None, None, "info", "Autopilot gestartet.")
-        return self.snapshot()
+        with self.enable_lock:
+            cycle = self.queue.latest_cycle()
+            active = cycle and self.queue.cycle_state(cycle["id"]) not in ("READY", "FAILED", "IDLE")
+            if active and cycle["scope"] != scope and scope == "full_history":
+                raise RuntimeError("Ein anderer Trainingsauftrag läuft bereits.")
+            self.queue.set_meta("continuous", bool(continuous))
+            self.queue.set_meta("scope", scope)
+            self.queue.set_meta("all_models", bool(all_models))
+            self.queue.set_paused(False)
+            if not active:
+                self.start_cycle(scope=scope, all_models=all_models, continuous=continuous)
+            self.queue.set_meta("enabled", True)
+            self._last_snapshot = 0.0
+            self.start_worker()
+            self.queue.event(None, None, "info", "Autopilot gestartet.")
+            return self.snapshot()
 
     def disable(self, *, cancel=True):
         self.queue.set_meta("enabled", False)
@@ -159,7 +172,7 @@ class Autopilot:
         jobs = [{
             "key": key, "kind": kind, "resource": resource,
             "depends_on": list(deps), "payload": {"scope": scope, "all_models": bool(all_models)},
-        } for key, kind, resource, deps in CYCLE_JOBS]
+        } for key, kind, resource, deps in (ARCHIVE_TRAINING_JOBS if scope == "full_history" else CYCLE_JOBS)]
         cycle_id, _ = self.queue.create_cycle(scope, bool(all_models), bool(continuous), jobs)
         self.queue.update_cycle(cycle_id, "RUNNING")
         self._last_snapshot = 0.0

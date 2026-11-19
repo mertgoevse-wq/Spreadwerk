@@ -10,6 +10,7 @@ FEATURES = (
 )
 SELL, HOLD, BUY = range(3)
 LABELS = ("SELL", "HOLD", "BUY")
+LIVE_SYMBOLS = ("BTC", "ETH", "SOL")
 MISSING = float("nan")
 
 

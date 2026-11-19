@@ -131,6 +131,23 @@ class SwarmEvaluatorTests(TestCase):
         self.assertGreater(len(result["holdout_selection"]), 0)
         self.assertEqual(result["holdout"], [])
         self.assertNotIn("final_holdout", result["baselines"])
+        self.assertNotIn("final_holdout_stress", result["baselines"])
+
+    def test_frozen_finalists_and_their_baselines_are_replayed_at_stressed_costs(self):
+        result = evaluate_swarm(bars_for_test(400), RULES, candidate_count=240,
+                                finalist_count=12, holdout_count=3, capitals=(25, 25_000))
+        self.assertEqual(result["status"], "COMPLETE")
+        self.assertEqual(result["stress_costs"]["fee_bps"], 160)
+        self.assertEqual(result["stress_costs"]["slippage_bps"], 20)
+        self.assertEqual([row["key"] for row in result["holdout"]], result["holdout_selection"])
+        base = result["baselines"]["final_holdout"]["25000"]
+        stress = result["baselines"]["final_holdout_stress"]["25000"]
+        self.assertEqual(stress["cash"]["ending_eur"], base["cash"]["ending_eur"])
+        self.assertLess(stress["passive"]["ending_eur"], base["passive"]["ending_eur"])
+        for row in result["holdout"]:
+            outcome = row["stress_results"]["25000"]
+            self.assertAlmostEqual(outcome["over_passive_eur"],
+                                   outcome["ending_eur"] - stress["passive"]["ending_eur"], places=7)
 
     def test_screen_budget_and_unavailable_book_families_are_reported(self):
         result = evaluate_swarm(bars_for_test(520), RULES, candidate_count=100,

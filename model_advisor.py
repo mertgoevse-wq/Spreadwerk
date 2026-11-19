@@ -2,6 +2,7 @@
 import json
 import os
 import re
+from dataclasses import replace
 
 from providers import ProviderError, chat_completion, contains_api_key
 
@@ -56,6 +57,30 @@ def advice(config, context):
     except ValueError:
         raise ProviderError("Modellantwort fehlt oder hat kein gültiges Aktionsformat.") from None
     return action, message
+
+
+def select_paper_route(config, routes):
+    """Bound a model to the already executable route indices of this snapshot."""
+    if not routes:
+        return "HOLD", "Keine zulässige Paper-Route."
+    payload = [[row["symbol"], row["buy"], row["sell"], row["net_bps"]] for row in routes]
+    result = chat_completion(replace(config, timeout=min(config.timeout, 3.0)), [
+        {"role": "system", "content": (
+            'Wähle eine Paper-Arbitrageroute. Nur JSON {"index":0}. Index ab 0, -1 für HOLD. '
+            'Jede Zeile enthält Symbol, Kaufort, Verkaufsort, Nettoabstand in Basispunkten.')},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))},
+    ], max_tokens=64)
+    try:
+        response = json.loads(result)
+        if (type(response) is not dict or response.keys() != {"index"}
+                or type(response["index"]) is not int or not -1 <= response["index"] < len(routes)):
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ProviderError("Schnellauswahl lieferte keinen gültigen Routenindex.") from None
+    index = response["index"]
+    if index == -1:
+        return "HOLD", "Die Schnellauswahl wartet auf eine bessere Paper-Route."
+    return "BUY_SELL", "Schnellauswahl für eine geprüfte Paper-Route.", tuple(payload[index][:3])
 
 
 def training_review(config, summary) -> dict:

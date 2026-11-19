@@ -3,7 +3,9 @@ import inspect
 import json
 import os
 from collections import deque
-from datetime import datetime
+from datetime import UTC, datetime
+from importlib.util import find_spec
+from math import isfinite
 from pathlib import Path
 from queue import Empty, Full, Queue
 import subprocess
@@ -12,11 +14,14 @@ import sys
 from threading import Event, Lock, Thread
 import time
 
+from news_feed import (MAX_BATCH, MAX_NEWS_AGE, MAX_PENDING, MAX_SCORE_ROWS, NEWS_POLL_SECONDS, SCORE_FILE,
+                       NewsFeeds, NewsScore, market_sentiment, read_news_scores, write_news_scores)
+from model_features import LIVE_SYMBOLS
 from research_staging import ArchiveStaging
 
 
 ROOT = Path(__file__).resolve().parent
-VALID_SCOPES = ("core", "all_markets", "orderbook")
+VALID_SCOPES = ("core", "all_markets", "orderbook", "full_history")
 VALID_FINBERT_LABELS = frozenset({"positive", "neutral", "negative"})
 
 
@@ -97,6 +102,14 @@ class ModelServices:
         self.history = {"status": "idle", "ledger": []}
         self.sentiment = {"status": "idle"}
         self.news = deque(maxlen=32)
+        self.news_thread = None
+        self.news_busy = False
+        self.news_paused = Event()
+        self.news_wake = Event()
+        if os.environ.get("SPREADWERK_NEWS", "1") == "0":
+            self.news_paused.set()
+        self.news_scores = read_news_scores(self.output / SCORE_FILE)
+        self.news_view = {"status": "idle", "sources": {}, "scored": 0, "checked_at": None}
         self._read_report()
 
     def _read_json(self, filename):
@@ -143,9 +156,15 @@ class ModelServices:
         self.history["ledger"] = self._read_ledger(10)
 
     def start(self):
-        if self.live_thread is None and ml_python() != sys.executable:
+        if self.live_thread is None and (ml_python() != sys.executable or find_spec("lightgbm")):
             self.live_thread = Thread(target=self._live, daemon=True, name="ml-shadow")
             self.live_thread.start()
+        if self.news_thread is None:
+            if ml_python() != sys.executable or (find_spec("torch") and find_spec("transformers")):
+                self.news_thread = Thread(target=self._news_loop, daemon=True, name="ml-news")
+                self.news_thread.start()
+            else:
+                self.news_view["status"] = "model_unavailable"
 
     @staticmethod
     def _start_child(script, *args, **options):
@@ -196,11 +215,21 @@ class ModelServices:
             return
         self.last_sec = second
         quotes = list(frame)
-        quote = next((row for row in quotes if row.get("venue") == "Binance" and row.get("symbol") == "BTC"), {})
+        by_symbol = {row.get("symbol"): row for row in quotes if row.get("venue") == "Binance"}
         with self.lock:
-            news = tuple(self.news)
-        data = {"second": second, "sentiment": news, "multi_venue_quotes": len(quotes)}
-        data.update({key: quote[key] for key in ("source_ts", "bid", "ask", "bid_size", "ask_size") if key in quote})
+            manual = tuple(self.news)
+            automatic = self.news_scores if not self.news_paused.is_set() else ()
+        markets = {}
+        for symbol in LIVE_SYMBOLS:
+            quote = by_symbol.get(symbol, {})
+            scoped = tuple((item.available_at, item.score, item.confidence)
+                           for item in market_sentiment(automatic, symbol, now=second))
+            markets[symbol] = {
+                "second": second, "sentiment": (manual if symbol == "BTC" else ()) + scoped,
+                "multi_venue_quotes": len(quotes),
+                **{key: quote[key] for key in ("source_ts", "bid", "ask", "bid_size", "ask_size") if key in quote},
+            }
+        data = {**markets["BTC"], "markets": markets}
         try:
             self.live_queue.put_nowait(data)
         except Full:
@@ -326,6 +355,7 @@ class ModelServices:
                 live.update(status="waiting", action="HOLD")
             history = dict(self.history)
             sentiment = dict(self.sentiment)
+            sentiment["news"] = self._news_status(time.time())
         if live.get("ts") and time.time() - self._last_live_write > 60:
             self._last_live_write = time.time()
             try:
@@ -338,9 +368,124 @@ class ModelServices:
                 pass
         return {"history": history, "live": live, "sentiment": sentiment}
 
+    def _news_status(self, now):
+        paused = self.news_paused.is_set()
+        return {**self.news_view, "paused": paused,
+                "status": "paused" if paused else self.news_view["status"],
+                "active_scores": sum(0 <= now - item.available <= MAX_NEWS_AGE for item in self.news_scores)
+                if not paused else 0}
+
+    def set_news_paused(self, paused):
+        if type(paused) is not bool:
+            raise ValueError("Nachrichtenstatus muss ein Wahrheitswert sein.")
+        with self.lock:
+            if paused:
+                self.news_paused.set()
+            else:
+                self.news_paused.clear()
+            result = self._news_status(time.time())
+        self.news_wake.set()
+        return result
+
+    def _news_cancelled(self):
+        return self.stopped.is_set() or self.news_paused.is_set()
+
+    def _news_loop(self):
+        feeds, pending = NewsFeeds(), {}
+        while not self.stopped.is_set():
+            self.news_wake.clear()
+            if not self.news_paused.is_set():
+                self._poll_news(feeds, pending)
+            self.news_wake.wait(NEWS_POLL_SECONDS)
+
+    def _poll_news(self, feeds, pending):
+        stories, sources = feeds.collect(now=time.time(), cancelled=self._news_cancelled)
+        now = time.time()
+        with self.lock:
+            self.news_view.update(sources=sources, checked_at=now)
+            archive = self.news_scores
+            if self._news_cancelled():
+                return
+            seen = {item.digest for item in archive}
+            pending.update((item.digest, item) for item in stories if item.digest not in seen)
+            ranked = sorted((item for item in pending.values() if 0 <= now - item.published <= MAX_NEWS_AGE),
+                            key=lambda item: item.published, reverse=True)[:MAX_PENDING]
+            pending.clear()
+            pending.update((item.digest, item) for item in ranked)
+            if not pending:
+                connected = any(status in ("ok", "unchanged") for status in sources.values())
+                self.news_view["status"] = "ready" if connected else "source_unavailable"
+                return
+            if self.sentiment["status"] == "running" or self.sentiment_proc is not None:
+                self.news_view["status"] = "waiting"
+                return
+            self.news_busy = True
+            self.news_view["status"] = "scoring"
+        try:
+            state, fresh = self._score_news(ranked[:MAX_BATCH])
+            with self.lock:
+                self.news_view["status"] = state
+            if not fresh or self._news_cancelled():
+                return
+            try:
+                combined = write_news_scores(self.output / SCORE_FILE, archive + fresh, now=time.time())
+            except OSError:
+                # A locked disk must not block the live consumer or cause repeat inference.
+                combined = (archive + fresh)[-MAX_SCORE_ROWS:]
+                with self.lock:
+                    self.news_view["status"] = "cache_unavailable"
+            for item in fresh:
+                pending.pop(item.digest, None)
+            with self.lock:
+                self.news_scores = combined
+                self.news_view["scored"] += len(fresh)
+        finally:
+            with self.lock:
+                self.news_busy = False
+
+    def _score_news(self, stories):
+        child = None
+        try:
+            self.output.mkdir(parents=True, exist_ok=True)
+            local_model = self.output / "finbert-local"
+            args = ["--live-batch"]
+            if (local_model / "validation.json").is_file():
+                args.extend(("--model", local_model))
+            request = [{"text": story.text, "published_at": datetime.fromtimestamp(story.published, UTC).isoformat()}
+                       for story in stories]
+            with (self.output / "finbert-news.log").open("w", encoding="utf-8") as log:
+                child = self._spawn("sentiment_proc", "sentiment_worker.py", *args,
+                                    stdin=PIPE, stdout=PIPE, stderr=log)
+                if child is None:
+                    return "idle", ()
+                output, _ = child.communicate(json.dumps(request) + "\n", timeout=120)
+            if child.returncode != 0:
+                return "error", ()
+            result = json.loads(output)
+            if result.get("status") == "model_unavailable":
+                return "model_unavailable", ()
+            if result.get("status") != "complete" or len(result["scores"]) != len(stories):
+                raise ValueError("Invalid FinBERT batch.")
+            available = time.time()
+            fresh = []
+            for story, rating in zip(stories, result["scores"]):
+                score, confidence = rating["score"], rating["confidence"]
+                if (not all(type(value) in (float, int) and isfinite(value) for value in (score, confidence))
+                        or not -1 <= score <= 1 or not 0 <= confidence <= 1):
+                    raise ValueError("Invalid FinBERT score.")
+                fresh.append(NewsScore(story.digest, story.source, story.published, available,
+                                       story.symbols, score, confidence))
+            return "ready", tuple(fresh)
+        except (AttributeError, KeyError, OSError, OverflowError, TypeError, ValueError, TimeoutExpired):
+            return "error", ()
+        finally:
+            self._terminate(child)
+            with self.lock:
+                self.sentiment_proc = None
+
     def request_sentiment(self, text):
         with self.lock:
-            if self.stopped.is_set() or self.sentiment["status"] == "running":
+            if self.stopped.is_set() or self.news_busy or self.sentiment_proc is not None or self.sentiment["status"] == "running":
                 return False
             self.sentiment = {"status": "running"}
             self.sentiment_thread = Thread(target=self._sentiment, args=(text,), daemon=True, name="ml-sentiment")
@@ -373,7 +518,7 @@ class ModelServices:
         """Validate a labeled corpus and launch FinBERT CPU fine-tuning in a staging-cleaned worker."""
         validated, summary = validate_finbert_corpus(items)
         with self.lock:
-            if self.stopped.is_set() or self.sentiment["status"] == "running":
+            if self.stopped.is_set() or self.news_busy or self.sentiment_proc is not None or self.sentiment["status"] == "running":
                 return False
             self.sentiment = {"status": "running", "mode": "fine_tune", **summary}
             self.sentiment_thread = Thread(
@@ -444,9 +589,10 @@ class ModelServices:
 
     def stop(self):
         self.stopped.set()
+        self.news_wake.set()
         with self.lock:
             children = self.train_proc, self.live_proc, self.sentiment_proc
-            threads = self.train_thread, self.live_thread, self.sentiment_thread
+            threads = self.train_thread, self.live_thread, self.sentiment_thread, self.news_thread
         for child in children:
             self._terminate(child)
         for thread in threads:

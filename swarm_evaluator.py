@@ -351,6 +351,7 @@ def evaluate_swarm(bars, rules, *, candidate_count=100_001, capitals=CAPITALS,
             "execution": "Signal am vorherigen Schluss, simulierte Ausführung am nächsten beobachteten Open mit Mindestorder und Rundung.",
             "spot_grid": "Eine Tranche zwischen benachbarten ATR-Grid-Stufen, ohne ruhende Limits oder Intrabar-Fills. Grid und reguläre Verkäufe prüfen die Kosten für Kauf und Verkauf. Risikoausstiege bleiben aktiv.",
             "liquidity": "Fixe Slippage; Kerzen belegen weder Auftragstiefe noch verfügbare Stückzahl am Open.",
+            "cost_stress": "Im Abschlusstest werden die eingefrorenen Kandidaten und ihre Baselines mit doppelten Gebühren und doppelter Slippage, jeweils mindestens 20 Basispunkten, erneut ausgewertet. Die Auswahl und die Basiskriterien bleiben unverändert.",
             "terminal_equity": "Offene Positionen zum letzten Schluss nach geschätzten Verkaufskosten bewertet. Kein angenommener Schlussverkauf.",
             "capital": "Jeder Abschnitt und jedes Kapital starten mit eigenem Cash; passives Halten investiert bis zu 100 %.",
         },
@@ -493,19 +494,31 @@ def evaluate_swarm(bars, rules, *, candidate_count=100_001, capitals=CAPITALS,
         final_features = _Features(np, bars, *holdout)
         baseline = _baselines(bars, holdout, rules, risk, capitals, cancel)
         report["baselines"]["final_holdout"] = baseline
+        stress_risk = replace(risk,
+                              fee_bps=min(9_999, max(20, 2 * risk.fee_bps)),
+                              slippage_bps=min(9_999, max(20, 2 * risk.slippage_bps)))
+        stress_floor = _cost_floor(stress_risk)
+        stress_baseline = _baselines(bars, holdout, rules, stress_risk, capitals, cancel)
+        report["stress_costs"] = asdict(stress_risk)
+        report["baselines"]["final_holdout_stress"] = stress_baseline
         for row in selected:
             check_cancel()
             candidate = candidates[row["key"]]
             actions = final_features.actions(candidate, cost_floor)
+            grid = candidate.family == "spot_grid"
             results = _capital_results(bars, actions, holdout, rules, risk, capitals, baseline, cancel,
-                                       enforce_grid_floor=candidate.family == "spot_grid")
+                                       enforce_grid_floor=grid)
+            stress_actions = final_features.actions(candidate, stress_floor) if grid else actions
+            stress_results = _capital_results(bars, stress_actions, holdout, rules, stress_risk, capitals,
+                                              stress_baseline, cancel, enforce_grid_floor=grid)
             evidence = {
                 key: all(period["beats_all_baselines_with_closed_trade"] and period["realized_net_pnl_eur"] > 0
                          for period in
                          (row["train"][key], row["validation"][key], result))
                 for key, result in results.items()
             }
-            report["holdout"].append({**candidate.describe(), "results": results, "paper_evidence": evidence})
+            report["holdout"].append({**candidate.describe(), "results": results, "stress_results": stress_results,
+                                      "paper_evidence": evidence})
             counts["holdout_evaluated"] += 1
             families[candidate.family]["holdout_evaluated"] += 1
             emit("holdout", counts["holdout_evaluated"], len(selected),

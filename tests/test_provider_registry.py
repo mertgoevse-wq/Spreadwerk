@@ -129,11 +129,31 @@ class RegistryTests(unittest.TestCase):
                          {"community/model:free", "kilo-auto/free", "community/model-zero"})
 
     def test_groq_only_recommends_fast_model_when_returned_by_catalog(self):
-        catalog = [{"id": "openai/gpt-oss-20b"}, {"id": "llama-3.1-8b-instant"}]
+        catalog = [{"id": "openai/gpt-oss-20b"}, {"id": "llama-3.1-8b-instant"},
+                   {"id": "whisper-large-v3"}, {"id": "canopylabs/orpheus-v1-english"},
+                   {"id": "openai/gpt-oss-safeguard-20b"}, {"id": "chat-offline", "active": False}]
         with patch("provider_registry.fetch_models", return_value=catalog):
             models = self.registry.discover({"preset": "groq", "api_key": "test-token"})["models"]
+        self.assertEqual({m["id"] for m in models}, {"openai/gpt-oss-20b", "llama-3.1-8b-instant"})
         self.assertEqual({m["id"] for m in models if m.get("recommended")}, {"openai/gpt-oss-20b"})
         self.assertFalse(any(m.get("free") for m in models))
+
+    def test_strict_roles_never_fall_through_to_active_profile_or_analyst(self):
+        local = self.registry.save({"preset": "ollama", "model": "qwen3:0.6b", "activate": True, "role": "analyst"})
+        self.assertIsNotNone(self.registry.role_config("fast_decision")[1])
+        self.assertEqual(self.registry.role_config("fast_decision", assigned_only=True), ("off", None))
+        self.assertEqual(self.registry.trainer_configs(assigned_only=True), [])
+        self.registry.set_role("trainer", local["id"])
+        self.assertEqual(len(self.registry.trainer_configs(assigned_only=True)), 1)
+        self.assertIsNotNone(self.registry.role_config("analyst", assigned_only=True)[1])
+
+    def test_editing_a_ready_profile_preserves_an_explicitly_cleared_role(self):
+        profile = self.registry.save({"preset": "ollama", "model": "qwen3.5:2b"})
+        self.assertEqual(profile["roles"], ["fast_decision"])
+        self.registry.set_role("fast_decision", None)
+        updated = self.registry.save({"id": profile["id"], "label": "Lokaler Anbieter"})
+        self.assertEqual(updated["roles"], [])
+        self.assertIsNone(self.registry.snapshot()["roles"]["fast_decision"])
 
     def test_remove_active_profile(self):
         profile = self.registry.save({"preset": "ollama", "model": "tiny-chat", "activate": True})

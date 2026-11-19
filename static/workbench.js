@@ -361,7 +361,11 @@ byId("strategy-run")?.addEventListener("click", () =>
     act("/api/strategy", {
         scope: byId("strategy-scope")?.value || "all_markets",
         all_models: true,
-    }, "Einklick-Training für alle KI-Modelle gestartet."));
+    }, "Training eingeplant."));
+byId("news-toggle")?.addEventListener("click", () => {
+    const paused = !state?.strategy?.sentiment?.news?.paused;
+    act("/api/sentiment/news", { paused }, paused ? "Nachrichten pausiert." : "Nachrichten aktiv.");
+});
 byId("sentiment-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const text = byId("sentiment-text").value.trim();
@@ -401,13 +405,27 @@ function showStrategy(work) {
     const deep = report?.deep_models || history.experimental;
     const obReport = history.orderbook || report?.orderbook;
     const isRunning = history.status === "running";
+    const isQueued = state?.autopilot?.enabled && !isRunning;
+    const ambient = sentiment.news;
+    const newsButton = byId("news-toggle");
+    if (newsButton) {
+        newsButton.disabled = busy || !connected || state?.capabilities?.ambient_news !== true;
+        newsButton.textContent = ambient?.paused ? "Nachrichten fortsetzen" : "Nachrichten pausieren";
+        setText("news-status", ambient?.paused ? "Pausiert" : ambient?.status || "—");
+    }
 
-    button.disabled = !connected || busy || isRunning;
+    button.disabled = !connected || busy || isRunning || isQueued;
     const scopeSelect = byId("strategy-scope");
-    if (scopeSelect) scopeSelect.disabled = !connected || busy || isRunning;
+    if (scopeSelect) {
+        scopeSelect.disabled = !connected || busy || isRunning || isQueued;
+        const archived = scopeSelect.querySelector('option[value="full_history"]');
+        archived.disabled = state?.capabilities?.full_history !== true;
+        if (archived.disabled && scopeSelect.value === archived.value) scopeSelect.value = "all_markets";
+    }
 
     const status = isRunning
         ? (history.message || "Einklick-Training für alle KI-Modelle läuft …")
+        : isQueued ? state?.autopilot?.current?.message || "Training wartet."
         : history.status === "error"
             ? (history.message || "Trainingslauf fehlgeschlagen.")
             : report?.qualified
@@ -425,6 +443,7 @@ function showStrategy(work) {
             const phases = {
                 discovering: "Märkte & Börsen werden ermittelt",
                 fetching: "Historische Marktdaten werden geladen",
+                archive: "Öffentliche Tagesdaten werden geladen",
                 lightgbm: "LightGBM Walk-Forward-Training",
                 lstm: "PyTorch LSTM Zeitreihen-Training",
                 ppo: "FinRL / PPO Reinforcement Learning",
@@ -451,7 +470,9 @@ function showStrategy(work) {
             const stepText = Number.isFinite(progress?.total) && progress.total > 0
                 ? decimal.format(progress.completed || 0) + " / " + decimal.format(progress.total) + " Schritte"
                 : "";
-            const detailText = [stepText, progress?.current_market, progress?.detail || progress?.message]
+            const period = progress?.from_date && progress?.to_date
+                ? `${progress.from_date.slice(0, 10)} bis ${progress.to_date.slice(0, 10)}` : "";
+            const detailText = [stepText, progress?.current_market, period, progress?.detail || progress?.message]
                 .filter(Boolean).join(" · ") || history.message || "Temporäre Rohdaten werden laufend im Staging-Ordner bereinigt.";
             const detailEl = byId("strategy-progress-detail");
             if (detailEl && detailEl.textContent !== detailText) detailEl.textContent = detailText;
