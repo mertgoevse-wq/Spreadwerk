@@ -1,6 +1,6 @@
 # Projektkarte (automatisch erzeugt)
 
-Stand: 2026-11-19T22:32:36+00:00 · 83 Module · 143 Import-Kanten · 32 API-Pfade · 37 Testdateien.
+Stand: 2026-11-19T22:38:53+00:00 · 85 Module · 146 Import-Kanten · 33 API-Pfade · 38 Testdateien.
 
 Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 
@@ -8,7 +8,7 @@ Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 
 | Datei | Zeilen | Klassen | zentrale Funktionen |
 |---|---:|---|---|
-| `app.py` | 1661 | Application, Server, Handler | numeric, ai_config, load_settings, open_running_dashboard, available_sample_day, _extract_message_text, _parse_agent_command, _finite_or_none |
+| `app.py` | 1664 | Application, Server, Handler | numeric, ai_config, load_settings, open_running_dashboard, available_sample_day, _extract_message_text, _parse_agent_command, _finite_or_none |
 | `autopilot.py` | 782 | JobCancelled, Autopilot | _read_json, _report_fresh |
 | `desktop.py` | 230 | WindowHandler | is_running_spreadwerk, dashboard, window_profile, initial_window_size, show_window, keep_browser_session, main |
 | `model_services.py` | 778 | ModelServices | ml_python, _parse_iso_ts, validate_finbert_corpus |
@@ -18,7 +18,7 @@ Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 
 ## API-Pfade
 
-`/api/ai`, `/api/allocation`, `/api/autopilot`, `/api/autopilot/cancel`, `/api/autopilot/report`, `/api/catalog`, `/api/champions`, `/api/lifecycle`, `/api/live-gate`, `/api/optimize`, `/api/pipeline`, `/api/providers`, `/api/providers/`, `/api/providers/models`, `/api/providers/prepare`, `/api/providers/remove`, `/api/providers/role`, `/api/providers/save`, `/api/qualification`, `/api/research`, `/api/research/cancel`, `/api/research/report`, `/api/router`, `/api/run`, `/api/sentiment`, `/api/sentiment/news`, `/api/state`, `/api/strategy`, `/api/strategy/cancel`, `/api/strategy/coach`, `/api/swarm`, `/api/universe`
+`/api/ai`, `/api/allocation`, `/api/autopilot`, `/api/autopilot/cancel`, `/api/autopilot/report`, `/api/catalog`, `/api/champions`, `/api/lifecycle`, `/api/live-gate`, `/api/optimize`, `/api/pipeline`, `/api/providers`, `/api/providers/`, `/api/providers/models`, `/api/providers/prepare`, `/api/providers/remove`, `/api/providers/role`, `/api/providers/save`, `/api/qualification`, `/api/research`, `/api/research/cancel`, `/api/research/report`, `/api/router`, `/api/run`, `/api/sentiment`, `/api/sentiment/news`, `/api/state`, `/api/strategy`, `/api/strategy/cancel`, `/api/strategy/coach`, `/api/swarm`, `/api/universe`, `/api/universe/broad`
 
 ## Dokumente
 

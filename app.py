@@ -23,6 +23,7 @@ from uuid import uuid4
 
 from allocator import compute_allocation
 from arbitrage import WATCH_FEES_BPS, PaperArbitrage
+import broad_universe
 from autopilot import Autopilot
 import openclaw_bridge
 import openclaw_mcp
@@ -1529,6 +1530,8 @@ class Handler(BaseHTTPRequestHandler):
             with self.server.application.lock:
                 frame = dict(self.server.application.frame)
             self._json(200, self.server.application.autopilot.universe.snapshot(frame))
+        elif self.path == "/api/universe/broad":
+            self._json(200, broad_universe.snapshot(self.server.application.data_dir))
         elif self.path == "/api/champions":
             self._json(200, self.server.application.autopilot.champions.summary())
         elif self.path == "/api/lifecycle":

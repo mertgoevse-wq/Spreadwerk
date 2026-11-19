@@ -19,6 +19,10 @@ Nach größeren Änderungen `python tools/project_graph.py` ausführen und die P
       `research.lock`; Labels aus echter Kursreaktion (30 min, 20 bp) statt Modell-Scores.
       Das lokale `finbert-local` wird für neue Live- und manuelle Scores verwendet.
 - [ ] **Live-Abnahme FinBERT**: 30 Reaktionslabels sammeln und Manifest/Accuracy prüfen.
+- [x] **Breites Universum**: `broad_universe.py` + `GET /api/universe/broad`; 400 liquide
+      EUR-/USDT-/USDC-Märkte, EUR-Umrechnung. USDT/USDC sind Research, keine EUR-Ausführung.
+- [ ] **Breite Ausführung**: USDT/USDC-Paper-Ausführung mit USDT-Bestand und FX-Pfad; erst
+      nach Liquiditäts-/Kostenprüfung. Bis dahin bleiben nur EUR-Märkte handelbar.
 - [ ] **Bot-Netzwerk**: freie Provider als Research-/Risiko-/Trainer-/Kritiker-Rat,
       JSONL-Bus, Mehrheitsentscheid, keine Orderberechtigung. Siehe `docs/ROADMAP.md`.
 - [ ] **FinBERT-Labels prüfen**: Pseudo-Labels sind Modell-Destillation, kein Goldstandard.

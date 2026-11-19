@@ -107,6 +107,17 @@ Holdout- und Stressprüfungen.
 5. **Kontextkarte:** `docs/PROJECT_GRAPH.json` wird von `tools/project_graph.py` aus Modulen,
    Importen, API-Pfaden, Tests und Dokumenten erzeugt.
 
+## Zweiter Korpus: 100 zusätzliche Kandidaten
+
+`docs/video_research_2026_11b_manifest.csv` enthält 100 neue, nach sichtbaren Aufrufen
+sortierte Kandidaten aus zwölf Suchen (AI Trading Bot 2026, FinRL, FinBERT, LightGBM,
+Risiko, Walk-Forward, Arbitrage, Prognose). Spitzenreiter: „How I Develop Trading
+Strategies“ (663k Aufrufe), „I made an AI learn Stock Market Patterns“ (350k). Die
+Transkript-Abrufe wurden am 19. November mehrfach versucht; YouTube antwortete mit
+`IpBlocked`/`NoTranscriptFound` (429). Es wird deshalb **nicht** behauptet, diese 100
+seien bereits gelesen. Der nächste Abruf erfolgt nach Abkühlung der Quote mit yt-dlp und
+alternativen Sprachspuren; Roh texte bleiben unter `data/video_transcripts/`.
+
 ## Grenzen
 
 - Die Videos sind Eigenberichte; keine der gezeigten Renditen wurde unabhängig geprüft.

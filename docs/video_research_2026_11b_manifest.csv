@@ -1,0 +1,101 @@
+rank;video_id;title;duration_seconds;views;query
+1;NLBXgSmRBgU;How I Develop Trading Strategies | Permutation Tests and Trading Strategy Development with Python;1314;663201;algorithmic trading risk management
+2;0yNfaixWyf4;I made an AI learn Stock Market Patterns;986;350100;machine learning price prediction crypto
+3;zzp95BKhd9E;SEC Boosts Crypto Sentiment!🔥Market Turnaround?🚀;966;275964;news sentiment crypto trading
+4;V2l7cZxUpQs;My AI Stock Predictor Just Got Smarter;406;218996;machine learning price prediction crypto
+5;pliyHuME5J0;Best Crypto Trading Bots 2026? (My Trading Bot Results);1274;217177;crypto trading bot Python 2026
+6;lhrCz6t7rmQ;LSTM Top Mistake In Price Movement Predictions For Trading;588;150994;machine learning price prediction crypto
+7;Gngbk6MBGgg;Sentiment Eruption!💥Crypto Market Update🔥;530;145722;news sentiment crypto trading
+8;NCNXbAFbWn8;A machine learning approach to stock trading | Richard Craib and Lex Fridman;727;141416;LightGBM trading strategy
+9;GFSiL6zEZF0;Predicting Crypto Prices in Python;1891;137794;machine learning price prediction crypto
+10;ib-XMy-d_2I;Crypto’s Next Phase Is Bigger Than Bitcoin;408;124818;news sentiment crypto trading
+11;1l7xWU-BU3w;If I Started Algo Trading in 2026, This Is What I'd do;1479;115733;crypto trading bot Python 2026
+12;gJLKVsIqiTE;How To Actually Build an AI Trading Bot With Claude (3 Hour Course);11272;106127;crypto trading bot Python 2026
+13;B0OPP-OVZhw;How to Build a Trading Bot in Python | Full Algorithmic Trading Tutorial;1457;101394;crypto trading bot Python 2026
+14;4BaMwwJeKEA;Risk Management Backtested for Algorithmic Trading in Python (7-Year Backtest);787;98950;algorithmic trading risk management
+15;Ec1TVzF0S4I;MASTER AI Trading Bots in 61 Minutes (Claude + TradingView);3689;95429;AI trading bot 2026
+16;J3VEniAKg5A;Build a Python Trading Bot for Algorithmic Trading Using AI | Full Tutorial;2295;95009;crypto trading bot Python 2026
+17;2WRl3_yFlEs;I Built an INSANE AI Trading Bot With Grok Bot + TradingView (Full Guide);1181;89427;AI trading bot 2026
+18;aiFpAl3mgGk;Can AI Predict Tomorrow’s Stock Price? | Python LSTM Stock Predictor;486;85434;machine learning price prediction crypto
+19;K15KVuNvk9s;How to Build a Crypto Trading Bot with Python on Binance Testnet;1026;80264;crypto trading bot Python 2026
+20;rnk-u1Wcn2A;The Only Day Trading Strategy I Couldn't Break;625;76460;LightGBM trading strategy
+21;G5Mx7yYdEhE;Ethereum Future Price Prediction;1329;69520;machine learning price prediction crypto
+22;uDFZsIqHjT4;GPT: KAMA Scalping Strategy in Python Makes 795%;1241;65855;LightGBM trading strategy
+23;lC0EK8RCwxk;Why Crypto Is Betting Big On AI Agents;325;61403;news sentiment crypto trading
+24;TF2Nx_ifmrU;Predict Bitcoin Prices With Machine Learning And Python [W/Full Code];2956;57728;machine learning price prediction crypto
+25;iW8NtsjTfN0;I Built an AI Bot That Reads Market News and Predicts Sentiment Instantly [Free Python Script];520;53753;FinBERT news sentiment trading
+26;_tv9Cw252wA;I Spent $11,000 Building an AI Trading Bot...;827;49554;crypto trading bot Python 2026
+27;IJ50ew8wi-0;Stock Price Prediction in Python with PyTorch - Full Tutorial;2426;46705;machine learning price prediction crypto
+28;ijHKGWl63fA;How to Build an AI Trading Bot with Claude in 2026 – Crypto Trading with AI (Full Tutorial);446;42598;AI trading bot 2026
+29;RsZAcYDbSPI;AI Trading Bot From Claude — $3,037/Day (Copy & Paste Method);407;40854;AI trading bot 2026
+30;-PWyM6adiIE;How to create a profitable crypto arbitrage bot in 2026;732;39783;crypto trading bot Python 2026
+31;7c2PCTVkxD8;AI Trading Bot From ChatGPT: I Tested It for 24 Hours (Full Guide);472;38888;AI trading bot 2026
+32;7aJfXQfBo4U;Real Test of AI Trading Bot for Pocket Option 2026 | Binary Options Strategy;202;36461;AI trading bot 2026
+33;ZSGJjtM-5jA;FinRL: A Deep Reinforcement Learning Library for Automated Trading in Quantitative Finance;301;34329;FinRL reinforcement learning trading
+34;Dkn5T2l12SA;I Tested AI Trading Bot for Pocket Option 2026 | Binary Options Strategy;218;28679;AI trading bot 2026
+35;EeoCcjPuJwE;Financial Text Sentiment Analysis in Python;1451;27336;FinBERT news sentiment trading
+36;T0Vx7I7kKBg;Why Bitcoin Just Crashed (And What Comes Next);1146;25034;news sentiment crypto trading
+37;mfWJkm_p3kQ;URGENT: Mark This Date… Bitcoin Investors Are Not Ready;2085;22067;news sentiment crypto trading
+38;FxpXrtVRMxc;Claude AI Trading: How to Make an AI Trading Bot (Full AI Agent Build);359;21764;AI trading bot 2026
+39;A2Xf8YgFdko;What is LightGBM? A quick and easy introduction;117;21280;LightGBM trading strategy
+40;WBZ_Vv-iMv4;12.1) What is 'Walk Forward Analysis' and how does it improve Trading System Optimizations;543;21067;walk forward backtest trading
+41;vraYA12JsrU;"Raoul Pal :""A TSUNAMI Is Coming For Bitcoin & Ethereum” | 2026 Crypto Prediction";1511;19928;news sentiment crypto trading
+42;cPdMTsTDctI;CRTICIAL: Is The Worlds BIGGEST IPO Ever Good For Markets? [My Trade Plan];2225;17345;news sentiment crypto trading
+43;X1w_zJcfBOc;Algo Trading Risk Management Masterclass | Sachin Gupta x Kunal Nandwani;1275;17311;algorithmic trading risk management
+44;F0PVK_nUB7k;3 Essential Methods for Risk Management & Algorithmic Trading;1287;17268;algorithmic trading risk management
+45;aJAbgJf6AFM;Crypto Trading Using FinRL;3110;17238;FinRL reinforcement learning trading
+46;e_w3FoNmHP4;Financial Sentiment Analysis with FinBERT & HuggingFace + Analyzing Model Predictions w/ W&B Tables;631;17014;FinBERT news sentiment trading
+47;shBaQzNsLRA;Walk-Forward Analysis: Your Ultimate Guide!;620;16525;walk forward backtest trading
+48;OrqffjqkklM;Stock Trading AI with FinRL in Python : Part 1 Data Wrangling;602;16241;FinRL reinforcement learning trading
+49;6MShnMgA9JY;Alpaca Python Algorithmic Trading Tutorial (Build a Trading Bot Step-by-Step);315;14482;crypto trading bot Python 2026
+50;NjPk-NFL8u4;I Built a Claude AI Trading Bot for Bitcoin (Automated Crypto Trading Live Test);429;14359;AI trading bot 2026
+51;KEwIQYp3Fpg;Automated Risk Management for Algorithmic Trading In Python;946;12758;algorithmic trading risk management
+52;rtT3Acb_Go4;Cryptocurrency price prediction using Machine Learning | Data Science Python Project Ideas;72;12579;machine learning price prediction crypto
+53;Ee-G1YgFeqk;Grok Trading Bot: How to Automate Trading in 2026;307;11950;AI trading bot 2026
+54;kbINj8fFyd0;Ensemble AI Stock Trading with FinRL: Trade with Multiple AI Models;1407;11327;FinRL reinforcement learning trading
+55;zNERM8mbcsQ;How to Train AI to Day Trade Crypto with FinRL and Python;1165;9460;FinRL reinforcement learning trading
+56;uAeshZoENP8;28. FinBERT for Financial Text Analysis with Hugging Face | Sentiment Analysis | AI Models;775;8867;FinBERT news sentiment trading
+57;UNCLrS7_MfA;Stock Market Sentiment Analysis with LLMs!;558;8484;FinBERT news sentiment trading
+58;335QxO36pzo;Stock Trading AI with FinRL in Python: Part 3 Testing Results;1063;8411;FinRL reinforcement learning trading
+59;uYC3sc5gers;Stock Trading AI with FinRL in Python: Part 2 Training;955;7821;FinRL reinforcement learning trading
+60;o4XWO7lPTV0;Live Algorithmic Trading with Python & Claude - 6 Nov 2026;8664;6957;algorithmic trading risk management
+61;MKGFDgP1hy8;Showcasing a Binance trading bot that analyzes news sentiment;138;6761;news sentiment crypto trading
+62;FRDKeNEeNAQ;Sentiment Analysis of Financial News in Python - 3 Ways using Dictionary, FinBert and LLMs;1859;6231;FinBERT news sentiment trading
+63;byRPTNvSmdA;From Deposit to Withdrawal With the GPT AI Trading Bot (Tutorial 2026);299;6097;AI trading bot 2026
+64;YeYmXNvFrpQ;Build A Cryptocurrency Price Movement Classifier;1327;5484;machine learning price prediction crypto
+65;bfwhXTnQgMI;Walk Forward Testing Explained: Everything You Need to Know;413;5118;walk forward backtest trading
+66;UAgnEyQNdWk;5 Reasons Why I Love FinRL;638;4958;FinRL reinforcement learning trading
+67;b6WKW9hhgsM;Two aspects that can DESTROY the BEST bot strategy - do not overlook! - slippage;805;4908;trading bot fees slippage backtest
+68;kbCv4Pyy00M;Can Machine Learning Produce Superior Stock Market Predictions?;494;3852;machine learning price prediction crypto
+69;aaj9Df2Wq18;Real Life GTA 6 Money? Pocket Option AI Trading Bot | Binary Options AI Robot;235;3658;AI trading bot 2026
+70;FvDknlbW70o;Using LSTM for Predicting the Price of Bitcoin;423;3371;machine learning price prediction crypto
+71;FtBs3mLFMYA;Trading Systems Optimisation: Walk Forward Analysis;448;3320;walk forward backtest trading
+72;kzYmG-wzFYw;What is Walk Forward Testing?;173;2319;walk forward backtest trading
+73;wNietuyStoI;FinRL: A Deep Reinforcement Learning Framework for Algo Trading in India (Beginner's Guide);804;2315;FinRL reinforcement learning trading
+74;Uxt-CwKEf38;"🔴LIVE Stocks & Crypto: ROAR KITTY IS BACK, What's Up With AMC, SPY PUMP AND DUMP! ""11/19""";27070;2180;news sentiment crypto trading
+75;hde-cqqzgeQ;Fine tune Bert for Sentiment Analysis of Financial News with Hugging Face Transformers;3167;2160;FinBERT news sentiment trading
+76;QmVEYfIIh00;How to Walk-Forward test your trading systems.;1146;1947;walk forward backtest trading
+77;tvaNIU91rNc;S11E8 🚀 Reinforcement Learning in Finance: FinRL Library & Contest 2025;4255;1851;FinRL reinforcement learning trading
+78;DP_tdafIiLo;I Backtested JadeCap's Strategy 18 Times. Only 1 Worked.;247;1699;trading bot fees slippage backtest
+79;Is6mcIyAXR4;Algo Trading - Do Slippage & Commissions Even Matter?;367;1352;trading bot fees slippage backtest
+80;gbZYkEqE4Mc;AI Market Sentiment Analyzer for Traders | Real-Time News & Tweet Sentiment Using Python + FinBERT;512;1228;FinBERT news sentiment trading
+81;i0zHhxuRuSs;Walk Forward Optimization: How to perform walk forward analysis using EA Studio;416;1086;walk forward backtest trading
+82;W-t-S4YOaRo;FinRL: Financial Reinforcement Learning, by Yanglet (Xiao-Yang) Liu & Keyi Wang, Columbia U.;3517;1080;FinRL reinforcement learning trading
+83;1KKmOCt6HW0;Walk Forward Optimization (WFO) in Backtesting: When It Works and When It Fails for System Traders;146;1021;walk forward backtest trading
+84;4QGTzBskpUM;Problem Solving in Systematic Trading: Example with Slippage (Backtest VS Live);444;820;trading bot fees slippage backtest
+85;1SUWErkGJXI;Tutorial in LightGBM including hyperparameter tuning;449;638;LightGBM trading strategy
+86;G9PJnfK7J2c;How to Build a Trading Bot: Python Libraries & Market Connection;142;552;crypto trading bot Python 2026
+87;0Dk44KuedJY;Hedge Funds XGBoost and LightGBM Predictive AI Trading Models;543;537;LightGBM trading strategy
+88;f7pHHlFbYo4;Sentiment Analysis for Financial Headlines comparing OpenAI's GPT4 and Google Gement and Finbert;1753;491;FinBERT news sentiment trading
+89;YRahlrpHSVY;MARKET PREDICITION WITH LIGHTGBM: 200% profitability;408;462;LightGBM trading strategy
+90;pBiHuHiLams;Why BackTesting is Not Sufficient | What is Walk Forward Analysis & Why you need it ?;1104;392;walk forward backtest trading
+91;B7XPeGmhuhc;News Headline Sentiment Analysis with FinBERT | Pre-trained NLP Model Tutorial;311;357;FinBERT news sentiment trading
+92;PneGv5FLOFE;Walk Forward Backtesting Technique with Nifty Option Selling Strategy;806;283;walk forward backtest trading
+93;eFUBBnqM8uw;AI Swing Research Results Using 1-Hour Candles | LightGBM + Context Scoring Breakdown;239;169;LightGBM trading strategy
+94;0G7C7fKW_XA;Will Stock Market Volatility Push Investors Back into Crypto?;318;164;news sentiment crypto trading
+95;4YZnKivnJ08;Machine Learning in Trading Explained (Part - 1): Build a Real-Time LightGBM Trading Bot;325;148;LightGBM trading strategy
+96;6-W8lnFvipw;Financial Market News Sentiment Analysis with FinBERT | Faster and More Accurate than VADER?;890;136;FinBERT news sentiment trading
+97;kau7IOXzvio;How Algorithmic Trading Is Reshaping Energy Markets | Mustafa Mutlu, VTC Energy;689;134;algorithmic trading risk management
+98;6liydrYZeF4;Is Your Trading Bot Setup for Success or Slippage?;563;129;trading bot fees slippage backtest
+99;4X9C1RzTLro;Machine Learning in Trading Explained (Part - 5): Build a Real-Time LightGBM Trading Bot;424;123;LightGBM trading strategy
+100;WxeYKrNXhCE;Claude Code trading bot: is the profit real after fees?;276;101;trading bot fees slippage backtest

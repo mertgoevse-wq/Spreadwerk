@@ -1,11 +1,11 @@
 {
- "generated_at": "2026-11-19T22:32:36+00:00",
+ "generated_at": "2026-11-19T22:38:53+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 83,
-  "imports": 143,
-  "endpoints": 32,
-  "tests": 37,
+  "modules": 85,
+  "imports": 146,
+  "endpoints": 33,
+  "tests": 38,
   "docs": 14
  },
  "nodes": [
@@ -33,7 +33,7 @@
   {
    "id": "app.py",
    "kind": "module",
-   "lines": 1661,
+   "lines": 1664,
    "functions": [
     "numeric",
     "ai_config",
@@ -75,6 +75,7 @@
     "uuid",
     "allocator",
     "arbitrage",
+    "broad_universe",
     "autopilot",
     "openclaw_bridge",
     "openclaw_mcp",
@@ -183,6 +184,31 @@
     "time",
     "concurrent.futures",
     "market"
+   ]
+  },
+  {
+   "id": "broad_universe.py",
+   "kind": "module",
+   "lines": 149,
+   "functions": [
+    "_number",
+    "_ticker_map",
+    "_fx",
+    "_potential",
+    "build_snapshot",
+    "_fetch",
+    "snapshot"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "datetime",
+    "json",
+    "math",
+    "pathlib",
+    "time",
+    "urllib.request",
+    "universe"
    ]
   },
   {
@@ -1358,6 +1384,21 @@
    ]
   },
   {
+   "id": "tests/test_broad_universe.py",
+   "kind": "module",
+   "lines": 51,
+   "functions": [
+    "pair"
+   ],
+   "classes": [
+    "BroadUniverseTests"
+   ],
+   "imports": [
+    "unittest",
+    "broad_universe"
+   ]
+  },
+  {
    "id": "tests/test_champions.py",
    "kind": "module",
    "lines": 149,
@@ -2056,6 +2097,11 @@
   },
   {
    "from": "app",
+   "to": "broad_universe",
+   "kind": "import"
+  },
+  {
+   "from": "app",
    "to": "autopilot",
    "kind": "import"
   },
@@ -2152,6 +2198,11 @@
   {
    "from": "bitvavo_market",
    "to": "market",
+   "kind": "import"
+  },
+  {
+   "from": "broad_universe",
+   "to": "universe",
    "kind": "import"
   },
   {
@@ -2475,6 +2526,11 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_broad_universe",
+   "to": "broad_universe",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_champions",
    "to": "champions",
    "kind": "import"
@@ -2787,7 +2843,8 @@
   "/api/strategy/cancel",
   "/api/strategy/coach",
   "/api/swarm",
-  "/api/universe"
+  "/api/universe",
+  "/api/universe/broad"
  ],
  "tests": [
   "tests/test_allocator_live_gate.py",
@@ -2798,6 +2855,7 @@
   "tests/test_autopilot.py",
   "tests/test_binance_market.py",
   "tests/test_bitvavo_market.py",
+  "tests/test_broad_universe.py",
   "tests/test_champions.py",
   "tests/test_coinbase_history.py",
   "tests/test_desktop_icon.py",
