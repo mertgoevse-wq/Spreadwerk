@@ -462,29 +462,28 @@ class ModelServices:
                         with suppress(OSError):
                             child.stdin.close()
                 if child.stdout is not None:
-                    try:
-                        for line in child.stdout:
-                            log.write(line)
-                            log.flush()
-                            stripped = line.strip()
-                            if stripped.startswith("{"):
-                                try:
-                                    payload = json.loads(stripped)
-                                except ValueError:
-                                    payload = None
-                                if isinstance(payload, dict) and payload.get("type") == "progress":
-                                    with self.lock:
-                                        if self._history_seq == run_seq:
-                                            self.history["progress"] = payload
-                                    # The complete event is the last line the trainer writes. Some
-                                    # torch builds keep the pipe open after exit, so stop here
-                                    # instead of waiting forever for EOF.
-                                    if payload.get("phase") == "complete":
-                                        break
-                    finally:
-                        with suppress(OSError):
-                            child.stdout.close()
+                    for line in child.stdout:
+                        log.write(line)
+                        log.flush()
+                        stripped = line.strip()
+                        if stripped.startswith("{"):
+                            try:
+                                payload = json.loads(stripped)
+                            except ValueError:
+                                payload = None
+                            if isinstance(payload, dict) and payload.get("type") == "progress":
+                                with self.lock:
+                                    if self._history_seq == run_seq:
+                                        self.history["progress"] = payload
+                                # The complete event is the last progress line. Stop
+                                # reading, but keep the pipe open until the child has
+                                # written its report and exited cleanly.
+                                if payload.get("phase") == "complete":
+                                    break
                 result = child.wait()
+                if child.stdout is not None:
+                    with suppress(OSError):
+                        child.stdout.close()
             completed_report = None
             callback = None
             with self.lock:
