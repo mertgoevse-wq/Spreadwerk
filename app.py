@@ -989,10 +989,7 @@ class Application:
             if data != {}:
                 return 400, {"message": "Ungültige Aktion."}
             self.models.cancel_history()
-            if self.autopilot.enabled:
-                self.autopilot.disable(cancel=True)
-            self.research_cancel.set()
-            self.autopilot.swarm.cancel()
+            self.autopilot.cancel_owned()
             return 202, {"ok": True}
         if path == "/api/strategy" and data.get("scope") == "full_history":
             if set(data) - {"scope", "all_models"}:

@@ -2,7 +2,7 @@ import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from threading import RLock
+from threading import Event, RLock
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
@@ -71,13 +71,20 @@ class FakeApp:
         self.frame = {"quotes": [], "catalog": [], "venues": {}}
         self.models = FakeModels()
         self.account = FakeAccount()
+        self.running = False
+        self.research_cancel = Event()
+        self.started_scopes = []
 
     def _start_research(self, scope):
         raise AssertionError("Research must be skipped when the report is fresh")
 
     def _start_strategy(self, scope, all_models):
+        self.started_scopes.append((scope, all_models))
         self.models.history = {"status": "running", "progress": {"percent": 50}}
         self.models.history = {"status": "complete", "report": REPORT, "ledger": []}
+
+    def _set_running(self, value):
+        self.running = bool(value)
 
     def _qualification_snapshot(self):
         return {"stats": {"closed_cycles": 0}, "advantage_eur": 0.0}
@@ -87,7 +94,7 @@ class FakeApp:
                                                 "detail": "0.78 %"}]}
 
     def _allocation_snapshot(self):
-        return {"allocated_eur": 0.0}
+        return {"allocated_eur": 0.0, "eligible_count": 0}
 
 
 class AutopilotTests(TestCase):
@@ -145,13 +152,67 @@ class AutopilotTests(TestCase):
         with self.assertRaises(ValueError):
             self.autopilot.enable(scope="unknown")
 
-    def test_everything_cycle_plans_archive_training_swarm_ai_and_activation(self):
+    def test_everything_cycle_plans_training_first_swarm_ai_activation_and_archive_tail(self):
         cycle_id = self.autopilot.start_cycle(scope="everything", all_models=True, continuous=False)
         jobs = self.autopilot.queue.jobs(cycle_id=cycle_id, limit=50)
         kinds = {job["kind"] for job in jobs}
-        self.assertTrue({"research", "train", "validate", "swarm", "ai_review",
-                         "activate", "cleanup"} <= kinds)
-        self.assertEqual(jobs[0]["payload"]["scope"], "everything")
+        self.assertTrue({"train_core", "train", "validate", "swarm", "ai_review",
+                         "activate", "cleanup", "archive_tail"} <= kinds)
+        self.assertNotIn("research", kinds)
+        warmup = next(job for job in jobs if job["kind"] == "train_core")
+        self.assertEqual(warmup["payload"]["scope"], "core")
+        full = next(job for job in jobs if job["kind"] == "train")
+        self.assertEqual(full["payload"]["scope"], "everything")
+
+    def test_everything_chain_runs_without_downloads_in_planned_order(self):
+        def finish_claimed(run, _catalog, _stopping):
+            self.autopilot.swarm._finish(run["id"], "COMPLETE")
+            self.autopilot.swarm.running.clear()
+
+        evaluator = MagicMock()
+        self.autopilot.champions.evaluate_swarm_run = evaluator
+        with patch.object(self.autopilot.swarm, "run_claimed", side_effect=finish_claimed), \
+                patch.object(self.app, "_start_research") as start_research:
+            self.autopilot.enable(scope="everything", all_models=True, continuous=False)
+            cycle_id = self.autopilot.snapshot()["cycle"]["id"]
+            snapshot = self._wait_ready(cycle_id=cycle_id, timeout=30)
+
+        self.assertFalse(snapshot["enabled"])
+        jobs = self.autopilot.queue.jobs(cycle_id=cycle_id, limit=50)
+        order = [job["kind"] for job in sorted(jobs, key=lambda job: job["created_at"])]
+        self.assertEqual(order, ["data_check", "train_core", "train", "validate", "swarm",
+                                 "paper_evaluate", "ai_review", "activate", "cleanup",
+                                 "archive_tail", "report"])
+        self.assertEqual(self.app.started_scopes, [("core", True), ("full_history", True)])
+        report = json.loads((self.data / "autopilot" / "latest.json").read_text(encoding="utf-8"))
+        self.assertTrue(report["ready"])
+        self.assertTrue(report["results"]["activate"]["paper_running"])
+        self.assertTrue(self.app.running)
+        self.assertEqual(report["results"]["ai_review"]["provider"], "fake")
+        self.assertEqual(report["results"]["swarm"]["status"], "COMPLETE")
+        self.assertTrue(report["results"]["archive_tail"]["started"])
+        self.assertFalse(report["results"]["archive_tail"]["blocking"])
+        start_research.assert_called_once_with("all")
+        evaluator.assert_called_once()
+        self.assertGreaterEqual(self.router.calls, 1)
+
+    def test_cancel_owned_keeps_foreign_research_alive(self):
+        self.app.research = {"status": "running", "progress": {"percent": 10}}
+        self.autopilot.start_cycle(scope="core", all_models=False, continuous=False)
+        self.autopilot.queue.set_meta("enabled", True)
+        self.assertTrue(self.autopilot.cancel_owned())
+        self.assertFalse(self.app.research_cancel.is_set())
+
+    def test_cancel_owned_stops_pipeline_research_and_swarm(self):
+        self.app.research = {"status": "running"}
+        self.autopilot.start_cycle(scope="everything", all_models=True, continuous=False)
+        self.autopilot.queue.set_meta("enabled", True)
+        self.autopilot.owned_research_job = "pipeline-research"
+        self.autopilot.swarm.cancel = MagicMock(return_value=True)
+        self.assertTrue(self.autopilot.cancel_owned())
+        self.assertTrue(self.app.research_cancel.is_set())
+        self.autopilot.swarm.cancel.assert_called_once()
+        self.assertIsNone(self.autopilot.owned_research_job)
 
     def test_everything_training_uses_full_history_scope(self):
         started = []

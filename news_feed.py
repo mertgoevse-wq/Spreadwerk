@@ -22,10 +22,10 @@ from model_features import Sentiment
 MAX_FEED_BYTES = 256 * 1024
 MAX_FEED_ITEMS = 30
 MAX_HEADLINE = 512
-MAX_NEWS_AGE = 6 * 3600
+MAX_NEWS_AGE = 3 * 3600
 MAX_PENDING = 96
 MAX_BATCH = 12
-NEWS_POLL_SECONDS = 600
+NEWS_POLL_SECONDS = 60
 ARCHIVE_RETENTION_SECONDS = 30 * 86_400
 MAX_SCORE_ROWS = 1_024
 MAX_ARCHIVE_BYTES = 512 * 1024
@@ -45,6 +45,8 @@ class Feed:
 FEEDS = (
     Feed("CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss"),
     Feed("Cointelegraph", "https://cointelegraph.com/rss"),
+    Feed("Reuters Crypto", "https://news.google.com/rss/search?q=when:2h+site:reuters.com+(crypto+OR+bitcoin+OR+ethereum+OR+stablecoin)&hl=en-US&gl=US&ceid=US:en"),
+    Feed("Reuters Markets", "https://news.google.com/rss/search?q=when:2h+site:reuters.com+(markets+OR+stocks+OR+fed+OR+inflation)&hl=en-US&gl=US&ceid=US:en", macro=True),
     Feed("Federal Reserve", "https://www.federalreserve.gov/feeds/press_monetary.xml", macro=True),
 )
 

@@ -42,19 +42,21 @@ ARCHIVE_TRAINING_JOBS = (
     ("report", "report", None, ("paper",)),
     ("cleanup", "cleanup", "archive-staging", ("report",)),
 )
-# One-click full pipeline: every public EUR market, full history, live quotes,
-# the strategy swarm, the connected AI trainer and paper operations.
+# One-click full pipeline: training starts immediately on every public EUR
+# market with full history and live quotes. The deep all-archive pass is the
+# last step and runs in the background after the cycle, never ahead of training.
 EVERYTHING_JOBS = (
     ("data", "data_check", None, ()),
-    ("research", "research", "archive-staging", ("data",)),
-    ("train", "train", "archive-staging", ("research",)),
+    ("warmup", "train_core", "archive-staging", ("data",)),
+    ("train", "train", "archive-staging", ("warmup",)),
     ("validate", "validate", None, ("train",)),
     ("swarm", "swarm", "archive-staging", ("validate",)),
     ("paper", "paper_evaluate", None, ("swarm",)),
     ("ai", "ai_review", None, ("paper",)),
-    ("report", "report", None, ("paper", "ai")),
-    ("activate", "activate", None, ("report",)),
+    ("activate", "activate", None, ("ai",)),
     ("cleanup", "cleanup", "archive-staging", ("activate",)),
+    ("archive", "archive_tail", None, ("cleanup",)),
+    ("report", "report", None, ("ai", "archive")),
 )
 SCOPES = ("core", "all_markets", "orderbook", "full_history", "everything")
 SWARM_BUDGET_EVERYTHING = 300_000
@@ -128,6 +130,7 @@ class Autopilot:
         self._last_snapshot = 0.0
         self._cache = None
         self._cooldown_until = 0.0
+        self.owned_research_job = None
 
     # --------------------------------------------------------------- control
     @property
@@ -210,10 +213,13 @@ class Autopilot:
         all_models = self.queue.get_meta("all_models", False) if all_models is None else all_models
         continuous = self.queue.get_meta("continuous", True) if continuous is None else continuous
         plan = {"full_history": ARCHIVE_TRAINING_JOBS, "everything": EVERYTHING_JOBS}.get(scope, CYCLE_JOBS)
-        jobs = [{
-            "key": key, "kind": kind, "resource": resource,
-            "depends_on": list(deps), "payload": {"scope": scope, "all_models": bool(all_models)},
-        } for key, kind, resource, deps in plan]
+        jobs = []
+        for key, kind, resource, deps in plan:
+            jobs.append({
+                "key": key, "kind": kind, "resource": resource, "depends_on": list(deps),
+                "payload": {"scope": "core" if key == "warmup" else scope,
+                            "all_models": bool(all_models), "phase": key},
+            })
         cycle_id, _ = self.queue.create_cycle(scope, bool(all_models), bool(continuous), jobs)
         self.queue.update_cycle(cycle_id, "RUNNING")
         self._last_snapshot = 0.0
@@ -312,6 +318,7 @@ class Autopilot:
             "data_check": self._data_check,
             "research": self._research,
             "train": self._train,
+            "train_core": self._train,
             "validate": self._validate,
             "swarm": self._swarm,
             "paper_evaluate": self._paper,
@@ -319,6 +326,7 @@ class Autopilot:
             "report": self._report,
             "activate": self._activate,
             "cleanup": self._cleanup,
+            "archive_tail": self._archive_tail,
         }
         handler = handlers.get(job["kind"])
         if handler is None:
@@ -405,6 +413,7 @@ class Autopilot:
         else:
             self.app._start_research(archive_scope)
             owned = True
+            self.owned_research_job = job["id"]
         try:
             self._wait_research(job, owned=owned, limit=limit)
         except JobCancelled:
@@ -412,7 +421,9 @@ class Autopilot:
                 cancel = getattr(self.app, "research_cancel", None)
                 if cancel is not None:
                     cancel.set()
+            self.owned_research_job = None
             raise
+        self.owned_research_job = None
         state = self._research_state()
         if state.get("status") != "complete":
             raise RuntimeError(state.get("message") or "Research fehlgeschlagen.")
@@ -441,14 +452,18 @@ class Autopilot:
             sleep(2)
 
     def _train(self, job):
-        raw_scope = (job.get("payload") or {}).get("scope") or "core"
+        payload = job.get("payload") or {}
+        raw_scope = payload.get("scope") or "core"
         limit = EVERYTHING_TIMEOUT if raw_scope == "everything" else TRAIN_TIMEOUT
-        self._wait_research(job, limit=limit)
+        # The core warmup must start immediately, even when a foreign deep
+        # archive pass is still writing. Only the following full-history run
+        # waits for archive work.
+        if payload.get("phase") != "warmup":
+            self._wait_research(job, limit=limit)
         history = self._models().get("history") or {}
         if history.get("status") == "running":
             self._wait_models(job, limit=limit)
         self._check_cancel(job)
-        payload = job.get("payload") or {}
         scope = "full_history" if raw_scope == "everything" else raw_scope
         all_models = bool(payload.get("all_models"))
         self._progress(job, 5, f"Training startet ({scope}).")
@@ -545,6 +560,36 @@ class Autopilot:
                 "holdout_evaluated": totals.get("holdout_evaluated"),
                 "passed_at_25": totals.get("passed_at_25"),
                 "top": (snapshot.get("top_candidates") or [])[:5]}
+
+    def _archive_tail(self, job):
+        """Start the deep all-archive pass after the cycle, without blocking it."""
+        if self._research_state().get("status") == "running":
+            self._progress(job, 100, "Archivlauf läuft bereits im Hintergrund.")
+            return {"started": False, "reason": "Archivlauf läuft bereits."}
+        self.app._start_research("all")
+        self._progress(job, 100, "Tiefer Archivlauf im Hintergrund gestartet.")
+        return {"started": True, "scope": "all", "blocking": False}
+
+    def cancel_owned(self):
+        """Stop only the work this pipeline owns, never foreign archive work."""
+        cycle = self.queue.latest_cycle()
+        if cycle is None:
+            return False
+        jobs = self.queue.jobs(cycle_id=cycle["id"], limit=200)
+        active = [job for job in jobs if job["state"] in (QUEUED, RUNNING)]
+        if not active:
+            return False
+        owns_swarm = any(job["kind"] == "swarm" and job["state"] in (QUEUED, RUNNING) for job in active)
+        owns_research = self.owned_research_job is not None
+        self.disable(cancel=True)
+        if owns_research and self._research_state().get("status") == "running":
+            cancel = getattr(self.app, "research_cancel", None)
+            if cancel is not None:
+                cancel.set()
+        if owns_swarm:
+            self.swarm.cancel()
+        self.owned_research_job = None
+        return True
 
     def _activate(self, job):
         lock = getattr(self.app, "lock", None)
@@ -672,7 +717,8 @@ class Autopilot:
             "jobs": [{key: item.get(key) for key in ("kind", "state", "progress", "message", "error")}
                       for item in jobs],
             "results": results,
-            "ready": all(item["state"] == COMPLETED for item in jobs) if jobs else False,
+            "ready": all(item["state"] == COMPLETED for item in jobs
+                         if item.get("kind") != "report") if jobs else False,
         }
         directory = self.output / "cycles"
         directory.mkdir(parents=True, exist_ok=True)

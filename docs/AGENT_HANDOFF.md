@@ -2,6 +2,14 @@
 
 Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\Users\Win11 Pro\Documents\ChatGPT\Tradingbot`. Die vorherige [Freebuff-Übergabe](../FREEBUFF_HANDOFF.md) erklärt das bestehende Binance/Bitvavo-Prüfkonto. Die [MCP- und API-Anleitung](OPENCLAW.md) beschreibt OpenClaw, Codex, Claude und Freebuff; die [Modell- und API-Anleitung](ML_LAB.md) dokumentiert alle fünf KI-Architekturen, das Trainings-Register und den Allokator; die [Open-Source-Methodenrecherche](GITHUB_RESEARCH.md) ordnet Freqtrade/FreqAI, Hummingbot und FinRL ein.
 
+## Neue Kontext- und Research-Schicht (19. November 2026)
+
+- **Projektkarte:** `python tools/project_graph.py` erzeugt `docs/PROJECT_GRAPH.json` (Module, Importe, API-Pfade, Tests, Dokumentverweise) und die lesbare [Projektkarte](PROJECT_GRAPH.md). Nach Strukturänderungen neu erzeugen; `--check` prüft die Modulzahl.
+- **Regime-Gate:** `regime.py` klassifiziert Trend und Volatilität kausal. `model_live.py` blockiert neue `BUY`-Signale im bestätigten Abwärtstrend (`regime_blocked`) und liefert den Regime-Status im Schattenmodell. Tests: `tests/test_regime.py`.
+- **FinBERT live:** `news_feed.py` liest CoinDesk, Cointelegraph, Reuters Crypto/Markets (Google-News-RSS) und Fed; Abruf alle 60 s, Meldungen maximal 3 h alt. `model_services.py` sammelt High-Confidence-Labels, startet ab 30 neuen Labels automatisch ein Fine-Tuning (max. alle 6 h) und nutzt danach `finbert-local` für Live-Scores. Live verifiziert: alle vier Marktquellen `ok`.
+- **Video-Auswertung:** [YouTube-Recherche November 2026](VIDEO_RESEARCH_2026-11.md) wertet den vollständigen 3-Stunden-Kurs (79.713 Wörter) und 19 weitere neue Transkripte aus. `tools/fetch_transcripts.py` lädt den 100er-Korpus resumierbar; Roh texte bleiben unter `data/video_transcripts/` (ignoriert).
+- **Arbeitsliste:** [TODO.md](../TODO.md) führt offene Punkte (Kill-Linien, Korrelation ≤ 0,6, Triple-Barrier, Nachbartest, Resttranskripte).
+
 ## Ein Knopf: `POST /api/pipeline` (`scope="everything"`)
 
 - Der Knopf **Alles trainieren** in der Übersicht (und der Autopilot-Umfang `everything`) führt eine vollständige Kette aus: Datenprüfung → Archiv-Research (nur wenn kein frischer Bericht vorliegt) → **`full_history`-Training aller öffentlichen EUR-Märkte** (Binance, Bitvavo, Bitstamp, Coinbase + Kraken) mit gleichzeitig übergebenen Echtzeit-Quotes → Walk-Forward-Validierung → **Strategie-Schwarm über alle EUR-Spotmärkte (300.000 Varianten)** → Papier-/Gate-Status → KI-Review → Bericht → **Papierhandel aktivieren** → bereinigtes Backup.

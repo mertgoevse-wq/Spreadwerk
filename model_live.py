@@ -9,6 +9,7 @@ import math
 import sys
 
 from model_features import BUY, Bar, FeatureGuard, HOLD, Indicators, LABELS, LIVE_SYMBOLS, Sentiment, SentimentCursor, label, prediction
+from regime import classify_regime, gate_signal
 from strategy_lab import fit_lightgbm, model_predict
 
 
@@ -18,8 +19,9 @@ HURDLE_BPS = 36  # Binance regular spot (10) + 8 bps modeled slippage, both legs
 
 
 class LiveFeatures:
-    def __init__(self, ledger=None):
+    def __init__(self, ledger=None, *, regime_gate=True):
         self.ledger = ledger
+        self.regime_gate = regime_gate
         self.ledger_written = 0
         self.previous = None
         self.indicators = Indicators()
@@ -32,6 +34,9 @@ class LiveFeatures:
         self.labeled = 0
         self.di_blocked = 0
         self.multi_venue_quotes = 0
+        self.prices = deque(maxlen=240)
+        self.regime = None
+        self.regime_blocked = 0
         self.probes = deque(maxlen=64)
 
     def observe(self, row):
@@ -54,6 +59,7 @@ class LiveFeatures:
         self.previous = timestamp
         self.samples += 1
         price = (ask + bid) / 2
+        self.prices.append(price)
         bar = Bar(timestamp - 1, timestamp, price, price, price, price, bid_size + ask_size,
                   (ask - bid) / price * 10_000, (bid_size - ask_size) / (bid_size + ask_size))
         news = (Sentiment(*item) for item in row.get("sentiment", ()))
@@ -79,6 +85,12 @@ class LiveFeatures:
             if self.guard is not None and direction == BUY and self.guard.is_outlier(features):
                 direction = HOLD
                 self.di_blocked += 1
+            if self.regime_gate:
+                self.regime = classify_regime(self.prices)
+                _, reason = gate_signal(LABELS[direction], self.regime)
+                if reason is not None:
+                    direction = HOLD
+                    self.regime_blocked += 1
             self.probes.append((perf_counter() - start) * 1000)
             return self.status("shadow", direction, confidence)
         status = "hold_only" if self.test and self.test["unique_labels"] == 1 else "collecting"
@@ -118,7 +130,8 @@ class LiveFeatures:
                 "discriminative": bool(self.test and self.test.get("unique_labels", 0) > 1),
                 "not_discriminative": bool(self.test and self.test.get("unique_labels", 0) <= 1),
                 "horizon_seconds": HORIZON,
-                "latency_ms": round(median(self.probes), 4) if self.probes else None, "mode": "SHADOW"}
+                "latency_ms": round(median(self.probes), 4) if self.probes else None, "mode": "SHADOW",
+                "regime": self.regime, "regime_blocked": self.regime_blocked}
 
     def _write_ledger(self, timestamp, features, label_value, entry_price, price):
         if not self.ledger or self.ledger_written >= 250_000:

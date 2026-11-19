@@ -445,7 +445,7 @@ class ModelLabTests(unittest.TestCase):
         self.assertGreater(last_fold["signals"].get("BUY", 0), 0)
 
         # LiveFeatures fits FeatureGuard and blocks outlier BUY -> HOLD while incrementing di_blocked
-        live = LiveFeatures()
+        live = LiveFeatures(regime_gate=False)
         with (
             patch("model_live.fit_lightgbm", return_value=object()),
             patch("model_live.model_predict", side_effect=lambda _m, r: [[0.05, 0.10, 0.85] for _ in r]),

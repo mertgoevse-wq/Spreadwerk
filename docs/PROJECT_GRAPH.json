@@ -1,0 +1,2849 @@
+{
+ "generated_at": "2026-11-19T22:13:32+00:00",
+ "root": "Tradingbot",
+ "stats": {
+  "modules": 81,
+  "imports": 142,
+  "endpoints": 32,
+  "tests": 36,
+  "docs": 13
+ },
+ "nodes": [
+  {
+   "id": "allocator.py",
+   "kind": "module",
+   "lines": 431,
+   "functions": [
+    "_validated_float",
+    "_positive_float",
+    "_normalize_symbol",
+    "_qualified_symbols",
+    "_qualification_targets",
+    "_extract_holdings_eur",
+    "_champion_symbols",
+    "_build_reason",
+    "compute_allocation"
+   ],
+   "classes": [],
+   "imports": [
+    "math",
+    "universe"
+   ]
+  },
+  {
+   "id": "app.py",
+   "kind": "module",
+   "lines": 1661,
+   "functions": [
+    "numeric",
+    "ai_config",
+    "load_settings",
+    "open_running_dashboard",
+    "available_sample_day",
+    "_extract_message_text",
+    "_parse_agent_command",
+    "_finite_or_none",
+    "single_workspace",
+    "main"
+   ],
+   "classes": [
+    "Application",
+    "Server",
+    "Handler"
+   ],
+   "imports": [
+    "argparse",
+    "gzip",
+    "inspect",
+    "json",
+    "logging",
+    "os",
+    "re",
+    "sqlite3",
+    "time",
+    "tomllib",
+    "webbrowser",
+    "contextlib",
+    "datetime",
+    "http.server",
+    "math",
+    "pathlib",
+    "threading",
+    "urllib.error",
+    "urllib.parse",
+    "urllib.request",
+    "uuid",
+    "allocator",
+    "arbitrage",
+    "autopilot",
+    "openclaw_bridge",
+    "openclaw_mcp",
+    "live_gate",
+    "market",
+    "model_advisor",
+    "model_services",
+    "provider_registry",
+    "providers",
+    "qualification",
+    "research"
+   ]
+  },
+  {
+   "id": "arbitrage.py",
+   "kind": "module",
+   "lines": 403,
+   "functions": [
+    "common_step",
+    "down"
+   ],
+   "classes": [
+    "Quote",
+    "Opportunity",
+    "PaperArbitrage"
+   ],
+   "imports": [
+    "json",
+    "sqlite3",
+    "collections",
+    "contextlib",
+    "dataclasses",
+    "decimal",
+    "itertools",
+    "math",
+    "pathlib"
+   ]
+  },
+  {
+   "id": "archive_training.py",
+   "kind": "module",
+   "lines": 113,
+   "functions": [
+    "_kraken_request",
+    "_kraken_plans",
+    "training_plan",
+    "_kraken_market",
+    "training_market"
+   ],
+   "classes": [],
+   "imports": [
+    "datetime",
+    "decimal",
+    "http.client",
+    "json",
+    "re",
+    "time",
+    "urllib.parse",
+    "mass_data",
+    "model_data"
+   ]
+  },
+  {
+   "id": "autopilot.py",
+   "kind": "module",
+   "lines": 784,
+   "functions": [
+    "_read_json",
+    "_report_fresh"
+   ],
+   "classes": [
+    "JobCancelled",
+    "Autopilot"
+   ],
+   "imports": [
+    "__future__",
+    "contextlib",
+    "datetime",
+    "json",
+    "os",
+    "pathlib",
+    "threading",
+    "time",
+    "uuid",
+    "champions",
+    "jobs",
+    "lifecycle",
+    "router",
+    "swarm_lab",
+    "universe"
+   ]
+  },
+  {
+   "id": "bitvavo_market.py",
+   "kind": "module",
+   "lines": 162,
+   "functions": [
+    "_bitvavo_catalog",
+    "_request_book",
+    "run_bitvavo"
+   ],
+   "classes": [
+    "_BitvavoBooks"
+   ],
+   "imports": [
+    "time",
+    "concurrent.futures",
+    "market"
+   ]
+  },
+  {
+   "id": "champions.py",
+   "kind": "module",
+   "lines": 267,
+   "functions": [
+    "_ending"
+   ],
+   "classes": [
+    "ChampionStore"
+   ],
+   "imports": [
+    "__future__",
+    "datetime",
+    "json",
+    "pathlib",
+    "statistics",
+    "time"
+   ]
+  },
+  {
+   "id": "coinbase_history.py",
+   "kind": "module",
+   "lines": 161,
+   "functions": [
+    "_pace",
+    "_pause",
+    "discover",
+    "fetch_bars"
+   ],
+   "classes": [],
+   "imports": [
+    "datetime",
+    "hashlib",
+    "threading",
+    "time",
+    "urllib.error",
+    "urllib.parse",
+    "json",
+    "market",
+    "model_data",
+    "model_features"
+   ]
+  },
+  {
+   "id": "desktop.py",
+   "kind": "module",
+   "lines": 230,
+   "functions": [
+    "is_running_spreadwerk",
+    "dashboard",
+    "window_profile",
+    "initial_window_size",
+    "show_window",
+    "keep_browser_session",
+    "main"
+   ],
+   "classes": [
+    "WindowHandler"
+   ],
+   "imports": [
+    "__future__",
+    "argparse",
+    "ctypes",
+    "json",
+    "logging",
+    "os",
+    "sys",
+    "time",
+    "webbrowser",
+    "contextlib",
+    "ctypes.wintypes",
+    "http.client",
+    "logging.handlers",
+    "pathlib",
+    "threading",
+    "types",
+    "app",
+    "app"
+   ]
+  },
+  {
+   "id": "jobs.py",
+   "kind": "module",
+   "lines": 424,
+   "functions": [
+    "_now",
+    "_iso"
+   ],
+   "classes": [
+    "JobQueue"
+   ],
+   "imports": [
+    "__future__",
+    "contextlib",
+    "datetime",
+    "json",
+    "sqlite3",
+    "pathlib",
+    "threading",
+    "time",
+    "uuid"
+   ]
+  },
+  {
+   "id": "lifecycle.py",
+   "kind": "module",
+   "lines": 285,
+   "functions": [
+    "_now_iso",
+    "_sha256",
+    "_is_protected"
+   ],
+   "classes": [
+    "Lifecycle"
+   ],
+   "imports": [
+    "__future__",
+    "contextlib",
+    "datetime",
+    "hashlib",
+    "json",
+    "pathlib",
+    "sqlite3",
+    "time",
+    "research_staging"
+   ]
+  },
+  {
+   "id": "live_gate.py",
+   "kind": "module",
+   "lines": 245,
+   "functions": [
+    "_finite_number",
+    "_validated_range"
+   ],
+   "classes": [
+    "LiveGate"
+   ],
+   "imports": [
+    "json",
+    "math",
+    "pathlib",
+    "tempfile",
+    "threading"
+   ]
+  },
+  {
+   "id": "market.py",
+   "kind": "module",
+   "lines": 1018,
+   "functions": [
+    "_number",
+    "_positive",
+    "_rules",
+    "_unix_time",
+    "_fresh",
+    "_source_time",
+    "_top",
+    "_book",
+    "_symbol",
+    "_listing",
+    "_coinbase_catalog",
+    "_precision_step",
+    "_bitstamp_catalog",
+    "_binance_rules",
+    "_binance_catalog",
+    "_get_json",
+    "_status_code",
+    "_issue",
+    "_retry_delay",
+    "_nonnegative",
+    "_binance_id",
+    "_binance_levels",
+    "_send",
+    "_recv",
+    "_polled_catalog",
+    "_indication_catalog",
+    "_indication_rows"
+   ],
+   "classes": [
+    "_Stream",
+    "_KrakenQuotes",
+    "_BookSide",
+    "_BinanceBook",
+    "_CoinbaseBooks",
+    "MarketFeed"
+   ],
+   "imports": [
+    "gzip",
+    "json",
+    "math",
+    "re",
+    "threading",
+    "time",
+    "concurrent.futures",
+    "datetime",
+    "decimal",
+    "urllib.error",
+    "urllib.parse",
+    "urllib.request"
+   ]
+  },
+  {
+   "id": "mass_data.py",
+   "kind": "module",
+   "lines": 642,
+   "functions": [
+    "_cancelled",
+    "_as_date",
+    "_utc_day",
+    "_next_month",
+    "_timestamp",
+    "_iso_day",
+    "_normalized_symbols",
+    "_fetch_bytes",
+    "_source_error",
+    "_parts",
+    "_instrument_plan",
+    "_catalog_coverage",
+    "_binance_plans",
+    "_bitvavo_plans",
+    "_bitstamp_plans",
+    "discover_plans",
+    "_parse_bar",
+    "_download_part",
+    "_fetch_binance",
+    "_api_candle_bar",
+    "_fetch_candle_api",
+    "fetch_market"
+   ],
+   "classes": [
+    "_ArchivePart",
+    "MarketPlan",
+    "Discovery",
+    "MarketData"
+   ],
+   "imports": [
+    "concurrent.futures",
+    "csv",
+    "dataclasses",
+    "datetime",
+    "hashlib",
+    "http.client",
+    "io",
+    "json",
+    "re",
+    "threading",
+    "time",
+    "urllib.error",
+    "urllib.parse",
+    "urllib.request",
+    "xml.etree",
+    "zipfile",
+    "coinbase_history",
+    "market",
+    "model_data",
+    "model_features",
+    "research_staging"
+   ]
+  },
+  {
+   "id": "model_advisor.py",
+   "kind": "module",
+   "lines": 134,
+   "functions": [
+    "_clean_text",
+    "_config_secret",
+    "_extract_json_text",
+    "advice",
+    "select_paper_route",
+    "training_review"
+   ],
+   "classes": [],
+   "imports": [
+    "json",
+    "os",
+    "re",
+    "dataclasses",
+    "providers"
+   ]
+  },
+  {
+   "id": "model_data.py",
+   "kind": "module",
+   "lines": 444,
+   "functions": [
+    "json_public",
+    "_fetch_bytes",
+    "_read_staged_json",
+    "_extract_binance_rules",
+    "symbol_rules",
+    "discover_binance_eur_symbols",
+    "_normalize_pair_symbol",
+    "_validated_daily_bars",
+    "_parse_venue_rows",
+    "venue_daily_bars",
+    "contiguous_daily_bars",
+    "summarize_live_quotes",
+    "multi_market_dataset",
+    "public_bars",
+    "public_dataset",
+    "_instant",
+    "csv_bars",
+    "fingerprint"
+   ],
+   "classes": [],
+   "imports": [
+    "concurrent.futures",
+    "csv",
+    "datetime",
+    "decimal",
+    "gzip",
+    "hashlib",
+    "http.client",
+    "json",
+    "math",
+    "pathlib",
+    "re",
+    "urllib.parse",
+    "urllib.request",
+    "model_features"
+   ]
+  },
+  {
+   "id": "model_experiments.py",
+   "kind": "module",
+   "lines": 372,
+   "functions": [
+    "lstm_fit",
+    "ppo_fit",
+    "run_experiments",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "argparse",
+    "collections",
+    "contextlib",
+    "copy",
+    "dataclasses",
+    "datetime",
+    "inspect",
+    "json",
+    "pathlib",
+    "sys",
+    "model_data",
+    "model_features",
+    "model_portfolio",
+    "strategy_lab"
+   ]
+  },
+  {
+   "id": "model_features.py",
+   "kind": "module",
+   "lines": 237,
+   "functions": [
+    "label",
+    "causal_examples",
+    "prediction"
+   ],
+   "classes": [
+    "Bar",
+    "Sentiment",
+    "SentimentCursor",
+    "Indicators",
+    "FeatureGuard"
+   ],
+   "imports": [
+    "collections",
+    "dataclasses",
+    "math"
+   ]
+  },
+  {
+   "id": "model_live.py",
+   "kind": "module",
+   "lines": 187,
+   "functions": [
+    "main"
+   ],
+   "classes": [
+    "LiveFeatures"
+   ],
+   "imports": [
+    "argparse",
+    "collections",
+    "os",
+    "statistics",
+    "time",
+    "json",
+    "math",
+    "sys",
+    "model_features",
+    "regime",
+    "strategy_lab"
+   ]
+  },
+  {
+   "id": "model_portfolio.py",
+   "kind": "module",
+   "lines": 107,
+   "functions": [
+    "replay"
+   ],
+   "classes": [
+    "Risk",
+    "Portfolio"
+   ],
+   "imports": [
+    "dataclasses",
+    "decimal",
+    "model_features"
+   ]
+  },
+  {
+   "id": "model_services.py",
+   "kind": "module",
+   "lines": 765,
+   "functions": [
+    "ml_python",
+    "_parse_iso_ts",
+    "validate_finbert_corpus"
+   ],
+   "classes": [
+    "ModelServices"
+   ],
+   "imports": [
+    "inspect",
+    "json",
+    "os",
+    "collections",
+    "contextlib",
+    "datetime",
+    "importlib.util",
+    "math",
+    "pathlib",
+    "queue",
+    "subprocess",
+    "subprocess",
+    "sys",
+    "threading",
+    "time",
+    "news_feed",
+    "model_features",
+    "research_staging"
+   ]
+  },
+  {
+   "id": "news_feed.py",
+   "kind": "module",
+   "lines": 264,
+   "functions": [
+    "_plain_text",
+    "_published",
+    "_relevant_symbols",
+    "parse_feed",
+    "_checked_scores",
+    "read_news_scores",
+    "write_news_scores",
+    "market_sentiment"
+   ],
+   "classes": [
+    "Feed",
+    "Headline",
+    "NewsScore",
+    "_PlainText",
+    "_FeedRedirect",
+    "NewsFeeds"
+   ],
+   "imports": [
+    "dataclasses",
+    "datetime",
+    "email.utils",
+    "hashlib",
+    "html.parser",
+    "http.client",
+    "json",
+    "math",
+    "re",
+    "time",
+    "unicodedata",
+    "urllib.error",
+    "urllib.parse",
+    "urllib.request",
+    "xml.etree",
+    "model_features"
+   ]
+  },
+  {
+   "id": "openclaw_bridge.py",
+   "kind": "module",
+   "lines": 286,
+   "functions": [
+    "_section",
+    "role_profiles",
+    "build_prompt",
+    "openclaw_executable",
+    "run_role",
+    "_valid_messages",
+    "start"
+   ],
+   "classes": [
+    "BridgeError",
+    "Handler",
+    "Server",
+    "Bridge"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "logging",
+    "os",
+    "re",
+    "shutil",
+    "subprocess",
+    "threading",
+    "time",
+    "http.server",
+    "uuid"
+   ]
+  },
+  {
+   "id": "openclaw_mcp.py",
+   "kind": "module",
+   "lines": 254,
+   "functions": [
+    "obj",
+    "counts",
+    "swarm_status",
+    "status",
+    "research",
+    "qualification",
+    "dashboard_json",
+    "load_snapshot",
+    "tool_error",
+    "tool_result",
+    "rpc",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "argparse",
+    "gzip",
+    "io",
+    "json",
+    "sys",
+    "zlib",
+    "http.client"
+   ]
+  },
+  {
+   "id": "orderbook_lab.py",
+   "kind": "module",
+   "lines": 130,
+   "functions": [
+    "minute_bars",
+    "contiguous_bars",
+    "run",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "argparse",
+    "json",
+    "dataclasses",
+    "datetime",
+    "itertools",
+    "pathlib",
+    "model_data",
+    "model_features",
+    "model_portfolio",
+    "research",
+    "research_staging",
+    "strategy_lab"
+   ]
+  },
+  {
+   "id": "paper.py",
+   "kind": "module",
+   "lines": 56,
+   "functions": [],
+   "classes": [
+    "PaperAccount"
+   ],
+   "imports": [
+    "math",
+    "sqlite3",
+    "contextlib",
+    "pathlib"
+   ]
+  },
+  {
+   "id": "paper_fixture.py",
+   "kind": "module",
+   "lines": 85,
+   "functions": [
+    "_quote",
+    "run_fixture"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "contextlib",
+    "json",
+    "pathlib",
+    "sqlite3",
+    "tempfile",
+    "arbitrage"
+   ]
+  },
+  {
+   "id": "provider_registry.py",
+   "kind": "module",
+   "lines": 561,
+   "functions": [
+    "_dpapi",
+    "_profile_entropy",
+    "_text",
+    "_is_free_model"
+   ],
+   "classes": [
+    "Preset",
+    "_DataBlob",
+    "ProviderRegistry"
+   ],
+   "imports": [
+    "base64",
+    "ctypes",
+    "json",
+    "os",
+    "tempfile",
+    "threading",
+    "contextlib",
+    "ctypes",
+    "dataclasses",
+    "decimal",
+    "pathlib",
+    "time",
+    "urllib.parse",
+    "uuid",
+    "providers"
+   ]
+  },
+  {
+   "id": "providers.py",
+   "kind": "module",
+   "lines": 250,
+   "functions": [
+    "_loopback",
+    "validate_base_url",
+    "contains_api_key",
+    "automatic_inference_policy",
+    "_request_json",
+    "fetch_models",
+    "chat_completion"
+   ],
+   "classes": [
+    "ProviderError",
+    "ProviderConfig",
+    "_NoRedirect"
+   ],
+   "imports": [
+    "json",
+    "os",
+    "dataclasses",
+    "http.client",
+    "ipaddress",
+    "time",
+    "urllib.error",
+    "urllib.parse",
+    "urllib.request"
+   ]
+  },
+  {
+   "id": "qualification.py",
+   "kind": "module",
+   "lines": 155,
+   "functions": [],
+   "classes": [
+    "Qualification"
+   ],
+   "imports": [
+    "json",
+    "sqlite3",
+    "contextlib",
+    "decimal",
+    "pathlib",
+    "arbitrage"
+   ]
+  },
+  {
+   "id": "regime.py",
+   "kind": "module",
+   "lines": 72,
+   "functions": [
+    "_returns",
+    "_stdev",
+    "classify_regime",
+    "gate_signal"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "math",
+    "statistics"
+   ]
+  },
+  {
+   "id": "research.py",
+   "kind": "module",
+   "lines": 557,
+   "functions": [
+    "_sample_days",
+    "_local_days",
+    "_fallback_id",
+    "_archive_url",
+    "_archive",
+    "_quote_events",
+    "_grid",
+    "_quote_margin",
+    "_route_name",
+    "_route_stats",
+    "_score_instant",
+    "_load_grid",
+    "_replay_day",
+    "_merge_stats",
+    "_buffer",
+    "_run_phase",
+    "_plan",
+    "_fees",
+    "recover_research_staging",
+    "run_research",
+    "_train",
+    "_save_report"
+   ],
+   "classes": [
+    "_Progress"
+   ],
+   "imports": [
+    "collections",
+    "concurrent.futures",
+    "contextlib",
+    "csv",
+    "datetime",
+    "gzip",
+    "http.client",
+    "json",
+    "math",
+    "pathlib",
+    "tempfile",
+    "time",
+    "urllib.error",
+    "urllib.request",
+    "research_catalog",
+    "research_staging"
+   ]
+  },
+  {
+   "id": "research_catalog.py",
+   "kind": "module",
+   "lines": 96,
+   "functions": [
+    "_venue_catalog",
+    "discover",
+    "public_id",
+    "requested_venues",
+    "selected_symbols"
+   ],
+   "classes": [
+    "Job"
+   ],
+   "imports": [
+    "json",
+    "re",
+    "concurrent.futures",
+    "dataclasses",
+    "datetime",
+    "itertools",
+    "urllib.request"
+   ]
+  },
+  {
+   "id": "research_staging.py",
+   "kind": "module",
+   "lines": 182,
+   "functions": [
+    "check_cancel",
+    "_link",
+    "_exclusive",
+    "_retry"
+   ],
+   "classes": [
+    "ResearchCancelled",
+    "ArchiveStaging"
+   ],
+   "imports": [
+    "contextlib",
+    "pathlib",
+    "re",
+    "stat",
+    "sys",
+    "threading",
+    "time",
+    "uuid"
+   ]
+  },
+  {
+   "id": "router.py",
+   "kind": "module",
+   "lines": 294,
+   "functions": [
+    "_is_local",
+    "_extract_json"
+   ],
+   "classes": [
+    "RouterError",
+    "TaskRouter"
+   ],
+   "imports": [
+    "__future__",
+    "dataclasses",
+    "datetime",
+    "hashlib",
+    "json",
+    "os",
+    "pathlib",
+    "re",
+    "time",
+    "urllib.parse",
+    "providers",
+    "provider_registry"
+   ]
+  },
+  {
+   "id": "sentiment_worker.py",
+   "kind": "module",
+   "lines": 199,
+   "functions": [
+    "timestamp",
+    "read_scores",
+    "parse_text",
+    "load",
+    "scores",
+    "read_jsonl",
+    "batch_score",
+    "fine_tune",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "argparse",
+    "datetime",
+    "json",
+    "math",
+    "pathlib",
+    "sys",
+    "time",
+    "model_features"
+   ]
+  },
+  {
+   "id": "strategies.py",
+   "kind": "module",
+   "lines": 204,
+   "functions": [
+    "_mean",
+    "_zscore",
+    "momentum_signals",
+    "mean_reversion_signals",
+    "breakout_signals",
+    "imbalance_signals",
+    "spread_regime_signals",
+    "pair_signals",
+    "registry",
+    "compare"
+   ],
+   "classes": [
+    "Spec"
+   ],
+   "imports": [
+    "__future__",
+    "dataclasses",
+    "math",
+    "statistics",
+    "model_features",
+    "model_portfolio"
+   ]
+  },
+  {
+   "id": "strategy_lab.py",
+   "kind": "module",
+   "lines": 719,
+   "functions": [
+    "iso",
+    "folds",
+    "atomic_write",
+    "fit_lightgbm",
+    "model_predict",
+    "_trend_is_up",
+    "apply_hysteresis",
+    "select_hysteresis",
+    "fixed_trend",
+    "evaluate",
+    "_extract_artifacts",
+    "_gc_artifacts",
+    "_coerce_instant",
+    "_realtime_window",
+    "append_training_ledger",
+    "run",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "argparse",
+    "collections",
+    "dataclasses",
+    "datetime",
+    "hashlib",
+    "json",
+    "math",
+    "pathlib",
+    "sys",
+    "tempfile",
+    "uuid",
+    "archive_training",
+    "model_data",
+    "model_data",
+    "model_features",
+    "model_portfolio",
+    "research_staging"
+   ]
+  },
+  {
+   "id": "swarm_evaluator.py",
+   "kind": "module",
+   "lines": 636,
+   "functions": [
+    "candidate_registry",
+    "_cost_floor",
+    "_screen",
+    "_replay",
+    "_baselines",
+    "_capital_results",
+    "_describe_window",
+    "evaluate_swarm"
+   ],
+   "classes": [
+    "Candidate",
+    "_Features",
+    "_Cancelled"
+   ],
+   "imports": [
+    "dataclasses",
+    "bisect",
+    "decimal",
+    "heapq",
+    "itertools",
+    "math",
+    "model_features",
+    "model_portfolio",
+    "strategy_lab"
+   ]
+  },
+  {
+   "id": "swarm_lab.py",
+   "kind": "module",
+   "lines": 398,
+   "functions": [
+    "_best_holdout",
+    "_stamp",
+    "_json",
+    "_request",
+    "_longest_contiguous"
+   ],
+   "classes": [
+    "SwarmLab"
+   ],
+   "imports": [
+    "__future__",
+    "contextlib",
+    "datetime",
+    "hashlib",
+    "json",
+    "re",
+    "sqlite3",
+    "threading",
+    "time",
+    "uuid"
+   ]
+  },
+  {
+   "id": "tests/test_allocator_live_gate.py",
+   "kind": "module",
+   "lines": 382,
+   "functions": [
+    "_quote",
+    "_cat"
+   ],
+   "classes": [
+    "AllocatorTests",
+    "LiveGateTests"
+   ],
+   "imports": [
+    "json",
+    "unittest",
+    "pathlib",
+    "tempfile",
+    "allocator",
+    "live_gate"
+   ]
+  },
+  {
+   "id": "tests/test_api_autopilot.py",
+   "kind": "module",
+   "lines": 423,
+   "functions": [],
+   "classes": [
+    "AutopilotApiTests"
+   ],
+   "imports": [
+    "io",
+    "json",
+    "threading",
+    "time",
+    "unittest",
+    "http.client",
+    "pathlib",
+    "tempfile",
+    "unittest.mock",
+    "app",
+    "model_services",
+    "providers"
+   ]
+  },
+  {
+   "id": "tests/test_api_compat.py",
+   "kind": "module",
+   "lines": 370,
+   "functions": [],
+   "classes": [
+    "LoopbackApiCompatTests"
+   ],
+   "imports": [
+    "json",
+    "sys",
+    "threading",
+    "unittest",
+    "contextlib",
+    "http.client",
+    "pathlib",
+    "tempfile",
+    "unittest.mock",
+    "app",
+    "desktop"
+   ]
+  },
+  {
+   "id": "tests/test_arbitrage.py",
+   "kind": "module",
+   "lines": 124,
+   "functions": [
+    "frame"
+   ],
+   "classes": [
+    "ArbitrageTests"
+   ],
+   "imports": [
+    "unittest",
+    "pathlib",
+    "tempfile",
+    "arbitrage"
+   ]
+  },
+  {
+   "id": "tests/test_archive_training.py",
+   "kind": "module",
+   "lines": 28,
+   "functions": [],
+   "classes": [
+    "ArchiveTrainingTests"
+   ],
+   "imports": [
+    "datetime",
+    "unittest",
+    "unittest.mock",
+    "archive_training"
+   ]
+  },
+  {
+   "id": "tests/test_autopilot.py",
+   "kind": "module",
+   "lines": 280,
+   "functions": [],
+   "classes": [
+    "FakeModels",
+    "FakeAccount",
+    "FakeRouter",
+    "FakeApp",
+    "AutopilotTests"
+   ],
+   "imports": [
+    "json",
+    "time",
+    "datetime",
+    "pathlib",
+    "threading",
+    "tempfile",
+    "unittest",
+    "unittest.mock",
+    "autopilot",
+    "champions",
+    "lifecycle"
+   ]
+  },
+  {
+   "id": "tests/test_binance_market.py",
+   "kind": "module",
+   "lines": 164,
+   "functions": [
+    "product",
+    "event"
+   ],
+   "classes": [
+    "BinanceCatalogTests",
+    "BinanceBookTests",
+    "BinanceFrameTests"
+   ],
+   "imports": [
+    "json",
+    "threading",
+    "unittest",
+    "concurrent.futures",
+    "unittest.mock",
+    "market"
+   ]
+  },
+  {
+   "id": "tests/test_bitvavo_market.py",
+   "kind": "module",
+   "lines": 129,
+   "functions": [
+    "market",
+    "depth_one"
+   ],
+   "classes": [
+    "BitvavoMarketTests"
+   ],
+   "imports": [
+    "threading",
+    "time",
+    "unittest",
+    "unittest.mock",
+    "bitvavo_market"
+   ]
+  },
+  {
+   "id": "tests/test_champions.py",
+   "kind": "module",
+   "lines": 149,
+   "functions": [
+    "report"
+   ],
+   "classes": [
+    "ChampionTests"
+   ],
+   "imports": [
+    "pathlib",
+    "tempfile",
+    "unittest",
+    "champions"
+   ]
+  },
+  {
+   "id": "tests/test_coinbase_history.py",
+   "kind": "module",
+   "lines": 138,
+   "functions": [
+    "instrument",
+    "stamp",
+    "candle"
+   ],
+   "classes": [
+    "CoinbaseHistoryTest"
+   ],
+   "imports": [
+    "hashlib",
+    "json",
+    "unittest",
+    "datetime",
+    "unittest.mock",
+    "urllib.error",
+    "urllib.parse",
+    "coinbase_history",
+    "model_data",
+    "research_staging"
+   ]
+  },
+  {
+   "id": "tests/test_desktop_icon.py",
+   "kind": "module",
+   "lines": 28,
+   "functions": [],
+   "classes": [
+    "DesktopIconTests"
+   ],
+   "imports": [
+    "json",
+    "struct",
+    "pathlib",
+    "unittest"
+   ]
+  },
+  {
+   "id": "tests/test_finbert_auto.py",
+   "kind": "module",
+   "lines": 55,
+   "functions": [],
+   "classes": [
+    "FinBertAutoTests"
+   ],
+   "imports": [
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "unittest.mock",
+    "model_services",
+    "news_feed"
+   ]
+  },
+  {
+   "id": "tests/test_history_completion.py",
+   "kind": "module",
+   "lines": 51,
+   "functions": [],
+   "classes": [
+    "_Child",
+    "HistoryCompletionTests"
+   ],
+   "imports": [
+    "json",
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "unittest.mock",
+    "model_services"
+   ]
+  },
+  {
+   "id": "tests/test_jobs.py",
+   "kind": "module",
+   "lines": 92,
+   "functions": [],
+   "classes": [
+    "JobQueueTests"
+   ],
+   "imports": [
+    "time",
+    "pathlib",
+    "tempfile",
+    "unittest",
+    "jobs"
+   ]
+  },
+  {
+   "id": "tests/test_lifecycle.py",
+   "kind": "module",
+   "lines": 74,
+   "functions": [],
+   "classes": [
+    "LifecycleTests"
+   ],
+   "imports": [
+    "json",
+    "os",
+    "sqlite3",
+    "contextlib",
+    "pathlib",
+    "tempfile",
+    "unittest",
+    "lifecycle"
+   ]
+  },
+  {
+   "id": "tests/test_market.py",
+   "kind": "module",
+   "lines": 235,
+   "functions": [
+    "timestamp",
+    "kraken_message"
+   ],
+   "classes": [
+    "CoinbaseTests",
+    "KrakenTests",
+    "MarketFeedTests"
+   ],
+   "imports": [
+    "unittest",
+    "datetime",
+    "unittest.mock",
+    "market"
+   ]
+  },
+  {
+   "id": "tests/test_mass_data.py",
+   "kind": "module",
+   "lines": 232,
+   "functions": [
+    "instrument",
+    "archive_key",
+    "stamp",
+    "archive_zip"
+   ],
+   "classes": [
+    "PublicFixture",
+    "MassDataTests"
+   ],
+   "imports": [
+    "hashlib",
+    "io",
+    "json",
+    "unittest",
+    "datetime",
+    "urllib.parse",
+    "xml.etree.ElementTree",
+    "zipfile",
+    "mass_data",
+    "market",
+    "model_data",
+    "research_staging"
+   ]
+  },
+  {
+   "id": "tests/test_model_advisor.py",
+   "kind": "module",
+   "lines": 79,
+   "functions": [],
+   "classes": [
+    "ModelAdvisorTests"
+   ],
+   "imports": [
+    "json",
+    "unittest",
+    "pathlib",
+    "tempfile",
+    "unittest.mock",
+    "app",
+    "model_advisor",
+    "providers"
+   ]
+  },
+  {
+   "id": "tests/test_model_lab.py",
+   "kind": "module",
+   "lines": 812,
+   "functions": [
+    "series",
+    "daily_bars"
+   ],
+   "classes": [
+    "ModelLabTests"
+   ],
+   "imports": [
+    "importlib.util",
+    "io",
+    "json",
+    "math",
+    "unittest",
+    "dataclasses",
+    "datetime",
+    "pathlib",
+    "tempfile",
+    "unittest.mock",
+    "model_data",
+    "model_experiments",
+    "strategy_lab",
+    "model_advisor",
+    "model_features",
+    "model_live",
+    "model_portfolio",
+    "model_services",
+    "providers",
+    "research_staging",
+    "strategy_lab"
+   ]
+  },
+  {
+   "id": "tests/test_news_feed.py",
+   "kind": "module",
+   "lines": 116,
+   "functions": [
+    "rss"
+   ],
+   "classes": [
+    "NewsFeedTest"
+   ],
+   "imports": [
+    "dataclasses",
+    "datetime",
+    "io",
+    "json",
+    "pathlib",
+    "tempfile",
+    "threading",
+    "time",
+    "types",
+    "unittest",
+    "unittest.mock",
+    "urllib.error",
+    "model_features",
+    "model_services",
+    "news_feed"
+   ]
+  },
+  {
+   "id": "tests/test_openclaw_bridge.py",
+   "kind": "module",
+   "lines": 93,
+   "functions": [],
+   "classes": [
+    "RoleProfileTests",
+    "PromptTests",
+    "RunRoleTests"
+   ],
+   "imports": [
+    "subprocess",
+    "unittest",
+    "unittest.mock",
+    "openclaw_bridge"
+   ]
+  },
+  {
+   "id": "tests/test_openclaw_mcp.py",
+   "kind": "module",
+   "lines": 201,
+   "functions": [],
+   "classes": [
+    "Handler",
+    "MCPTest"
+   ],
+   "imports": [
+    "gzip",
+    "io",
+    "json",
+    "subprocess",
+    "sys",
+    "http.server",
+    "pathlib",
+    "threading",
+    "unittest",
+    "unittest.mock",
+    "openclaw_mcp"
+   ]
+  },
+  {
+   "id": "tests/test_optimizer.py",
+   "kind": "module",
+   "lines": 39,
+   "functions": [],
+   "classes": [
+    "OptimizerTests"
+   ],
+   "imports": [
+    "unittest",
+    "pathlib",
+    "tempfile",
+    "threading",
+    "unittest.mock",
+    "app",
+    "research"
+   ]
+  },
+  {
+   "id": "tests/test_orderbook_lab.py",
+   "kind": "module",
+   "lines": 36,
+   "functions": [],
+   "classes": [
+    "OrderBookLabTests"
+   ],
+   "imports": [
+    "unittest",
+    "io",
+    "orderbook_lab",
+    "research"
+   ]
+  },
+  {
+   "id": "tests/test_paper.py",
+   "kind": "module",
+   "lines": 23,
+   "functions": [],
+   "classes": [
+    "PaperTest"
+   ],
+   "imports": [
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "paper"
+   ]
+  },
+  {
+   "id": "tests/test_paper_fixture.py",
+   "kind": "module",
+   "lines": 17,
+   "functions": [],
+   "classes": [
+    "PaperFixtureTests"
+   ],
+   "imports": [
+    "unittest",
+    "paper_fixture"
+   ]
+  },
+  {
+   "id": "tests/test_provider_registry.py",
+   "kind": "module",
+   "lines": 360,
+   "functions": [],
+   "classes": [
+    "ModelCatalog",
+    "RegistryTests"
+   ],
+   "imports": [
+    "ctypes",
+    "json",
+    "os",
+    "threading",
+    "unittest",
+    "http.server",
+    "pathlib",
+    "tempfile",
+    "unittest.mock",
+    "provider_registry",
+    "providers"
+   ]
+  },
+  {
+   "id": "tests/test_providers.py",
+   "kind": "module",
+   "lines": 154,
+   "functions": [],
+   "classes": [
+    "Handler",
+    "ProviderTests"
+   ],
+   "imports": [
+    "json",
+    "os",
+    "threading",
+    "unittest",
+    "http.server",
+    "io",
+    "unittest.mock",
+    "urllib.error",
+    "providers"
+   ]
+  },
+  {
+   "id": "tests/test_qualification.py",
+   "kind": "module",
+   "lines": 71,
+   "functions": [
+    "book",
+    "frame"
+   ],
+   "classes": [
+    "QualificationTests"
+   ],
+   "imports": [
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "qualification"
+   ]
+  },
+  {
+   "id": "tests/test_regime.py",
+   "kind": "module",
+   "lines": 40,
+   "functions": [],
+   "classes": [
+    "RegimeTests"
+   ],
+   "imports": [
+    "unittest",
+    "regime"
+   ]
+  },
+  {
+   "id": "tests/test_research.py",
+   "kind": "module",
+   "lines": 203,
+   "functions": [
+    "quote_archive",
+    "opener",
+    "archive_fixture"
+   ],
+   "classes": [
+    "QuoteResearchTests"
+   ],
+   "imports": [
+    "contextlib",
+    "gzip",
+    "io",
+    "json",
+    "datetime",
+    "pathlib",
+    "tempfile",
+    "threading",
+    "unittest",
+    "unittest.mock",
+    "urllib.error",
+    "research"
+   ]
+  },
+  {
+   "id": "tests/test_router.py",
+   "kind": "module",
+   "lines": 160,
+   "functions": [
+    "server"
+   ],
+   "classes": [
+    "ProviderHandler",
+    "DummyRegistry",
+    "RouterTests"
+   ],
+   "imports": [
+    "json",
+    "threading",
+    "http.server",
+    "pathlib",
+    "tempfile",
+    "unittest",
+    "unittest.mock",
+    "providers",
+    "router"
+   ]
+  },
+  {
+   "id": "tests/test_strategies.py",
+   "kind": "module",
+   "lines": 58,
+   "functions": [
+    "make_bars"
+   ],
+   "classes": [
+    "StrategyTests"
+   ],
+   "imports": [
+    "dataclasses",
+    "unittest",
+    "model_features",
+    "strategies"
+   ]
+  },
+  {
+   "id": "tests/test_swarm_evaluator.py",
+   "kind": "module",
+   "lines": 291,
+   "functions": [
+    "bars_for_test"
+   ],
+   "classes": [
+    "SwarmEvaluatorTests"
+   ],
+   "imports": [
+    "dataclasses",
+    "itertools",
+    "math",
+    "unittest",
+    "model_features",
+    "model_portfolio",
+    "swarm_evaluator"
+   ]
+  },
+  {
+   "id": "tests/test_swarm_lab.py",
+   "kind": "module",
+   "lines": 148,
+   "functions": [
+    "bars_on_days"
+   ],
+   "classes": [
+    "SwarmLabTests"
+   ],
+   "imports": [
+    "pathlib",
+    "tempfile",
+    "types",
+    "unittest",
+    "unittest.mock",
+    "model_features",
+    "swarm_lab"
+   ]
+  },
+  {
+   "id": "tests/test_universe.py",
+   "kind": "module",
+   "lines": 84,
+   "functions": [
+    "quote",
+    "listing"
+   ],
+   "classes": [
+    "UniverseTests"
+   ],
+   "imports": [
+    "pathlib",
+    "tempfile",
+    "unittest",
+    "universe"
+   ]
+  },
+  {
+   "id": "tools/fetch_transcripts.py",
+   "kind": "module",
+   "lines": 109,
+   "functions": [
+    "load_manifest",
+    "fetch",
+    "render",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "csv",
+    "datetime",
+    "hashlib",
+    "json",
+    "pathlib",
+    "time"
+   ]
+  },
+  {
+   "id": "tools/make_icon.py",
+   "kind": "module",
+   "lines": 170,
+   "functions": [
+    "_blend",
+    "_rounded_rect",
+    "_segment",
+    "_dot",
+    "draw",
+    "downsample",
+    "png",
+    "write_ico",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "math",
+    "pathlib",
+    "struct",
+    "zlib"
+   ]
+  },
+  {
+   "id": "tools/project_graph.py",
+   "kind": "module",
+   "lines": 131,
+   "functions": [
+    "modules",
+    "module_node",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "ast",
+    "datetime",
+    "json",
+    "pathlib",
+    "re"
+   ]
+  },
+  {
+   "id": "tools/video_transcript.py",
+   "kind": "module",
+   "lines": 108,
+   "functions": [
+    "_seconds",
+    "_clock",
+    "parse_vtt",
+    "render",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "pathlib",
+    "re"
+   ]
+  },
+  {
+   "id": "universe.py",
+   "kind": "module",
+   "lines": 162,
+   "functions": [
+    "_value",
+    "_number"
+   ],
+   "classes": [
+    "Universe"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "pathlib",
+    "time"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "from": "allocator",
+   "to": "universe",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "allocator",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "arbitrage",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "autopilot",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "openclaw_bridge",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "openclaw_mcp",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "live_gate",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "market",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "model_advisor",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "model_services",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "provider_registry",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "qualification",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "research",
+   "kind": "import"
+  },
+  {
+   "from": "archive_training",
+   "to": "mass_data",
+   "kind": "import"
+  },
+  {
+   "from": "archive_training",
+   "to": "model_data",
+   "kind": "import"
+  },
+  {
+   "from": "autopilot",
+   "to": "champions",
+   "kind": "import"
+  },
+  {
+   "from": "autopilot",
+   "to": "jobs",
+   "kind": "import"
+  },
+  {
+   "from": "autopilot",
+   "to": "lifecycle",
+   "kind": "import"
+  },
+  {
+   "from": "autopilot",
+   "to": "router",
+   "kind": "import"
+  },
+  {
+   "from": "autopilot",
+   "to": "swarm_lab",
+   "kind": "import"
+  },
+  {
+   "from": "autopilot",
+   "to": "universe",
+   "kind": "import"
+  },
+  {
+   "from": "bitvavo_market",
+   "to": "market",
+   "kind": "import"
+  },
+  {
+   "from": "coinbase_history",
+   "to": "market",
+   "kind": "import"
+  },
+  {
+   "from": "coinbase_history",
+   "to": "model_data",
+   "kind": "import"
+  },
+  {
+   "from": "coinbase_history",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "desktop",
+   "to": "app",
+   "kind": "import"
+  },
+  {
+   "from": "desktop",
+   "to": "app",
+   "kind": "import"
+  },
+  {
+   "from": "lifecycle",
+   "to": "research_staging",
+   "kind": "import"
+  },
+  {
+   "from": "mass_data",
+   "to": "coinbase_history",
+   "kind": "import"
+  },
+  {
+   "from": "mass_data",
+   "to": "market",
+   "kind": "import"
+  },
+  {
+   "from": "mass_data",
+   "to": "model_data",
+   "kind": "import"
+  },
+  {
+   "from": "mass_data",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "mass_data",
+   "to": "research_staging",
+   "kind": "import"
+  },
+  {
+   "from": "model_advisor",
+   "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "model_data",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "model_experiments",
+   "to": "model_data",
+   "kind": "import"
+  },
+  {
+   "from": "model_experiments",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "model_experiments",
+   "to": "model_portfolio",
+   "kind": "import"
+  },
+  {
+   "from": "model_experiments",
+   "to": "strategy_lab",
+   "kind": "import"
+  },
+  {
+   "from": "model_live",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "model_live",
+   "to": "regime",
+   "kind": "import"
+  },
+  {
+   "from": "model_live",
+   "to": "strategy_lab",
+   "kind": "import"
+  },
+  {
+   "from": "model_portfolio",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "model_services",
+   "to": "news_feed",
+   "kind": "import"
+  },
+  {
+   "from": "model_services",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "model_services",
+   "to": "research_staging",
+   "kind": "import"
+  },
+  {
+   "from": "news_feed",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "orderbook_lab",
+   "to": "model_data",
+   "kind": "import"
+  },
+  {
+   "from": "orderbook_lab",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "orderbook_lab",
+   "to": "model_portfolio",
+   "kind": "import"
+  },
+  {
+   "from": "orderbook_lab",
+   "to": "research",
+   "kind": "import"
+  },
+  {
+   "from": "orderbook_lab",
+   "to": "research_staging",
+   "kind": "import"
+  },
+  {
+   "from": "orderbook_lab",
+   "to": "strategy_lab",
+   "kind": "import"
+  },
+  {
+   "from": "paper_fixture",
+   "to": "arbitrage",
+   "kind": "import"
+  },
+  {
+   "from": "provider_registry",
+   "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "qualification",
+   "to": "arbitrage",
+   "kind": "import"
+  },
+  {
+   "from": "research",
+   "to": "research_catalog",
+   "kind": "import"
+  },
+  {
+   "from": "research",
+   "to": "research_staging",
+   "kind": "import"
+  },
+  {
+   "from": "router",
+   "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "router",
+   "to": "provider_registry",
+   "kind": "import"
+  },
+  {
+   "from": "sentiment_worker",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "strategies",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "strategies",
+   "to": "model_portfolio",
+   "kind": "import"
+  },
+  {
+   "from": "strategy_lab",
+   "to": "archive_training",
+   "kind": "import"
+  },
+  {
+   "from": "strategy_lab",
+   "to": "model_data",
+   "kind": "import"
+  },
+  {
+   "from": "strategy_lab",
+   "to": "model_data",
+   "kind": "import"
+  },
+  {
+   "from": "strategy_lab",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "strategy_lab",
+   "to": "model_portfolio",
+   "kind": "import"
+  },
+  {
+   "from": "strategy_lab",
+   "to": "research_staging",
+   "kind": "import"
+  },
+  {
+   "from": "swarm_evaluator",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "swarm_evaluator",
+   "to": "model_portfolio",
+   "kind": "import"
+  },
+  {
+   "from": "swarm_evaluator",
+   "to": "strategy_lab",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_allocator_live_gate",
+   "to": "allocator",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_allocator_live_gate",
+   "to": "live_gate",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_api_autopilot",
+   "to": "app",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_api_autopilot",
+   "to": "model_services",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_api_autopilot",
+   "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_api_compat",
+   "to": "app",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_api_compat",
+   "to": "desktop",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_arbitrage",
+   "to": "arbitrage",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_archive_training",
+   "to": "archive_training",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_autopilot",
+   "to": "autopilot",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_autopilot",
+   "to": "champions",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_autopilot",
+   "to": "lifecycle",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_binance_market",
+   "to": "market",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_bitvavo_market",
+   "to": "bitvavo_market",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_champions",
+   "to": "champions",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_coinbase_history",
+   "to": "coinbase_history",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_coinbase_history",
+   "to": "model_data",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_coinbase_history",
+   "to": "research_staging",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_finbert_auto",
+   "to": "model_services",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_finbert_auto",
+   "to": "news_feed",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_history_completion",
+   "to": "model_services",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_jobs",
+   "to": "jobs",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_lifecycle",
+   "to": "lifecycle",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_market",
+   "to": "market",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_mass_data",
+   "to": "mass_data",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_mass_data",
+   "to": "market",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_mass_data",
+   "to": "model_data",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_mass_data",
+   "to": "research_staging",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_advisor",
+   "to": "app",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_advisor",
+   "to": "model_advisor",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_advisor",
+   "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_lab",
+   "to": "model_data",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_lab",
+   "to": "model_experiments",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_lab",
+   "to": "strategy_lab",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_lab",
+   "to": "model_advisor",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_lab",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_lab",
+   "to": "model_live",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_lab",
+   "to": "model_portfolio",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_lab",
+   "to": "model_services",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_lab",
+   "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_lab",
+   "to": "research_staging",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_model_lab",
+   "to": "strategy_lab",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_news_feed",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_news_feed",
+   "to": "model_services",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_news_feed",
+   "to": "news_feed",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_openclaw_bridge",
+   "to": "openclaw_bridge",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_openclaw_mcp",
+   "to": "openclaw_mcp",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_optimizer",
+   "to": "app",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_optimizer",
+   "to": "research",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_orderbook_lab",
+   "to": "orderbook_lab",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_orderbook_lab",
+   "to": "research",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_paper",
+   "to": "paper",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_paper_fixture",
+   "to": "paper_fixture",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_provider_registry",
+   "to": "provider_registry",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_provider_registry",
+   "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_providers",
+   "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_qualification",
+   "to": "qualification",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_regime",
+   "to": "regime",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_research",
+   "to": "research",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_router",
+   "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_router",
+   "to": "router",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_strategies",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_strategies",
+   "to": "strategies",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_swarm_evaluator",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_swarm_evaluator",
+   "to": "model_portfolio",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_swarm_evaluator",
+   "to": "swarm_evaluator",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_swarm_lab",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_swarm_lab",
+   "to": "swarm_lab",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_universe",
+   "to": "universe",
+   "kind": "import"
+  }
+ ],
+ "endpoints": [
+  "/api/ai",
+  "/api/allocation",
+  "/api/autopilot",
+  "/api/autopilot/cancel",
+  "/api/autopilot/report",
+  "/api/catalog",
+  "/api/champions",
+  "/api/lifecycle",
+  "/api/live-gate",
+  "/api/optimize",
+  "/api/pipeline",
+  "/api/providers",
+  "/api/providers/",
+  "/api/providers/models",
+  "/api/providers/prepare",
+  "/api/providers/remove",
+  "/api/providers/role",
+  "/api/providers/save",
+  "/api/qualification",
+  "/api/research",
+  "/api/research/cancel",
+  "/api/research/report",
+  "/api/router",
+  "/api/run",
+  "/api/sentiment",
+  "/api/sentiment/news",
+  "/api/state",
+  "/api/strategy",
+  "/api/strategy/cancel",
+  "/api/strategy/coach",
+  "/api/swarm",
+  "/api/universe"
+ ],
+ "tests": [
+  "tests/test_allocator_live_gate.py",
+  "tests/test_api_autopilot.py",
+  "tests/test_api_compat.py",
+  "tests/test_arbitrage.py",
+  "tests/test_archive_training.py",
+  "tests/test_autopilot.py",
+  "tests/test_binance_market.py",
+  "tests/test_bitvavo_market.py",
+  "tests/test_champions.py",
+  "tests/test_coinbase_history.py",
+  "tests/test_desktop_icon.py",
+  "tests/test_finbert_auto.py",
+  "tests/test_history_completion.py",
+  "tests/test_jobs.py",
+  "tests/test_lifecycle.py",
+  "tests/test_market.py",
+  "tests/test_mass_data.py",
+  "tests/test_model_advisor.py",
+  "tests/test_model_lab.py",
+  "tests/test_news_feed.py",
+  "tests/test_openclaw_bridge.py",
+  "tests/test_openclaw_mcp.py",
+  "tests/test_optimizer.py",
+  "tests/test_orderbook_lab.py",
+  "tests/test_paper.py",
+  "tests/test_paper_fixture.py",
+  "tests/test_provider_registry.py",
+  "tests/test_providers.py",
+  "tests/test_qualification.py",
+  "tests/test_regime.py",
+  "tests/test_research.py",
+  "tests/test_router.py",
+  "tests/test_strategies.py",
+  "tests/test_swarm_evaluator.py",
+  "tests/test_swarm_lab.py",
+  "tests/test_universe.py"
+ ],
+ "docs": [
+  "docs/AGENT_HANDOFF.md",
+  "docs/GITHUB_RESEARCH.md",
+  "docs/ML_LAB.md",
+  "docs/OPENCLAW.md",
+  "docs/ORDERBOOK_LAB.md",
+  "docs/PROJECT_GRAPH.md",
+  "docs/PROJEKTANALYSE_2026-11-19.md",
+  "docs/SWARM_LAB.md",
+  "docs/VIDEO_BPn8QK7epbs.md",
+  "docs/VIDEO_RESEARCH.md",
+  "docs/VIDEO_RESEARCH_2026-11.md",
+  "docs/VIDEO_RESEARCH_REFRESH.md",
+  "docs/binance_evidence.md"
+ ],
+ "doc_links": {
+  "docs/AGENT_HANDOFF.md": [
+   "../FREEBUFF_HANDOFF.md",
+   "../TODO.md",
+   "GITHUB_RESEARCH.md",
+   "ML_LAB.md",
+   "OPENCLAW.md",
+   "PROJECT_GRAPH.md",
+   "SWARM_LAB.md",
+   "VIDEO_BPn8QK7epbs.md",
+   "VIDEO_RESEARCH_2026-11.md",
+   "VIDEO_RESEARCH_REFRESH.md"
+  ],
+  "docs/GITHUB_RESEARCH.md": [],
+  "docs/ML_LAB.md": [
+   "GITHUB_RESEARCH.md",
+   "OPENCLAW.md",
+   "ORDERBOOK_LAB.md"
+  ],
+  "docs/OPENCLAW.md": [
+   "SWARM_LAB.md"
+  ],
+  "docs/ORDERBOOK_LAB.md": [],
+  "docs/PROJECT_GRAPH.md": [],
+  "docs/PROJEKTANALYSE_2026-11-19.md": [],
+  "docs/SWARM_LAB.md": [
+   "VIDEO_BPn8QK7epbs.md"
+  ],
+  "docs/VIDEO_BPn8QK7epbs.md": [
+   "SWARM_LAB.md"
+  ],
+  "docs/VIDEO_RESEARCH.md": [
+   "VIDEO_BPn8QK7epbs.md"
+  ],
+  "docs/VIDEO_RESEARCH_2026-11.md": [
+   "VIDEO_RESEARCH.md",
+   "VIDEO_RESEARCH_REFRESH.md"
+  ],
+  "docs/VIDEO_RESEARCH_REFRESH.md": [
+   "VIDEO_RESEARCH.md"
+  ],
+  "docs/binance_evidence.md": []
+ }
+}
