@@ -177,6 +177,54 @@ class AllocatorTests(unittest.TestCase):
         self.assertAlmostEqual(by_sym["ETH"]["score"] - by_sym["BTC"]["score"], 20.0, places=2)
         self.assertIn("ML-qualifiziert", by_sym["ETH"]["reason"])
 
+    def test_stablecoins_are_excluded_from_allocations(self):
+        quotes = [
+            _quote("Binance", "BTC", 100.0, 100.1, bid_size=5.0, ask_size=5.0),
+            _quote("Binance", "USDT", 0.92, 0.9201, bid_size=5000.0, ask_size=5000.0),
+            _quote("Kraken", "USDC", 0.92, 0.9201, bid_size=5000.0, ask_size=5000.0),
+            _quote("Bitvavo", "EURC", 1.0, 1.0001, bid_size=5000.0, ask_size=5000.0),
+            _quote("Coinbase", "DAI", 0.92, 0.9202, bid_size=5000.0, ask_size=5000.0),
+            _quote("Binance", "FDUSD", 0.92, 0.9202, bid_size=5000.0, ask_size=5000.0),
+            _quote("Binance", "TUSD", 0.92, 0.9202, bid_size=5000.0, ask_size=5000.0),
+            _quote("Kraken", "PYUSD", 0.92, 0.9202, bid_size=5000.0, ask_size=5000.0),
+        ]
+        catalog = [_cat(q["venue"], q["symbol"], min_quote=5.0) for q in quotes]
+        result = compute_allocation(
+            25.0, quotes, catalog, max_coin_share=0.40, reserve_share=0.20,
+        )
+        self.assertEqual(result["eligible_count"], 1)
+        self.assertEqual([a["symbol"] for a in result["allocations"]], ["BTC"])
+
+    def test_champion_bonus_and_reason_preserve_default_scoring(self):
+        quotes = [
+            _quote("Binance", "BTC", 100.0, 100.1, bid_size=4.0, ask_size=4.0),
+            _quote("Bitvavo", "ETH", 100.0, 100.1, bid_size=4.0, ask_size=4.0),
+        ]
+        catalog = [_cat("Binance", "BTC", 5.0), _cat("Bitvavo", "ETH", 5.0)]
+        baseline = compute_allocation(40.0, quotes, catalog, max_coin_share=0.70, reserve_share=0.20)
+        explicit_none = compute_allocation(
+            40.0, quotes, catalog, champions=None, max_coin_share=0.70, reserve_share=0.20,
+        )
+        self.assertEqual(baseline, explicit_none)
+
+        champions_summary = {
+            "champions": 1,
+            "best": {"symbol": "ETH", "qualified": True, "score_eur": 29.0},
+            "markets": {
+                "ETH": {"symbol": "ETH", "qualified": True, "score_eur": 29.0},
+                "BTC": {"symbol": "BTCEUR", "qualified": False, "score_eur": 24.0},
+            },
+        }
+        boosted = compute_allocation(
+            40.0, quotes, catalog, champions=champions_summary, max_coin_share=0.70, reserve_share=0.20,
+        )
+        by_sym = {item["symbol"]: item for item in boosted["allocations"]}
+        self.assertTrue(by_sym["ETH"]["champion"])
+        self.assertFalse(by_sym["BTC"]["champion"])
+        self.assertAlmostEqual(by_sym["ETH"]["score"] - by_sym["BTC"]["score"], 20.0, places=2)
+        self.assertIn("Champion", by_sym["ETH"]["reason"])
+        self.assertNotIn("Champion", by_sym["BTC"]["reason"])
+
 
 class LiveGateTests(unittest.TestCase):
     @staticmethod

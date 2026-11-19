@@ -56,3 +56,93 @@ class ChampionTests(TestCase):
         })
         self.assertTrue(result["discriminative"])
         self.assertEqual(result["status"], "CANDIDATE")
+
+    def test_evaluate_swarm_run_promotes_verified_and_records_rejections(self):
+        swarm_snapshot = {
+            "id": "run123",
+            "status": "COMPLETE",
+            "observed_until": "2026-11-18",
+            "markets": [
+                {
+                    "market": "Binance:BTCEUR",
+                    "data_until": "2026-11-18",
+                    "best_holdout": {
+                        "family": "atr_trend",
+                        "parameters": {"trend_window": 40},
+                        "ending_eur": 29.5,
+                        "realized_net_pnl_eur": 4.5,
+                        "stress_ending_eur": 27.2,
+                        "over_passive_eur": 2.1,
+                        "over_trend_eur": 1.4,
+                        "round_trips": 4,
+                        "max_drawdown_pct": 5.1,
+                        "passed_at_25": True,
+                    },
+                },
+                {
+                    # Passes base 25 EUR but fails double stress cost check.
+                    "market": "Bitvavo:ETHEUR",
+                    "data_until": "2026-11-18",
+                    "best_holdout": {
+                        "family": "spot_grid",
+                        "parameters": {"anchor_window": 20},
+                        "ending_eur": 26.2,
+                        "realized_net_pnl_eur": 1.2,
+                        "stress_ending_eur": 24.9,
+                        "over_passive_eur": 0.8,
+                        "over_trend_eur": 0.4,
+                        "round_trips": 6,
+                        "max_drawdown_pct": 6.5,
+                        "passed_at_25": True,
+                    },
+                },
+                {
+                    # High ending value but failed passed_at_25 gate.
+                    "market": "Coinbase:SOLEUR",
+                    "data_until": "2026-11-18",
+                    "best_holdout": {
+                        "family": "breakout",
+                        "parameters": {"entry_window": 20},
+                        "ending_eur": 31.0,
+                        "realized_net_pnl_eur": 6.0,
+                        "stress_ending_eur": 29.0,
+                        "over_passive_eur": -1.2,
+                        "over_trend_eur": 2.0,
+                        "round_trips": 2,
+                        "max_drawdown_pct": 8.0,
+                        "passed_at_25": False,
+                    },
+                },
+            ],
+        }
+        result = self.store.evaluate_swarm_run(swarm_snapshot)
+        self.assertEqual(result["champions"], 1)
+        self.assertEqual(len(result["promotions"]), 1)
+        self.assertEqual(result["promotions"][0]["symbol"], "BTCEUR")
+        self.assertEqual(result["promotions"][0]["source"], "strategy_swarm")
+        self.assertEqual(result["best"]["symbol"], "BTCEUR")
+        self.assertEqual(len(result["rejections"]), 2)
+        reasons = {row["symbol"]: row["reason"] for row in result["rejections"]}
+        self.assertIn("Stress-Test", reasons["ETHEUR"])
+        self.assertIn("nicht bei 25", reasons["SOLEUR"])
+        summary = self.store.summary()
+        self.assertIn("BTCEUR", summary["markets"])
+        self.assertEqual(summary["markets"]["BTCEUR"]["source"], "strategy_swarm")
+
+    def test_evaluate_swarm_run_supports_top_candidates_and_skips_incomplete_runs(self):
+        incomplete = self.store.evaluate_swarm_run({"status": "CANCELLED", "top_candidates": []})
+        self.assertEqual(incomplete["champions"], 0)
+        res = self.store.evaluate_swarm_run({
+            "status": "PARTIAL",
+            "top_candidates": [{
+                "market": "Kraken:XRPEUR",
+                "family": "atr_trend",
+                "parameters": {"atr_window": 14},
+                "ending_eur": 27.8,
+                "realized_net_pnl_eur": 2.8,
+                "stress_ending_eur": 26.1,
+                "passed_at_25": True,
+            }],
+        })
+        self.assertEqual(res["champions"], 1)
+        self.assertEqual(res["best"]["symbol"], "XRPEUR")

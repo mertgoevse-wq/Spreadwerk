@@ -36,6 +36,11 @@ GRIDS = {
         "atr_multiplier_hundredths": range(100, 351, 25),
         "grid_intervals": range(4, 17, 2), "spacing": range(2),
     },
+    "atr_trend": {
+        "trend_window": range(20, 65), "entry_window": range(5, 30),
+        "atr_window": range(8, 29, 2), "trail_mult_hundredths": range(150, 451, 25),
+        "max_vol_bps": range(300, 1501, 100),
+    },
 }
 SKIPPED_FAMILIES = {
     "imbalance": "Kein durchgehender Orderbuchpfad in der Kerzenprüfung.",
@@ -140,6 +145,56 @@ class _Features:
         armed = sell_level > buy_level * cost_floor
         return armed & (close >= bottom) & (close <= buy_level), close >= sell_level
 
+    def _atr_trailing_events(self, closes, atr, atr_w, trail_mult, buy_cond):
+        """Convert vectorized entry triggers into causal ATR trailing-stop round trips."""
+        np = self.np
+        batch_size, length = buy_cond.shape
+        buy = np.zeros((batch_size, length), dtype=bool)
+        sell = np.zeros((batch_size, length), dtype=bool)
+        bs, ts = np.nonzero(buy_cond)
+        if not bs.size:
+            return buy, sell
+        counts = np.bincount(bs, minlength=batch_size).tolist()
+        ts_list = ts.tolist()
+        atr_ws = atr_w.tolist()
+        trail_mults = trail_mult.tolist()
+        offset = 0
+        for b in range(batch_size):
+            cnt = counts[b]
+            if not cnt:
+                continue
+            idx = ts_list[offset:offset + cnt]
+            offset += cnt
+            key = ("_atr_next_exit", atr_ws[b], trail_mults[b])
+            cached = self._cache.get(key)
+            if cached is None:
+                ne = [-1] * length
+                thresh = (trail_mults[b] / 100.0) * atr[b]
+                cached = (ne, thresh)
+                self._cache[key] = cached
+            else:
+                ne, thresh = cached
+            pos = 0
+            while pos < cnt:
+                entry = idx[pos]
+                buy[b, entry] = True
+                ex = ne[entry]
+                if ex < 0:
+                    if entry >= length - 1:
+                        ex = length
+                    else:
+                        peaks = np.maximum.accumulate(closes[entry:])
+                        hits = np.flatnonzero(closes[entry:] < peaks - thresh[entry:])
+                        ex = entry + int(hits[0]) if hits.size else length
+                    ne[entry] = ex
+                if ex >= length:
+                    break
+                sell[b, ex] = True
+                pos += 1
+                while pos < cnt and idx[pos] <= ex:
+                    pos += 1
+        return buy, sell
+
     def events(self, family, candidates, grid_cost_floor=1.0):
         np = self.np
         values = np.array([candidate.values for candidate in candidates]).T
@@ -155,6 +210,19 @@ class _Features:
             return indicator <= -entry[:, None] / 100, indicator >= exit_[:, None] / 100
         if family == "spot_grid":
             return self._grid_events(values, grid_cost_floor)
+        if family == "atr_trend":
+            trend_w, entry_w, atr_w, trail_mult, max_vol = values
+            closes = self.closes[self.signal_rows]
+            trend = np.stack([self._cached(self._mean, int(v)) for v in trend_w])
+            entry_high = np.stack([self._cached(self._prior_high, int(v)) for v in entry_w])
+            atr = np.stack([self._cached(self._atr, int(v)) for v in atr_w])
+            vol_bps = np.divide(
+                atr, closes,
+                out=np.full_like(atr, np.inf),
+                where=closes > 0,
+            ) * 10_000
+            buy_cond = (closes > trend) & (closes > entry_high) & (vol_bps <= max_vol[:, None])
+            return self._atr_trailing_events(closes, atr, atr_w, trail_mult, buy_cond)
         upper, lower, entry, exit_ = values
         closes = self.closes[self.signal_rows]
         resistance = np.stack([self._cached(self._prior_high, v) for v in upper])
@@ -180,6 +248,7 @@ def _screen(np, features, candidates, risk):
     cost_floor = _cost_floor(risk)
     cash_share = 1 - risk.max_position
     invested = risk.max_position / cost_floor
+    dd_cap = max(0.0, risk.drawdown_limit * 100.0 - 1.0)
     for family in GRIDS:
         subset = [candidate for candidate in candidates if candidate.family == family]
         if not subset:
@@ -199,7 +268,12 @@ def _screen(np, features, candidates, risk):
         drawdowns = ((1 - equity / peaks) * 100).max(axis=1)
         returns = (equity[:, -1] - 1) * 100
         round_trips = exited.sum(axis=1)
-        yield from zip(subset, returns.tolist(), drawdowns.tolist(), round_trips.tolist())
+        scores = np.where(
+            drawdowns <= dd_cap,
+            returns - drawdowns,
+            (returns - drawdowns) - 1_000_000.0 - 10.0 * (drawdowns - dd_cap),
+        )
+        yield from zip(subset, returns.tolist(), drawdowns.tolist(), round_trips.tolist(), scores.tolist())
 
 
 class _Cancelled(Exception):
@@ -346,7 +420,7 @@ def evaluate_swarm(bars, rules, *, candidate_count=100_001, capitals=CAPITALS,
         "assumptions": {
             "split": f"60/20/20 chronologisch, erste {WARMUP} Kerzen als Aufwärmphase. Ein späteres frisches Fenster braucht mindestens {MIN_HOLDOUT_BARS} Kerzen.",
             "screen": "Jüngste begrenzte Trainingskerzen, fraktionale Stücke und Fixkosten; ohne Mindestorder und Stopps.",
-            "screen_rank": "Nettorendite minus maximaler Drawdown, mindestens ein abgeschlossener Umlauf.",
+            "screen_rank": "Nettorendite minus maximaler Drawdown mit Drawdown-Grenzwertstrafe, mindestens ein abgeschlossener Umlauf.",
             "selection": "Wenn genug Plätze bestehen, erhält jede geeignete Familie einen Platz im Replay und Abschlusstest. Die übrige Auswahl folgt dem Validierungsmehrwert über den Baselines bei festem Auswahlkapital. Abschlusstest setzt Trainings- und Validierungsumlauf voraus.",
             "execution": "Signal am vorherigen Schluss, simulierte Ausführung am nächsten beobachteten Open mit Mindestorder und Rundung.",
             "spot_grid": "Eine Tranche zwischen benachbarten ATR-Grid-Stufen, ohne ruhende Limits oder Intrabar-Fills. Grid und reguläre Verkäufe prüfen die Kosten für Kauf und Verkauf. Risikoausstiege bleiben aktiv.",
@@ -391,22 +465,23 @@ def evaluate_swarm(bars, rules, *, candidate_count=100_001, capitals=CAPITALS,
         features = _Features(np, bars, *screen)
         ranking = []
         family_leaders = {}
+        dd_cap = max(0.0, risk.drawdown_limit * 100.0 - 1.0)
         batch = [first_candidate, *islice(registry, SCREEN_BATCH - 1)]
         last_progress = -1
         while batch:
             check_cancel()
-            for candidate, ret, drawdown, cycles in _screen(np, features, batch, risk):
+            for candidate, ret, drawdown, cycles, score in _screen(np, features, batch, risk):
                 family_counts = families[candidate.family]
                 family_counts["screened"] += 1
                 if cycles <= 0:
                     continue
                 counts["screen_with_round_trips"] += 1
                 family_counts["with_screen_round_trips"] += 1
-                if not isfinite(ret) or not isfinite(drawdown):
+                if not isfinite(ret) or not isfinite(drawdown) or not isfinite(score):
                     continue
-                item = (ret - drawdown, candidate.key, candidate, ret, drawdown, cycles)
+                item = (drawdown <= dd_cap, score, candidate.key, candidate, ret, drawdown, cycles)
                 leader = family_leaders.get(candidate.family)
-                if leader is None or item[:2] > leader[:2]:
+                if leader is None or item[:3] > leader[:3]:
                     family_leaders[candidate.family] = item
                 if len(ranking) < finalist_count:
                     heappush(ranking, item)
@@ -423,8 +498,8 @@ def evaluate_swarm(bars, rules, *, candidate_count=100_001, capitals=CAPITALS,
 
         check_cancel()
         if finalist_count >= len(family_leaders):
-            reserved = {item[1] for item in family_leaders.values()}
-            remaining = sorted((item for item in ranking if item[1] not in reserved), reverse=True)
+            reserved = {item[2] for item in family_leaders.values()}
+            remaining = sorted((item for item in ranking if item[2] not in reserved), reverse=True)
             ranking = list(family_leaders.values()) + remaining[:finalist_count - len(reserved)]
         counts["selected_for_exact"] = len(ranking)
         for name, bounds in (("train", train), ("validation", validation)):
@@ -437,7 +512,7 @@ def evaluate_swarm(bars, rules, *, candidate_count=100_001, capitals=CAPITALS,
         validation_features = _Features(np, bars, *validation)
         candidates = {}
         cost_floor = _cost_floor(risk)
-        for score, _, candidate, ret, drawdown, cycles in sorted(ranking, reverse=True):
+        for _, score, _, candidate, ret, drawdown, cycles in sorted(ranking, reverse=True):
             check_cancel()
             candidates[candidate.key] = candidate
             row = candidate.describe()
@@ -457,15 +532,46 @@ def evaluate_swarm(bars, rules, *, candidate_count=100_001, capitals=CAPITALS,
                  75 + 19 * counts["validation_evaluated"] / len(ranking))
         del train_features, validation_features, features
 
+        key_25 = next((str(capital) for capital in capitals if capital == 25), None)
+
         def rank_validation(row):
             training = row["train"][selection_key]
             result = row["validation"][selection_key]
+            joint_pass = all(
+                period["beats_all_baselines_with_closed_trade"]
+                and period["realized_net_pnl_eur"] > 0
+                and not period["drawdown_locked"]
+                for period in (training, result)
+            )
+            clean_both = all(
+                period["round_trips"] > 0
+                and not period["drawdown_locked"]
+                and period["realized_net_pnl_eur"] > 0
+                for period in (training, result)
+            )
             completed = training["round_trips"] > 0 and result["round_trips"] > 0
+            viable_25 = (False, False)
+            if key_25 is not None:
+                train_25 = row["train"][key_25]
+                val_25 = row["validation"][key_25]
+                pass_25 = all(
+                    period["beats_all_baselines_with_closed_trade"]
+                    and period["realized_net_pnl_eur"] > 0
+                    and not period["drawdown_locked"]
+                    for period in (train_25, val_25)
+                )
+                clean_25 = all(
+                    period["round_trips"] > 0
+                    and not period["drawdown_locked"]
+                    and period["realized_net_pnl_eur"] > 0
+                    for period in (train_25, val_25)
+                )
+                viable_25 = (pass_25, clean_25)
             margin = min(result["over_cash_eur"], result["over_passive_eur"], result["over_trend_eur"])
-            return completed, margin, -result["max_drawdown_pct"], row["key"]
+            return joint_pass, clean_both, completed, viable_25, margin, -result["max_drawdown_pct"], row["key"]
 
         report["finalists"].sort(key=rank_validation, reverse=True)
-        eligible = [row for row in report["finalists"] if rank_validation(row)[0]]
+        eligible = [row for row in report["finalists"] if rank_validation(row)[2]]
         leaders = {}
         for row in eligible:
             leaders.setdefault(row["family"], row)
