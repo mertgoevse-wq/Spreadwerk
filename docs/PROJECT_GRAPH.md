@@ -1,6 +1,6 @@
 # Projektkarte (automatisch erzeugt)
 
-Stand: 2026-11-19T22:48:20+00:00 · 85 Module · 146 Import-Kanten · 33 API-Pfade · 38 Testdateien.
+Stand: 2026-11-19T23:10:33+00:00 · 95 Module · 154 Import-Kanten · 33 API-Pfade · 42 Testdateien.
 
 Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 
@@ -9,7 +9,7 @@ Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 | Datei | Zeilen | Klassen | zentrale Funktionen |
 |---|---:|---|---|
 | `app.py` | 1674 | Application, Server, Handler | numeric, ai_config, load_settings, open_running_dashboard, available_sample_day, _extract_message_text, _parse_agent_command, _finite_or_none |
-| `autopilot.py` | 782 | JobCancelled, Autopilot | _read_json, _report_fresh |
+| `autopilot.py` | 792 | JobCancelled, Autopilot | _read_json, _report_fresh |
 | `desktop.py` | 230 | WindowHandler | is_running_spreadwerk, dashboard, window_profile, initial_window_size, show_window, keep_browser_session, main |
 | `model_services.py` | 777 | ModelServices | ml_python, _parse_iso_ts, validate_finbert_corpus |
 | `news_feed.py` | 264 | Feed, Headline, NewsScore, _PlainText | _plain_text, _published, _relevant_symbols, parse_feed, _checked_scores, read_news_scores, write_news_scores, market_sentiment |
@@ -23,6 +23,7 @@ Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 ## Dokumente
 
 - `docs/AGENT_HANDOFF.md`
+- `docs/EXECUTION_LIMITS.md`
 - `docs/GITHUB_RESEARCH.md`
 - `docs/ML_LAB.md`
 - `docs/OPENCLAW.md`

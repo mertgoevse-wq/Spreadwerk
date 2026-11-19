@@ -24,6 +24,7 @@ class StrategyTests(TestCase):
     def test_registry_marks_unavailable_families_honestly(self):
         keys = {item["key"] for item in registry()}
         self.assertIn("momentum", keys)
+        self.assertTrue({"rsi_reversion", "bollinger", "macd"} <= keys)
         self.assertFalse(SPECS["triangular"].available)
         self.assertIn("nicht enthalten", SPECS["triangular"].reason)
 

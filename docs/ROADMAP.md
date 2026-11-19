@@ -6,13 +6,14 @@ bewertet. „Begonnen“ heißt: Code vorhanden, Tests grün, Live-Abnahme teilw
 | Rang | Schritt | Nutzen | Aufwand | Status |
 |---:|---|---|---|---|
 | 1 | **Echte FinBERT-Labels + entkoppeltes Fine-Tuning** | Hoch: Lernen aus Kursreaktion statt aus eigenen Scores; läuft während des Trainings | Niedrig | Begonnen, Code fertig |
-| 2 | **Multi-Provider-Rat (Bot-Netzwerk)** | Hoch: freie Modelle prüfen sich gegenseitig, weniger Einzelmodell-Fehler | Mittel | Nächster Schritt |
+| 2 | **Multi-Provider-Rat (Bot-Netzwerk)** | Hoch: freie Modelle prüfen sich gegenseitig, weniger Einzelmodell-Fehler | Mittel | Kern + Tests fertig, im AI-Review verdrahtet |
 | 3 | **100 zusätzliche Videos automatisch einspeisen** | Mittel–hoch: neue Strategieideen, aber viele Wiederholungen | Hoch | Manifest/Fetch läuft |
-| 4 | **Kill-Linien und Korrelation ≤ 0,6** | Hoch für Risiko: verhindert, dass eine Strategie das Konto aufzehrt | Mittel | Offen |
-| 5 | **Triple-Barrier + Nachbartest** | Hoch für Validität: bessere Labels, weniger Zufallssieger | Mittel | Offen |
+| 4 | **Kill-Linien und Korrelation ≤ 0,6** | Hoch für Risiko: verhindert, dass eine Strategie das Konto aufzehrt | Mittel | Modul + Tests fertig, Registry offen |
+| 5 | **Triple-Barrier + Nachbartest** | Hoch für Validität: bessere Labels, weniger Zufallssieger | Mittel | Modul + Tests fertig, Tagesmodell-Anbindung offen |
 | 6 | **Gold-/FX-Daten mit Krypto und Nachrichten fusionieren** | Mittel: breitere Regime-Erkennung, aber neue Datenquellen | Hoch | Offen |
 | 7 | **UI weiter vereinfachen** | Mittel: weniger Fehlbedienung | Niedrig | Laufend |
-| 8 | **Paper-Ausführung mit Latenz/Teilfüllungen härten** | Hoch vor Echtgeld, aber blockiert durch `PAPER_ONLY` | Hoch | Später |
+| 8 | **Multi-Quote-Papierausführung** | Hoch: 351 Märkte mit getrennten Quote-Beständen statt nur Research | Mittel | Kern + CLI fertig, Live-Anbindung offen |
+| 9 | **Paper-Ausführung mit Latenz/Teilfüllungen härten** | Hoch vor Echtgeld, aber blockiert durch `PAPER_ONLY` | Hoch | Später |
 
 ## 1. Echte FinBERT-Labels (begonnen)
 

@@ -16,6 +16,7 @@ from threading import Event, Lock, Thread
 from time import monotonic, sleep, time
 from uuid import uuid4
 
+from bot_network import Council
 from champions import ChampionStore
 from jobs import (CANCELLED, COMPLETED, FAILED, PAUSED, QUEUED, RUNNING,
                   JobQueue)
@@ -120,6 +121,7 @@ class Autopilot:
         self.queue = queue or JobQueue(self.output / "jobs.db")
         self.lifecycle = lifecycle or Lifecycle(self.data_dir)
         self.router = router or TaskRouter(self.data_dir, app.providers)
+        self.council = Council(self.router, self.data_dir / "agent_network.jsonl")
         self.champions = champions or ChampionStore(self.data_dir / "models")
         self.universe = Universe(self.data_dir)
         self.swarm = SwarmLab(self.data_dir)
@@ -649,17 +651,25 @@ class Autopilot:
         except (RouterError, ValueError, OSError) as exc:
             self.queue.event(job["id"], job["cycle_id"], "warn", f"KI-Review übersprungen: {exc}")
             return {"skipped": True, "reason": str(exc)[:400]}
+        try:
+            council = self.council.deliberate(payload)
+        except (OSError, ValueError, TypeError) as exc:
+            council = {"consensus": None, "error": str(exc)[:300], "order_permission": False}
         verdict = result["data"]
         target = self.data_dir / "autopilot" / "ai_review.json"
         try:
             target.write_text(json.dumps({"provider": result.get("provider"),
                                           "model": result.get("model"),
-                                          "verdict": verdict, "ts": time()},
+                                          "verdict": verdict, "council": council,
+                                          "ts": time()},
                                          ensure_ascii=False, indent=2), encoding="utf-8")
         except OSError:
             pass
         return {"skipped": False, "provider": result.get("provider"),
-                "model": result.get("model"), "verdict": verdict}
+                "model": result.get("model"), "verdict": verdict,
+                "council": {"consensus": council.get("consensus"),
+                            "votes": council.get("votes"),
+                            "order_permission": False}}
 
     def _paper_summary(self):
         try:

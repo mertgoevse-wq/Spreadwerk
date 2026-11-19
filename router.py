@@ -274,7 +274,7 @@ class TaskRouter:
         return {"tasks": items, "budget": budget, "cache_entries": cache_count,
                 "paid_enabled": budget["allow_paid"], "mode": "PAPER_ONLY"}
 
-    def review(self, payload, *, task="research_analyst"):
+    def review(self, payload, *, task="research_analyst", timeout=120):
         """Structured review used by the autopilot. Never blocks a cycle indefinitely."""
         schema = {
             "required": ["verdict", "summary", "next_experiment"],
@@ -286,7 +286,7 @@ class TaskRouter:
             "Gib JSON mit verdict, summary (max 300 Zeichen) und next_experiment. Daten:\n"
             + json.dumps(payload, ensure_ascii=False)[:9000]
         )
-        result = self.run(task, prompt, schema=schema, timeout=120)
+        result = self.run(task, prompt, schema=schema, timeout=timeout)
         verdict = result["data"].get("verdict")
         if verdict not in {"KEEP_PAPER", "TUNE_FEATURES", "LOWER_RISK", "STOP_STRATEGY"}:
             raise ValueError("Unzulässiges Verdikt.")

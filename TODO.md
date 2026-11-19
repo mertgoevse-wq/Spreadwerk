@@ -23,12 +23,18 @@ Nach größeren Änderungen `python tools/project_graph.py` ausführen und die P
       liquide Märkte (5 EUR, 290 USDT, 56 USDC), EUR-Umrechnung und Budget-Aufteilung.
       CLI: `python tools/broad_scan.py --budget 1000 --limit 20`. USDT/USDC sind Research,
       keine EUR-Ausführung.
-- [ ] **Breite Ausführung**: USDT/USDC-Paper-Ausführung mit USDT-Bestand und FX-Pfad; erst
-      nach Liquiditäts-/Kostenprüfung. Bis dahin bleiben nur EUR-Märkte handelbar.
-- [ ] **Bot-Netzwerk**: freie Provider als Research-/Risiko-/Trainer-/Kritiker-Rat,
-      JSONL-Bus, Mehrheitsentscheid, keine Orderberechtigung. Siehe `docs/ROADMAP.md`.
-- [ ] **FinBERT-Labels prüfen**: Pseudo-Labels sind Modell-Destillation, kein Goldstandard.
-      Später echte Labels aus Kursreaktion (z. B. +30 min) ergänzen und getrennt validieren.
+- [x] **Breite Papierausführung**: `multi_quote_paper.py` mit getrennten EUR-/USDT-/USDC-
+      Beständen, FX-Umtausch, Teilverkäufen und Budgetaufteilung. Demo: 20 Positionen aus
+      1.000 EUR. Noch nicht an Live-Stream/Autopilot angeschlossen; Grenzen in
+      `docs/EXECUTION_LIMITS.md`.
+- [x] **Bot-Netzwerk**: `bot_network.py` mit Research-/Risiko-/Trainer-/Kritiker-Rolle,
+      JSONL-Bus, Mehrheitsentscheid und ohne Orderrecht; Test mit gefälschtem Router.
+      Als beratender Schritt in `ai_review` der Ein-Klick-Pipeline verdrahtet.
+- [x] **FinBERT-Integrationstest**: echter kleiner Reaktionskorpus, CPU-Fine-Tuning,
+      danach Live-Batch nachweislich mit lokalem Modell; Archiv-Lock unverändert.
+      Opt-in: `SPREADWERK_FINBERT_INTEGRATION=1`.
+- [ ] **FinBERT-Live-Abnahme**: weiter 30 echte Reaktionslabels sammeln; der Integrationstest
+      beweist den Mechanismus, nicht die Prognosegüte auf Live-Daten.
 - [ ] **FinRL/PPO**: Im Everything-Lauf trainieren; Reward, Checkpoint-Auswahl und
       Consistency-Gate aus der Video-Recherche dokumentieren.
 - [ ] **Vorhersage-Schicht**: LightGBM + LSTM + PPO + FinBERT zu einem nachvollziehbaren
@@ -37,10 +43,15 @@ Nach größeren Änderungen `python tools/project_graph.py` ausführen und die P
       Transkripte geladen und gescreent; Erkenntnisse in `docs/VIDEO_RESEARCH_2026-11.md`.
 - [ ] **Restliche Videos**: 60× keine englische Spur, 18× IpBlocked, 2× deaktiviert;
       mit yt-dlp und alternativen Sprachen erneut versuchen. 100 neue Kandidaten fehlen noch.
-- [ ] **Kill-Linien & Korrelation**: 2× schlechtester Test-Drawdown je Strategie und
-      Korrelation ≤ 0,6 für neue Strategien brauchen eine Strategie-Registry.
-- [ ] **Triple-Barrier + Nachbartest**: Tagesmodelle mit Gewinn-/Verlust-/Zeitbarriere labeln
-      und Nachbarparameter im Walk-Forward prüfen.
+- [x] **Kill-Linien & Korrelation**: `strategy_risk.py` (1,5× Test-Drawdown, 30-Trade-
+      Verlustserie, |Korrelation| > 0,6) mit Tests; Registry-Anbindung offen.
+- [x] **Triple-Barrier + Nachbartest**: `strategy_validation.py` mit Ziel-, Stop- und
+      Zeitbarriere sowie Nachbarstabilität; Anbindung an Tagesmodelle offen.
+- [x] **Strategie-Bibliothek erweitert**: RSI-Reversion, Bollinger-Bands und MACD zusätzlich
+      zu Momentum, Mean Reversion, Donchian, Imbalance und Spread-Regime; einheitlich mit
+      Kosten und Ausführung am nächsten Open verglichen.
+- [ ] **Strategie-Backtest über alle 351 Märkte**: der breite Scan und die Aufteilung stehen,
+      aber ein vollständiger historischer Lauf je Markt ist noch nicht durchgeführt.
 - [ ] **Projektkarte**: `docs/PROJECT_GRAPH.json` nach jedem Strukturumbau neu erzeugen.
 - [ ] **UI schlank halten**: Keine neuen Knöpfe; Details in vorhandenen Klappbereichen.
 - [ ] **Laufzeit**: Vollhistorie über ~1049 Marktschritte dauert rund 10 h; währenddessen

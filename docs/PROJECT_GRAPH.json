@@ -1,12 +1,12 @@
 {
- "generated_at": "2026-11-19T22:48:20+00:00",
+ "generated_at": "2026-11-19T23:10:33+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 85,
-  "imports": 146,
+  "modules": 95,
+  "imports": 154,
   "endpoints": 33,
-  "tests": 38,
-  "docs": 14
+  "tests": 42,
+  "docs": 15
  },
  "nodes": [
   {
@@ -141,7 +141,7 @@
   {
    "id": "autopilot.py",
    "kind": "module",
-   "lines": 782,
+   "lines": 792,
    "functions": [
     "_read_json",
     "_report_fresh"
@@ -160,6 +160,7 @@
     "threading",
     "time",
     "uuid",
+    "bot_network",
     "champions",
     "jobs",
     "lifecycle",
@@ -184,6 +185,21 @@
     "time",
     "concurrent.futures",
     "market"
+   ]
+  },
+  {
+   "id": "bot_network.py",
+   "kind": "module",
+   "lines": 95,
+   "functions": [],
+   "classes": [
+    "Council"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "pathlib",
+    "time"
    ]
   },
   {
@@ -661,6 +677,25 @@
    ]
   },
   {
+   "id": "multi_quote_paper.py",
+   "kind": "module",
+   "lines": 186,
+   "functions": [
+    "_positive",
+    "split_budget"
+   ],
+   "classes": [
+    "MultiQuotePaper"
+   ],
+   "imports": [
+    "__future__",
+    "math",
+    "sqlite3",
+    "contextlib",
+    "pathlib"
+   ]
+  },
+  {
    "id": "news_feed.py",
    "kind": "module",
    "lines": 264,
@@ -1065,7 +1100,7 @@
   {
    "id": "sentiment_worker.py",
    "kind": "module",
-   "lines": 199,
+   "lines": 200,
    "functions": [
     "timestamp",
     "read_scores",
@@ -1092,7 +1127,7 @@
   {
    "id": "strategies.py",
    "kind": "module",
-   "lines": 204,
+   "lines": 277,
    "functions": [
     "_mean",
     "_zscore",
@@ -1101,6 +1136,10 @@
     "breakout_signals",
     "imbalance_signals",
     "spread_regime_signals",
+    "rsi_signals",
+    "bollinger_signals",
+    "_ema",
+    "macd_signals",
     "pair_signals",
     "registry",
     "compare"
@@ -1159,6 +1198,37 @@
     "model_features",
     "model_portfolio",
     "research_staging"
+   ]
+  },
+  {
+   "id": "strategy_risk.py",
+   "kind": "module",
+   "lines": 70,
+   "functions": [
+    "_finite",
+    "kill_line",
+    "assess",
+    "correlation",
+    "correlation_gate"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "math"
+   ]
+  },
+  {
+   "id": "strategy_validation.py",
+   "kind": "module",
+   "lines": 42,
+   "functions": [
+    "triple_barrier",
+    "neighbor_test"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "math"
    ]
   },
   {
@@ -1320,7 +1390,7 @@
   {
    "id": "tests/test_autopilot.py",
    "kind": "module",
-   "lines": 280,
+   "lines": 281,
    "functions": [],
    "classes": [
     "FakeModels",
@@ -1382,6 +1452,23 @@
     "unittest",
     "unittest.mock",
     "bitvavo_market"
+   ]
+  },
+  {
+   "id": "tests/test_bot_network.py",
+   "kind": "module",
+   "lines": 66,
+   "functions": [],
+   "classes": [
+    "FakeRouter",
+    "CouncilTest"
+   ],
+   "imports": [
+    "json",
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "bot_network"
    ]
   },
   {
@@ -1473,6 +1560,24 @@
     "model_services",
     "news_feed",
     "tests.test_news_labels"
+   ]
+  },
+  {
+   "id": "tests/test_finbert_integration.py",
+   "kind": "module",
+   "lines": 106,
+   "functions": [],
+   "classes": [
+    "FinbertIntegration"
+   ],
+   "imports": [
+    "json",
+    "os",
+    "pathlib",
+    "subprocess",
+    "sys",
+    "tempfile",
+    "unittest"
    ]
   },
   {
@@ -1629,6 +1734,21 @@
     "providers",
     "research_staging",
     "strategy_lab"
+   ]
+  },
+  {
+   "id": "tests/test_multi_quote_paper.py",
+   "kind": "module",
+   "lines": 60,
+   "functions": [],
+   "classes": [
+    "MultiQuotePaperTest"
+   ],
+   "imports": [
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "multi_quote_paper"
    ]
   },
   {
@@ -1904,7 +2024,7 @@
   {
    "id": "tests/test_strategies.py",
    "kind": "module",
-   "lines": 58,
+   "lines": 59,
    "functions": [
     "make_bars"
    ],
@@ -1916,6 +2036,21 @@
     "unittest",
     "model_features",
     "strategies"
+   ]
+  },
+  {
+   "id": "tests/test_strategy_risk.py",
+   "kind": "module",
+   "lines": 49,
+   "functions": [],
+   "classes": [
+    "KillLineTest",
+    "TripleBarrierTest"
+   ],
+   "imports": [
+    "unittest",
+    "strategy_risk",
+    "strategy_validation"
    ]
   },
   {
@@ -1977,6 +2112,22 @@
    ]
   },
   {
+   "id": "tools/broad_scan.py",
+   "kind": "module",
+   "lines": 43,
+   "functions": [
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "pathlib",
+    "sys",
+    "broad_universe"
+   ]
+  },
+  {
    "id": "tools/fetch_transcripts.py",
    "kind": "module",
    "lines": 109,
@@ -2020,6 +2171,23 @@
     "pathlib",
     "struct",
     "zlib"
+   ]
+  },
+  {
+   "id": "tools/multi_quote_demo.py",
+   "kind": "module",
+   "lines": 55,
+   "functions": [
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "pathlib",
+    "sys",
+    "broad_universe",
+    "multi_quote_paper"
    ]
   },
   {
@@ -2164,6 +2332,11 @@
   {
    "from": "archive_training",
    "to": "model_data",
+   "kind": "import"
+  },
+  {
+   "from": "autopilot",
+   "to": "bot_network",
    "kind": "import"
   },
   {
@@ -2527,6 +2700,11 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_bot_network",
+   "to": "bot_network",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_broad_universe",
    "to": "broad_universe",
    "kind": "import"
@@ -2672,6 +2850,11 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_multi_quote_paper",
+   "to": "multi_quote_paper",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_news_feed",
    "to": "model_features",
    "kind": "import"
@@ -2782,6 +2965,16 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_strategy_risk",
+   "to": "strategy_risk",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_strategy_risk",
+   "to": "strategy_validation",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_swarm_evaluator",
    "to": "model_features",
    "kind": "import"
@@ -2809,6 +3002,21 @@
   {
    "from": "tests/test_universe",
    "to": "universe",
+   "kind": "import"
+  },
+  {
+   "from": "tools/broad_scan",
+   "to": "broad_universe",
+   "kind": "import"
+  },
+  {
+   "from": "tools/multi_quote_demo",
+   "to": "broad_universe",
+   "kind": "import"
+  },
+  {
+   "from": "tools/multi_quote_demo",
+   "to": "multi_quote_paper",
    "kind": "import"
   }
  ],
@@ -2856,11 +3064,13 @@
   "tests/test_autopilot.py",
   "tests/test_binance_market.py",
   "tests/test_bitvavo_market.py",
+  "tests/test_bot_network.py",
   "tests/test_broad_universe.py",
   "tests/test_champions.py",
   "tests/test_coinbase_history.py",
   "tests/test_desktop_icon.py",
   "tests/test_finbert_auto.py",
+  "tests/test_finbert_integration.py",
   "tests/test_history_completion.py",
   "tests/test_jobs.py",
   "tests/test_lifecycle.py",
@@ -2868,6 +3078,7 @@
   "tests/test_mass_data.py",
   "tests/test_model_advisor.py",
   "tests/test_model_lab.py",
+  "tests/test_multi_quote_paper.py",
   "tests/test_news_feed.py",
   "tests/test_news_labels.py",
   "tests/test_openclaw_bridge.py",
@@ -2883,12 +3094,14 @@
   "tests/test_research.py",
   "tests/test_router.py",
   "tests/test_strategies.py",
+  "tests/test_strategy_risk.py",
   "tests/test_swarm_evaluator.py",
   "tests/test_swarm_lab.py",
   "tests/test_universe.py"
  ],
  "docs": [
   "docs/AGENT_HANDOFF.md",
+  "docs/EXECUTION_LIMITS.md",
   "docs/GITHUB_RESEARCH.md",
   "docs/ML_LAB.md",
   "docs/OPENCLAW.md",
@@ -2907,6 +3120,7 @@
   "docs/AGENT_HANDOFF.md": [
    "../FREEBUFF_HANDOFF.md",
    "../TODO.md",
+   "EXECUTION_LIMITS.md",
    "GITHUB_RESEARCH.md",
    "ML_LAB.md",
    "OPENCLAW.md",
@@ -2917,6 +3131,7 @@
    "VIDEO_RESEARCH_2026-11.md",
    "VIDEO_RESEARCH_REFRESH.md"
   ],
+  "docs/EXECUTION_LIMITS.md": [],
   "docs/GITHUB_RESEARCH.md": [],
   "docs/ML_LAB.md": [
    "GITHUB_RESEARCH.md",

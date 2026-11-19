@@ -88,6 +88,15 @@ Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\User
   - `POST /v1/messages` (Anthropic-kompatibel)
   - Alle Endpunkte erzwingen `Host == 127.0.0.1:<port>`, geben niemals gespeicherte API-Schlüssel zurück und arbeiten strikt im Modus `PAPER_ONLY`.
 
+## Breite Papierausführung, Rat und Validierung (19. November 2026)
+
+- `multi_quote_paper.py`: getrennte Papierbestände pro EUR/USDT/USDC, FX-Umtausch, Teilverkäufe, SQLite-Transaktionen. `tools/multi_quote_demo.py` kaufte live **350 kleine Positionen** aus 1.000 EUR (5 EUR, 288 USDT, 57 USDC); Equity nach Gebühren 998,99 EUR. Das ist eine Papier-Momentaufnahme, keine Börsenorder.
+- `bot_network.py`: Research, Risiko, Trainer und Kritiker; JSONL-Bus, Mehrheitsentscheid, kein Orderrecht. Der Rat läuft beratend im `ai_review`-Schritt; Providerfehler stoppen den Zyklus nicht.
+- `strategy_risk.py`: Kill-Linie 2× getesteter Drawdown (mindestens +3 pp), 30 verlustreiche Live-Trades oder |Korrelation| > 0,6.
+- `strategy_validation.py`: Triple-Barrier (Ziel/Stop/Zeit) und Nachbartest.
+- `tests/test_finbert_integration.py` (opt-in): echter 35-Texte-Reaktionskorpus, CPU-Fine-Tuning, danach `--live-batch --model` mit lokalem Modell; `research.lock` unverändert. Laufzeit ca. 36 s mit `.venv-ml`.
+- Grenzen und offene Live-Anbindungen: [EXECUTION_LIMITS.md](EXECUTION_LIMITS.md).
+
 ## Reproduzierbar weiterarbeiten
 
 1. Syntax und Tests ausführen:

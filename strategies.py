@@ -119,6 +119,73 @@ def spread_regime_signals(bars):
     return out
 
 
+def rsi_signals(bars, period=14):
+    """Classic RSI mean reversion: buy oversold, exit after the mid-band."""
+    out = {}
+    holding = False
+    for index in range(period, len(bars) - 1):
+        changes = [bars[i].close - bars[i - 1].close for i in range(index - period + 1, index + 1)]
+        gains = sum(max(change, 0.0) for change in changes) / period
+        losses = sum(max(-change, 0.0) for change in changes) / period
+        rsi = 100.0 if losses == 0 else 100 - 100 / (1 + gains / losses)
+        if not holding and rsi <= 30:
+            out[index + 1] = BUY
+            holding = True
+        elif holding and rsi >= 55:
+            out[index + 1] = SELL
+            holding = False
+    return out
+
+
+def bollinger_signals(bars, window=20):
+    """Buy below the lower band, exit at the rolling mean."""
+    out = {}
+    holding = False
+    for index in range(window - 1, len(bars) - 1):
+        closes = [bar.close for bar in bars[index - window + 1:index + 1]]
+        mean = _mean(closes)
+        deviation = pstdev(closes)
+        if not holding and closes[-1] < mean - 2 * deviation:
+            out[index + 1] = BUY
+            holding = True
+        elif holding and closes[-1] >= mean:
+            out[index + 1] = SELL
+            holding = False
+    return out
+
+
+def _ema(values, period):
+    out = [None] * len(values)
+    if not values:
+        return out
+    alpha = 2 / (period + 1)
+    out[0] = values[0]
+    for index in range(1, len(values)):
+        out[index] = alpha * values[index] + (1 - alpha) * out[index - 1]
+    return out
+
+
+def macd_signals(bars, fast=12, slow=26, signal=9):
+    """MACD line crossing its signal line, executed on the next bar."""
+    closes = [bar.close for bar in bars]
+    fast_line, slow_line = _ema(closes, fast), _ema(closes, slow)
+    macd = [a - b for a, b in zip(fast_line, slow_line)]
+    signal_line = _ema(macd, signal)
+    out = {}
+    holding = False
+    for index in range(slow, len(bars) - 1):
+        if macd[index] is None or signal_line[index] is None:
+            continue
+        above = macd[index] > signal_line[index]
+        if not holding and above and macd[index - 1] <= signal_line[index - 1]:
+            out[index + 1] = BUY
+            holding = True
+        elif holding and not above and macd[index - 1] >= signal_line[index - 1]:
+            out[index + 1] = SELL
+            holding = False
+    return out
+
+
 def pair_signals(first, second, *, window=30, entry=1.5):
     """Relative-value pair signals on two already aligned bar series."""
     if len(first) != len(second):
@@ -144,6 +211,9 @@ SPECS = {
     "breakout": Spec("breakout", "Donchian Breakout", "20-Bar-Hoch als Einstieg, 10-Bar-Tief als Ausstieg."),
     "imbalance": Spec("imbalance", "Orderbook Imbalance", "Buch-Imbalance-Schwelle ohne synthetische Buchdaten."),
     "spread_regime": Spec("spread_regime", "Spread/Volatilitäts-Regime", "Trend nur bei Spread <= 20-Bar-Median."),
+    "rsi_reversion": Spec("rsi_reversion", "RSI Mean Reversion", "RSI 14 <= 30 kaufen, ab 55 schließen."),
+    "bollinger": Spec("bollinger", "Bollinger Bands", "Unteres 20-Bar-Band kaufen, am Mittelwert schließen."),
+    "macd": Spec("macd", "MACD", "MACD 12/26 kreuzt Signal 9; Ausführung am nächsten Open."),
     "pair_zscore": Spec("pair_zscore", "Statistical Arbitrage", "Relative Z-Score; benötigt zwei ausgerichtete Reihen.",
                          available=False, reason="Paar-Serie muss explizit übergeben werden."),
     "triangular": Spec("triangular", "Triangular Arbitrage", "Drei Quotes derselben Börse.",
@@ -156,6 +226,9 @@ SIGNALS = {
     "breakout": breakout_signals,
     "imbalance": imbalance_signals,
     "spread_regime": spread_regime_signals,
+    "rsi_reversion": rsi_signals,
+    "bollinger": bollinger_signals,
+    "macd": macd_signals,
 }
 
 

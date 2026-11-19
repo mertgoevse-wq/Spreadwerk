@@ -189,6 +189,7 @@ class AutopilotTests(TestCase):
         self.assertTrue(report["results"]["activate"]["paper_running"])
         self.assertTrue(self.app.running)
         self.assertEqual(report["results"]["ai_review"]["provider"], "fake")
+        self.assertFalse(report["results"]["ai_review"]["council"]["order_permission"])
         self.assertEqual(report["results"]["swarm"]["status"], "COMPLETE")
         self.assertTrue(report["results"]["archive_tail"]["started"])
         self.assertFalse(report["results"]["archive_tail"]["blocking"])

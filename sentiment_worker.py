@@ -168,7 +168,8 @@ def main():
         except (ImportError, OSError):
             print(json.dumps({"status": "model_unavailable"}), flush=True)
             return
-        print(json.dumps({"status": "complete", "scores": list(batch_score(engine, items))}, allow_nan=False), flush=True)
+        print(json.dumps({"status": "complete", "model": str(args.model or MODEL),
+                          "scores": list(batch_score(engine, items))}, allow_nan=False), flush=True)
         return
     if args.fine_tune:
         if not args.input or not args.output:
