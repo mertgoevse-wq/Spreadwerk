@@ -22,6 +22,6 @@ class DesktopIconTests(TestCase):
 
     def test_dashboard_contains_autopilot_terminal(self):
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-        for token in ("Training starten", "autopilot-meter", "activity-log",
+        for token in ("Alles trainieren", "autopilot-meter", "activity-log",
                       "Spielgeld", "Bester validierter Kandidat"):
             self.assertIn(token, html)

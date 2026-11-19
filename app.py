@@ -73,6 +73,7 @@ _AGENT_COMMAND_RE = re.compile(
     r"start_autopilot|stop_autopilot|start_swarm|stop_swarm)\b"
 )
 _STRATEGY_SCOPES = {"core", "all_markets", "orderbook", "full_history"}
+_AUTOPILOT_SCOPES = _STRATEGY_SCOPES | {"everything"}
 LOG = logging.getLogger("spreadwerk")
 REPORT_FIELDS = ("timestamp", "message", "evidence", "markets", "observations", "training_rows",
                  "holdout_rows", "training_dates", "holdout_dates", "holdout_signals",
@@ -836,6 +837,14 @@ class Application:
         try:
             if path == "/api/providers/models":
                 return 200, self.providers.discover(data)
+            if path == "/api/providers/prepare":
+                if data:
+                    return 400, {"message": "Ungültige Anbieteraktion."}
+                summary = self.providers.prepare()
+                with self.lock:
+                    self._sync_provider()
+                return 200, {"ok": True, **summary,
+                             "roles": self.providers.snapshot()["roles"]}
             if path == "/api/providers/role":
                 if not isinstance(data, dict) or not (set(data) <= {"role", "id"} and "role" in data):
                     return 400, {"message": "Ungültige Rollenzuordnung."}
@@ -875,7 +884,7 @@ class Application:
                 scope = data.get("scope", "core")
                 all_models = data.get("all_models", False)
                 continuous = data.get("continuous", True)
-                if scope not in _STRATEGY_SCOPES or type(all_models) is not bool or type(continuous) is not bool:
+                if scope not in _AUTOPILOT_SCOPES or type(all_models) is not bool or type(continuous) is not bool:
                     return 400, {"message": "Ungültige Trainingsparameter."}
                 result = self.autopilot.enable(scope=scope, all_models=all_models, continuous=continuous)
             elif action == "stop":
@@ -970,12 +979,20 @@ class Application:
             return self.router_command(data)
         if path == "/api/swarm":
             return self.swarm_command(data)
+        if path == "/api/pipeline":
+            if data not in ({}, None):
+                return 400, {"message": "Ungültige Aktion."}
+            return self.autopilot_command("/api/autopilot", {
+                "action": "start", "scope": "everything", "all_models": True, "continuous": False,
+            })
         if path == "/api/strategy/cancel":
             if data != {}:
                 return 400, {"message": "Ungültige Aktion."}
             self.models.cancel_history()
             if self.autopilot.enabled:
                 self.autopilot.disable(cancel=True)
+            self.research_cancel.set()
+            self.autopilot.swarm.cancel()
             return 202, {"ok": True}
         if path == "/api/strategy" and data.get("scope") == "full_history":
             if set(data) - {"scope", "all_models"}:

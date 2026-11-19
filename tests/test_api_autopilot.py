@@ -73,8 +73,8 @@ class AutopilotApiTests(unittest.TestCase):
         self.assertTrue(raw.startswith(b"\x00\x00\x01\x00"))
         status, _, raw = self._request("GET", "/")
         self.assertEqual(status, 200)
-        self.assertIn(b"Training starten", raw)
-        self.assertIn(b"SPREADWERK", raw)
+        self.assertIn(b"Alles trainieren", raw)
+        self.assertIn(b"Spreadwerk", raw)
 
     def test_invalid_actions_are_rejected(self):
         status, _, raw = self._request("POST", "/api/autopilot", {"action": "bogus"})
@@ -86,6 +86,28 @@ class AutopilotApiTests(unittest.TestCase):
         self.assertEqual(status, 400)
         status, _, raw = self._request("POST", "/api/lifecycle", {"action": "bogus"})
         self.assertEqual(status, 400)
+
+    def test_one_click_pipeline_starts_everything(self):
+        with patch.object(self.application.autopilot, "enable",
+                          return_value={"enabled": True}) as enable:
+            status, _, raw = self._request("POST", "/api/pipeline", {})
+        self.assertEqual(status, 202, raw)
+        self.assertTrue(json.loads(raw)["ok"])
+        enable.assert_called_once_with(scope="everything", all_models=True, continuous=False)
+        rejected, _, _ = self._request("POST", "/api/pipeline", {"scope": "core"})
+        self.assertEqual(rejected, 400)
+
+    def test_provider_prepare_wires_connected_ai_to_training(self):
+        profile = self.application.providers.save({
+            "preset": "openrouter", "model": "openrouter/free",
+            "api_key": "or-test-key", "role": "none",
+        })
+        status, _, raw = self._request("POST", "/api/providers/prepare", {})
+        self.assertEqual(status, 200, raw)
+        payload = json.loads(raw)
+        self.assertTrue(payload["ok"])
+        self.assertGreaterEqual(payload["ready"], 1)
+        self.assertEqual(payload["roles"]["trainer"], profile["id"])
 
     def test_stop_without_cycle_is_safe(self):
         status, _, raw = self._request("POST", "/api/autopilot", {"action": "stop"})

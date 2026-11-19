@@ -42,9 +42,26 @@ ARCHIVE_TRAINING_JOBS = (
     ("report", "report", None, ("paper",)),
     ("cleanup", "cleanup", "archive-staging", ("report",)),
 )
+# One-click full pipeline: every public EUR market, full history, live quotes,
+# the strategy swarm, the connected AI trainer and paper operations.
+EVERYTHING_JOBS = (
+    ("data", "data_check", None, ()),
+    ("research", "research", "archive-staging", ("data",)),
+    ("train", "train", "archive-staging", ("research",)),
+    ("validate", "validate", None, ("train",)),
+    ("swarm", "swarm", "archive-staging", ("validate",)),
+    ("paper", "paper_evaluate", None, ("swarm",)),
+    ("ai", "ai_review", None, ("paper",)),
+    ("report", "report", None, ("paper", "ai")),
+    ("activate", "activate", None, ("report",)),
+    ("cleanup", "cleanup", "archive-staging", ("activate",)),
+)
+SCOPES = ("core", "all_markets", "orderbook", "full_history", "everything")
+SWARM_BUDGET_EVERYTHING = 300_000
 RESEARCH_FRESH_HOURS = 18
 TRAIN_TIMEOUT = 3 * 3600
 RESEARCH_TIMEOUT = 3 * 3600
+EVERYTHING_TIMEOUT = 72 * 3600
 
 
 _JOB_SNAPSHOT_FIELDS = (
@@ -132,7 +149,7 @@ class Autopilot:
             thread.join(timeout=8)
 
     def enable(self, *, scope="core", all_models=False, continuous=True):
-        if scope not in ("core", "all_markets", "orderbook", "full_history"):
+        if scope not in SCOPES:
             raise ValueError("Unbekannter Trainingsumfang.")
         with self.enable_lock:
             cycle = self.queue.latest_cycle()
@@ -142,7 +159,7 @@ class Autopilot:
                 and cycle.get("state") not in _NON_ACTIVE_CYCLE_STATES
                 and cycle_state not in _NON_ACTIVE_CYCLE_STATES
             )
-            if active and cycle["scope"] != scope and scope == "full_history":
+            if active and cycle["scope"] != scope and scope in ("full_history", "everything"):
                 raise RuntimeError("Ein anderer Trainingsauftrag läuft bereits.")
             self.queue.set_meta("continuous", bool(continuous))
             self.queue.set_meta("scope", scope)
@@ -192,10 +209,11 @@ class Autopilot:
         scope = scope or self.queue.get_meta("scope", "core")
         all_models = self.queue.get_meta("all_models", False) if all_models is None else all_models
         continuous = self.queue.get_meta("continuous", True) if continuous is None else continuous
+        plan = {"full_history": ARCHIVE_TRAINING_JOBS, "everything": EVERYTHING_JOBS}.get(scope, CYCLE_JOBS)
         jobs = [{
             "key": key, "kind": kind, "resource": resource,
             "depends_on": list(deps), "payload": {"scope": scope, "all_models": bool(all_models)},
-        } for key, kind, resource, deps in (ARCHIVE_TRAINING_JOBS if scope == "full_history" else CYCLE_JOBS)]
+        } for key, kind, resource, deps in plan]
         cycle_id, _ = self.queue.create_cycle(scope, bool(all_models), bool(continuous), jobs)
         self.queue.update_cycle(cycle_id, "RUNNING")
         self._last_snapshot = 0.0
@@ -295,9 +313,11 @@ class Autopilot:
             "research": self._research,
             "train": self._train,
             "validate": self._validate,
+            "swarm": self._swarm,
             "paper_evaluate": self._paper,
             "ai_review": self._ai_review,
             "report": self._report,
+            "activate": self._activate,
             "cleanup": self._cleanup,
         }
         handler = handlers.get(job["kind"])
@@ -327,11 +347,11 @@ class Autopilot:
     def _models(self):
         return self.app.models.snapshot()
 
-    def _wait_research(self, job, *, cancel_if_owned=False, owned=False):
+    def _wait_research(self, job, *, cancel_if_owned=False, owned=False, limit=RESEARCH_TIMEOUT):
         started = monotonic()
         while self._research_state().get("status") == "running":
             self._check_cancel(job)
-            if monotonic() - started > RESEARCH_TIMEOUT:
+            if monotonic() - started > limit:
                 raise RuntimeError("Research hat das Zeitlimit überschritten.")
             progress = (self._research_state().get("progress") or {}).get("percent", 0)
             self._progress(job, min(95.0, float(progress or 0)), "Research läuft.")
@@ -369,10 +389,13 @@ class Autopilot:
 
     def _research(self, job):
         path = self.data_dir / "research_report.json"
+        scope = (job.get("payload") or {}).get("scope") or "core"
+        archive_scope = "all" if scope == "everything" else "recent"
+        limit = EVERYTHING_TIMEOUT if scope == "everything" else RESEARCH_TIMEOUT
         fresh, reason = _report_fresh(path)
         self._progress(job, 5, f"Research-Prüfung: {reason}")
         if fresh:
-            return {"skipped": True, "reason": reason,
+            return {"skipped": True, "reason": reason, "scope": archive_scope,
                     "report": _read_json(path), "started_by_autopilot": False}
         state = self._research_state()
         owned = False
@@ -380,10 +403,10 @@ class Autopilot:
             self.queue.event(job["id"], job["cycle_id"], "warn",
                              "Bestehender Research-Lauf wird abgewartet, nicht unterbrochen.")
         else:
-            self.app._start_research("recent")
+            self.app._start_research(archive_scope)
             owned = True
         try:
-            self._wait_research(job, owned=owned)
+            self._wait_research(job, owned=owned, limit=limit)
         except JobCancelled:
             if owned:
                 cancel = getattr(self.app, "research_cancel", None)
@@ -402,7 +425,7 @@ class Autopilot:
             "timestamp": report.get("timestamp"),
         }
 
-    def _wait_models(self, job):
+    def _wait_models(self, job, *, limit=TRAIN_TIMEOUT):
         started = monotonic()
         while True:
             history = self._models().get("history") or {}
@@ -410,7 +433,7 @@ class Autopilot:
             if status in (None, "idle", "complete", "error"):
                 return history
             self._check_cancel(job)
-            if monotonic() - started > TRAIN_TIMEOUT:
+            if monotonic() - started > limit:
                 raise RuntimeError("Training hat das Zeitlimit überschritten.")
             progress = (history.get("progress") or {}).get("percent", 0)
             phase = (history.get("progress") or {}).get("phase") or "Training"
@@ -418,17 +441,19 @@ class Autopilot:
             sleep(2)
 
     def _train(self, job):
-        self._wait_research(job)
+        raw_scope = (job.get("payload") or {}).get("scope") or "core"
+        limit = EVERYTHING_TIMEOUT if raw_scope == "everything" else TRAIN_TIMEOUT
+        self._wait_research(job, limit=limit)
         history = self._models().get("history") or {}
         if history.get("status") == "running":
-            self._wait_models(job)
+            self._wait_models(job, limit=limit)
         self._check_cancel(job)
         payload = job.get("payload") or {}
-        scope = payload.get("scope") or "core"
+        scope = "full_history" if raw_scope == "everything" else raw_scope
         all_models = bool(payload.get("all_models"))
         self._progress(job, 5, f"Training startet ({scope}).")
         self.app._start_strategy(scope, all_models)
-        history = self._wait_models(job)
+        history = self._wait_models(job, limit=limit)
         if history.get("status") == "error":
             log_tail = ""
             try:
@@ -440,6 +465,7 @@ class Autopilot:
         report = history.get("report") or {}
         result = {
             "scope": scope,
+            "requested_scope": raw_scope,
             "all_models": all_models,
             "qualified": bool(report.get("qualified")),
             "markets": len(report.get("markets") or ()),
@@ -488,6 +514,49 @@ class Autopilot:
         }
         self._progress(job, 100, "Walk-Forward validiert.")
         return result
+
+    def _swarm(self, job):
+        self._progress(job, 2, "Strategie-Schwarm wird eingeplant.")
+        try:
+            run_id = self.swarm.start(candidate_budget=SWARM_BUDGET_EVERYTHING)
+        except RuntimeError as exc:
+            self.queue.event(job["id"], job["cycle_id"], "warn", f"Schwarm übersprungen: {exc}")
+            return {"skipped": True, "reason": str(exc)[:300]}
+        catalog = list(self._frame().get("catalog") or ())
+        run = self.swarm.claim_pending()
+        if run is not None:
+            self._progress(job, 5, "Strategie-Schwarm prüft alle EUR-Spotmärkte.")
+            self.swarm.run_claimed(run, catalog, self.stop_event.is_set)
+        snapshot = self.swarm.snapshot(run_id=run_id)
+        status = snapshot.get("status")
+        self._check_cancel(job)
+        if status == "FAILED":
+            raise RuntimeError(snapshot.get("error") or "Strategie-Schwarm fehlgeschlagen.")
+        if hasattr(self.champions, "evaluate_swarm_run"):
+            try:
+                self.champions.evaluate_swarm_run(self.swarm.snapshot(run_id=run_id, details=True))
+            except (OSError, ValueError) as exc:
+                self.queue.event(job["id"], job["cycle_id"], "warn",
+                                 f"Schwarm-Champion-Auswertung übersprungen: {str(exc)[:200]}")
+        totals = snapshot.get("totals") or {}
+        self._progress(job, 100, "Strategie-Schwarm abgeschlossen.")
+        return {"run_id": run_id, "status": status, "markets": totals.get("markets"),
+                "screened": totals.get("screened"),
+                "holdout_evaluated": totals.get("holdout_evaluated"),
+                "passed_at_25": totals.get("passed_at_25"),
+                "top": (snapshot.get("top_candidates") or [])[:5]}
+
+    def _activate(self, job):
+        lock = getattr(self.app, "lock", None)
+        with (lock if lock is not None else nullcontext()):
+            already = bool(getattr(self.app, "running", False))
+            if not already and hasattr(self.app, "_set_running"):
+                self.app._set_running(True)
+            allocation = self.app._allocation_snapshot()
+        self._progress(job, 100, "Papierhandel nutzt die trainierten Modelle.")
+        return {"paper_running": True, "already_running": already,
+                "allocated_eur": allocation.get("allocated_eur"),
+                "eligible_pairs": allocation.get("eligible_count")}
 
     def _paper(self, job):
         with (getattr(self.app, "lock", None) or nullcontext()):

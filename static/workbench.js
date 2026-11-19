@@ -353,9 +353,9 @@ async function loadCatalogue() {
 catalogue.addEventListener("toggle", () => { if (catalogue.open) loadCatalogue(); });
 byId("catalog-search").addEventListener("input", renderCatalogue);
 byId("catalog-venue").addEventListener("change", renderCatalogue);
-byId("optimizer-stop").addEventListener("click", () =>
+byId("optimizer-stop")?.addEventListener("click", () =>
     act("/api/optimize", { enabled: false }, "Zeitplan für künftige Auswertungen ausgeschaltet."));
-byId("research-cancel").addEventListener("click", () =>
+byId("research-cancel")?.addEventListener("click", () =>
     act("/api/research/cancel", {}, "Der Lauf wird abgebrochen und räumt seine Dateien auf."));
 byId("strategy-run")?.addEventListener("click", () =>
     act("/api/strategy", {
@@ -399,7 +399,7 @@ function makeStrategyRow(title, badgeText, badgeTone, metricsText) {
 
 function showStrategy(work) {
     const button = byId("strategy-run");
-    if (!button) return;
+    if (!button && !byId("strategy-status")) return;
     const history = work?.history || {};
     const live = work?.live || {};
     const sentiment = work?.sentiment || {};
@@ -416,7 +416,7 @@ function showStrategy(work) {
         setText("news-status", ambient?.paused ? "Pausiert" : ambient?.status || "—");
     }
 
-    button.disabled = !connected || busy || isRunning || isQueued;
+    if (button) button.disabled = !connected || busy || isRunning || isQueued;
     const stopButton = byId("strategy-stop");
     if (stopButton) {
         stopButton.hidden = !(connected && (isRunning || isQueued));

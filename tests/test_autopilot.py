@@ -145,6 +145,23 @@ class AutopilotTests(TestCase):
         with self.assertRaises(ValueError):
             self.autopilot.enable(scope="unknown")
 
+    def test_everything_cycle_plans_archive_training_swarm_ai_and_activation(self):
+        cycle_id = self.autopilot.start_cycle(scope="everything", all_models=True, continuous=False)
+        jobs = self.autopilot.queue.jobs(cycle_id=cycle_id, limit=50)
+        kinds = {job["kind"] for job in jobs}
+        self.assertTrue({"research", "train", "validate", "swarm", "ai_review",
+                         "activate", "cleanup"} <= kinds)
+        self.assertEqual(jobs[0]["payload"]["scope"], "everything")
+
+    def test_everything_training_uses_full_history_scope(self):
+        started = []
+        self.app._start_strategy = lambda scope, all_models: started.append((scope, all_models))
+        result = self.autopilot._train({"id": "job", "cycle_id": "cycle",
+                                        "payload": {"scope": "everything", "all_models": True}})
+        self.assertEqual(started, [("full_history", True)])
+        self.assertEqual(result["scope"], "full_history")
+        self.assertEqual(result["requested_scope"], "everything")
+
     def test_snapshot_strips_job_results_while_keeping_db_and_report(self):
         self.autopilot.enable(scope="core", all_models=False, continuous=False)
         snapshot = self._wait_ready()

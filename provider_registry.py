@@ -457,6 +457,41 @@ class ProviderRegistry:
             self._roles = roles
             return dict(self._roles)
 
+    def prepare(self) -> dict:
+        """Audit stored profiles and wire the connected AI into the training roles."""
+        with self._lock:
+            ready, missing = [], []
+            for profile in self._profiles.values():
+                if self._is_ready(profile, self._keys.get(profile["id"])):
+                    ready.append(profile)
+                else:
+                    missing.append({"id": profile["id"], "label": profile["label"],
+                                    "reason": "Modell oder API-Schlüssel fehlt."})
+            roles = dict(self._roles)
+            assigned = []
+            if roles.get("trainer") is None:
+                candidates = [p for p in ready if p["preset"] in _TRAINER_PRESETS] or ready
+                if candidates:
+                    roles["trainer"] = candidates[0]["id"]
+                    assigned.append("trainer")
+            if roles.get("analyst") is None:
+                candidates = [p for p in ready if p["preset"] in _CLOUD_GATEWAY_PRESETS] or ready
+                if candidates:
+                    roles["analyst"] = candidates[0]["id"]
+                    assigned.append("analyst")
+            if assigned:
+                self._write(self._profiles, self._active, roles)
+                self._roles = roles
+            trainer = self._profiles.get(roles.get("trainer"))
+            return {
+                "profiles": len(self._profiles),
+                "ready": len(ready),
+                "assigned": assigned,
+                "trainer": {"label": trainer["label"], "model": trainer["model"],
+                            "preset": trainer["preset"]} if trainer else None,
+                "missing": missing,
+            }
+
     def _profile_config(self, profile_id: str | None) -> tuple[str, ProviderConfig | None]:
         profile = self._profiles.get(profile_id)
         if profile is None:

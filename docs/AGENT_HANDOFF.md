@@ -2,6 +2,13 @@
 
 Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\Users\Win11 Pro\Documents\ChatGPT\Tradingbot`. Die vorherige [Freebuff-Übergabe](../FREEBUFF_HANDOFF.md) erklärt das bestehende Binance/Bitvavo-Prüfkonto. Die [MCP- und API-Anleitung](OPENCLAW.md) beschreibt OpenClaw, Codex, Claude und Freebuff; die [Modell- und API-Anleitung](ML_LAB.md) dokumentiert alle fünf KI-Architekturen, das Trainings-Register und den Allokator; die [Open-Source-Methodenrecherche](GITHUB_RESEARCH.md) ordnet Freqtrade/FreqAI, Hummingbot und FinRL ein.
 
+## Ein Knopf: `POST /api/pipeline` (`scope="everything"`)
+
+- Der Knopf **Alles trainieren** in der Übersicht (und der Autopilot-Umfang `everything`) führt eine vollständige Kette aus: Datenprüfung → Archiv-Research (nur wenn kein frischer Bericht vorliegt) → **`full_history`-Training aller öffentlichen EUR-Märkte** (Binance, Bitvavo, Bitstamp, Coinbase + Kraken) mit gleichzeitig übergebenen Echtzeit-Quotes → Walk-Forward-Validierung → **Strategie-Schwarm über alle EUR-Spotmärkte (300.000 Varianten)** → Papier-/Gate-Status → KI-Review → Bericht → **Papierhandel aktivieren** → bereinigtes Backup.
+- Die einzelnen Trainings-, Research- und Schwarm-Knöpfe wurden aus der Oberfläche entfernt; der eine Knopf ersetzt sie. **Training stoppen** bricht Modell, Autopilot, Research und Schwarm gemeinsam ab (`POST /api/strategy/cancel`).
+- `POST /api/providers/prepare` prüft alle gespeicherten Profile und verdrahtet die Rollen `trainer`/`analyst`, falls sie leer sind. Die angeschlossene KI wird nach jedem Trainingslauf automatisch als Trainer-Auswertung aufgerufen (Fallback-Kette über alle bereiten Profile).
+- Aktueller Lauf (19. November 2026, Port `8766`, Datenordner `data`): Zyklus `everything`, `train` läuft mit `scope=full_history`, `all_models=True`. Der zuvor laufende All-Markt-Schwarm wurde abgebrochen; bereits gerechnete Märkte bleiben im Schwarm-Register zwischengespeichert und werden beim Schwarm-Schritt wiederverwendet.
+
 ## Einklick-Training und operative KI-Rollen
 
 - `POST /api/strategy` mit `{"scope":"full_history"}` plant einen einmaligen, dauerhaften Auftrag. Er wartet auf laufende Archivarbeit. Der Standardknopf in der Übersicht nutzt denselben Ablauf. Der Schwarm und ausführliche Modellberichte sind im Trainingsbereich einklappbar.
@@ -22,7 +29,8 @@ Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\User
 ## Aktueller Betrieb & Konsolidierung auf `main`
 
 - Alle Komponenten — Windows-Desktop (`Spreadwerk.cmd` / `desktop.py`), Browser- & PWA-Oberfläche (`/manifest.webmanifest`), Paper-Arbitrage (`arbitrage.py`), separates Prüfkonto (`qualification.py`), CPU-Modelllabor (`strategy_lab.py`, `model_experiments.py`, `model_services.py`), Mikro-Kapital-Allokator (`allocator.py`), 5-Gate-Schutzschleuse (`live_gate.py`), Multi-Rollen-Provider-Verwaltung (`provider_registry.py`, `model_advisor.py`), MCP-Server (`openclaw_mcp.py`) und lokale Agenten-API (`/v1/models`, `/v1/chat/completions`, `/v1/messages`) — sind im Branch `main` zusammengeführt.
-- Standardinstanz unter [http://127.0.0.1:8766](http://127.0.0.1:8766/#strategy) (Datenordner `data`; Port `8765` bleibt bewusst frei), optionale getrennte Vorschau z. B. unter [Port 8767](http://127.0.0.1:8767/#strategy) mit eigenem Datenordner (`Spreadwerk.cmd --port 8767 --data-dir data/preview`).
+- Standardinstanz unter [http://127.0.0.1:8766](http://127.0.0.1:8766/) (Datenordner `data`; Port `8765` bleibt bewusst frei). Die Vorschau auf `8767` wurde nach der Abnahme gestoppt, damit der Vollauf auf `8766` die CPU allein nutzt.
+- Oberfläche: Marke **Spreadwerk.** bleibt oben links; die große `SPREADWERK`-Überschrift wurde entfernt. Ein einziger Trainingsknopf (**Alles trainieren**), deutlich kürzere Hilfetexte, keine doppelten Startknöpfe für Research, Schwarm oder Trainer.
 - Vor jedem Neustart laufenden Port und Datenordner prüfen: Ein aktiver Archiv- oder Trainingslauf gehört zum jeweiligen Datenordner (`data/.research-staging`).
 - `Spreadwerk-ML.cmd` richtet bei Bedarf die Python-3.12-CPU-Umgebung in `.venv-ml` ein. Desktop-WebView2, Browser und installierbare PWA greifen auf denselben lokalen Dienst zu.
 - OpenClaw wurde lokal isoliert mit `qwen3:4b-instruct-2507-q4_K_M` getestet (ohne Änderung des Nutzerprofils): drei deutsche Werkzeugaufgaben korrekt gelöst, ~16–17 s für warme Aufrufe, ~3,19 GB RAM bei Kontext 4.096 auf Intel i5-1240U / 16 GB RAM / Iris Xe.

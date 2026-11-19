@@ -57,13 +57,13 @@
             <div class="terminal-head">
                 <div class="terminal-title">
                     <span class="mode-label">PAPER ONLY</span>
-                    <h1 id="overview-title">SPREADWERK</h1>
+                    <h1 id="overview-title" class="sr-only">Spreadwerk Übersicht</h1>
                 </div>
                 <div class="terminal-actions">
                     <span class="run-status" id="run-status" data-tone="muted">Lade Kontostand …</span>
                     <button type="button" class="button autopilot-button" id="autopilot-button" disabled>
                         <span class="autopilot-dot" aria-hidden="true"></span>
-                        <span id="autopilot-button-label">Training starten</span>
+                        <span id="autopilot-button-label">Alles trainieren</span>
                     </button>
                     <button type="button" class="button secondary" id="autopilot-stop" hidden>Training stoppen</button>
                     <button type="button" class="button" id="run-button" disabled>
@@ -77,22 +77,22 @@
                 <div class="kpi">
                     <span>Spielgeld</span>
                     <strong id="equity">–</strong>
-                    <small id="equity-note">Startkapital wird geladen</small>
+                    <small id="equity-note">Startkapital</small>
                 </div>
                 <div class="kpi">
                     <span>Nettoergebnis</span>
                     <strong id="pnl">–</strong>
-                    <small id="pnl-note">Seit Start des Papierkontos</small>
+                    <small>Seit Start</small>
                 </div>
                 <div class="kpi">
                     <span>Drawdown</span>
                     <strong id="drawdown">–</strong>
-                    <small>Maximal seit Start</small>
+                    <small>Seit Start</small>
                 </div>
                 <div class="kpi">
                     <span>Trades</span>
                     <strong id="hero-trades">–</strong>
-                    <small>Simulierte Abschlüsse</small>
+                    <small>Abschlüsse</small>
                 </div>
             </div>
 
@@ -141,7 +141,7 @@
                 <div class="panel-head chart-head">
                     <div>
                         <h2 id="chart-title">Euro-Kursverlauf</h2>
-                        <p>Mitte zwischen Kauf- und Verkaufskurs je Börse</p>
+                        <p>Mittelkurs je Börse</p>
                     </div>
                     <label class="asset-label">
                         <span class="sr-only">Handelspaar wählen</span>
@@ -163,8 +163,7 @@
                     <canvas id="price-chart" role="img" aria-label="Verlauf der mittleren Kurse in Euro je Börse"></canvas>
                     <div class="chart-empty" id="chart-empty">
                         <span class="chart-empty-mark" aria-hidden="true"></span>
-                        <strong id="chart-empty-title">Warte auf erste Live-Kurse</strong>
-                        <span id="chart-empty-text">Sobald Kurse eintreffen, entsteht hier der Verlauf.</span>
+                        <strong id="chart-empty-title">Warte auf Live-Kurse</strong>
                     </div>
                 </div>
                 <div class="chart-foot">
@@ -176,8 +175,8 @@
             <article class="panel venues-panel" aria-labelledby="venues-title">
                 <div class="panel-head">
                     <div>
-                        <h2 id="venues-title">Börsenverbindungen</h2>
-                        <p>Öffentliche EUR-Marktdaten</p>
+                        <h2 id="venues-title">Börsen</h2>
+                        <p>Öffentliche EUR-Daten</p>
                     </div>
                 </div>
                 <div class="venue-list" id="venue-list">
@@ -250,7 +249,7 @@
                             <tbody id="observations"></tbody>
                         </table>
                     </div>
-                    <p class="status-copy">* Schätzung mit hinterlegten Gebühren. Diese Routen werden beobachtet.</p>
+
                 </div>
             </details>
 
@@ -258,7 +257,7 @@
                 <div class="panel-head">
                     <div>
                         <h3 id="trades-title">Papierabschlüsse</h3>
-                        <p>Zuletzt simulierte Käufe und Verkäufe</p>
+                        <p>Zuletzt simuliert</p>
                     </div>
                 </div>
                 <div class="table-scroll" tabindex="0" aria-label="Papierabschlüsse">
@@ -276,13 +275,13 @@
                 <article class="panel tool-panel" aria-labelledby="research-title">
                     <div class="panel-head">
                         <div>
-                            <h3 id="research-title">Historische Kalibrierung</h3>
-                            <p>Historische Euro-Marktdaten auswerten</p>
+                            <h3 id="research-title">Historie</h3>
+                            <p>Archivdaten</p>
                         </div>
                         <span id="research-status" class="pill" data-tone="muted">Lade …</span>
                     </div>
                     <div class="tool-body">
-                        <p id="research-message" class="status-copy">Warte auf Verbindung zur lokalen Anwendung.</p>
+                        <p id="research-message" class="status-copy">Bereit.</p>
                         <div id="training-progress" class="training-progress" hidden>
                             <div><strong id="training-phase">Archive werden ermittelt</strong><span id="training-percent"></span></div>
                             <progress id="training-meter" max="100" aria-label="Fortschritt der historischen Auswertung"></progress>
@@ -292,17 +291,6 @@
                         <p id="training-cleanup" class="status-copy" hidden></p>
                         <dl id="research-report" class="tool-report" hidden></dl>
                         <div class="tool-actions">
-                            <label class="research-scope" for="research-scope">
-                                Zeitraum
-                                <select id="research-scope">
-                                    <option value="recent">Letzte 4 öffentliche Archivtage</option>
-                                    <option value="archive">Erweiterte öffentliche Monatsarchive</option>
-                                    <option value="all">Alle passenden EUR-Monatsarchive</option>
-                                </select>
-                            </label>
-                            <button class="button primary" type="button" id="research-button" disabled>Selbstoptimierung starten <span aria-hidden="true">↗</span></button>
-                            <button class="button secondary" type="button" id="optimizer-stop" hidden>Zeitplan ausschalten</button>
-                            <button class="button secondary" type="button" id="research-cancel" hidden>Lauf abbrechen</button>
                             <a class="button secondary" href="/api/research/report" id="research-download" download="spreadwerk-auswertung.json" hidden>Bericht</a>
                         </div>
                         <p id="optimizer-status" class="status-copy"></p>
@@ -322,13 +310,13 @@
                         <span id="ai-status" class="pill" data-tone="muted">Lade …</span>
                     </div>
                     <div class="tool-body">
-                        <p id="ai-message" class="status-copy">Warte auf Verbindung zur lokalen Anwendung.</p>
+                        <p id="ai-message" class="status-copy">Bereit.</p>
                         <p id="ai-decision" class="provider-feedback" hidden></p>
                         <div class="tool-actions">
                             <button class="button secondary" type="button" id="ai-button" disabled>Analyse anfragen <span aria-hidden="true">↗</span></button>
                             <button class="button secondary" type="button" id="auto-button" aria-pressed="false" aria-describedby="auto-help" disabled>Automatisch <span class="switch" aria-hidden="true"></span></button>
                         </div>
-                        <p class="status-copy" id="auto-help">Die Automatik kann zulässige Spielgeld-Routen priorisieren und bei einem anhaltenden Kursausfall pausieren.</p>
+                        <p class="status-copy" id="auto-help">Automatische Spielgeld-Analyse.</p>
                     </div>
                 </article>
             </div>
@@ -336,26 +324,14 @@
         <section id="strategy" class="analysis-section" aria-labelledby="strategy-title">
             <div class="section-title">
                 <h2 id="strategy-title">Training</h2>
-                <span>Spielgeld</span>
+                <span>Ein Klick · alle Modelle</span>
             </div>
             <article class="panel tool-panel strategy-panel">
                 <div class="panel-head strategy-head">
                     <div>
                         <h3>Modelltraining</h3>
                     </div>
-                    <div class="strategy-controls">
-                        <label class="strategy-scope-label" for="strategy-scope">
-                            <span>Trainingsumfang</span>
-                            <select id="strategy-scope">
-                                <option value="full_history" selected>Öffentliche Historie + Echtzeit</option>
-                                <option value="all_markets">Kürzerer Multi-Markt-Test</option>
-                                <option value="core">Kernmärkte (BTC, ETH, SOL, XRP, LINK + Echtzeit)</option>
-                                <option value="orderbook">Inkl. Tardis 1m-Orderbuch-Archiv (BTC/EUR)</option>
-                            </select>
-                        </label>
-                        <button class="button primary" type="button" id="strategy-run" disabled>Training starten</button>
-                        <button type="button" class="button secondary" id="strategy-stop" hidden>Abbrechen</button>
-                    </div>
+                    <span class="pill" data-tone="muted">Auto-Pipeline</span>
                 </div>
                 <div class="tool-body strategy-body">
                     <p class="status-copy" id="strategy-status" role="status">Verbindet …</p>
@@ -445,20 +421,9 @@
                         <div class="subpanel-head">
                             <div>
                                 <h4 id="swarm-title">Strategie-Schwarm</h4>
-                                <p>Öffentliche EUR-Spotarchive · CPU-Backtests mit Spielgeld</p>
+                                <p>Alle EUR-Märkte · Spielgeld</p>
                             </div>
-                            <div class="swarm-controls">
-                                <select id="swarm-scope" aria-label="Schwarm-Marktumfang">
-                                    <option value="core" selected>Kernmärkte: BTC, ETH, SOL, XRP, LINK</option>
-                                    <option value="all">Alle EUR-Spotmärkte</option>
-                                </select>
-                                <select id="swarm-budget" aria-label="Schwarm-Budget">
-                                    <option value="20000">20.000 · Schnelltest</option>
-                                    <option value="100000" selected>100.000 · Standard</option>
-                                    <option value="300000">300.000 · Vollsuche</option>
-                                </select>
-                                <button class="button secondary" type="button" id="swarm-run" disabled>Schwarm starten</button>
-                            </div>
+                            <span class="pill" data-tone="muted">300.000 Varianten</span>
                         </div>
                         <div class="training-progress">
                             <progress id="swarm-meter" max="100" value="0" aria-label="Schwarm-Fortschritt"></progress>
@@ -516,14 +481,13 @@
                         <div class="subpanel-head">
                             <div>
                                 <h4>KI-Trainer-Auswertung</h4>
-                                <p id="strategy-coach-provider">Rolle „KI-Trainer“ prüft neue Trainingsergebnisse automatisch oder auf Anforderung</p>
+                                <p id="strategy-coach-provider">Automatisch nach jedem Training</p>
                             </div>
                             <div class="strategy-coach-actions">
                                 <span class="pill" id="strategy-coach-verdict" data-tone="muted">Wartet</span>
-                                <button class="button secondary" type="button" id="strategy-coach-run" disabled>Trainer-Analyse anfordern</button>
                             </div>
                         </div>
-                        <p class="status-copy" id="strategy-coach-summary">Noch keine Trainer-Auswertung vorhanden. Nach einem Training oder per Klick bewertet der zugewiesene KI-Trainer (z. B. OpenRouter, NVIDIA NIM oder FreeLLMAPI) die Kennzahlen.</p>
+                        <p class="status-copy" id="strategy-coach-summary">Noch keine Auswertung.</p>
                         <ul class="coach-action-list" id="strategy-coach-actions" hidden></ul>
                     </div>
 
@@ -545,7 +509,7 @@
             </article>
         </section>
         <section id="qualification" class="analysis-section" aria-labelledby="qualification-title">
-            <div class="section-title"><h2 id="qualification-title">Live-Prüfkonto</h2><span>25 € Spielgeld · eigener Kontostand</span></div>
+            <div class="section-title"><h2 id="qualification-title">Prüfkonto</h2><span>25 € · getrennt</span></div>
             <article class="panel tool-panel">
                 <div class="panel-head">
                     <div><h3>BTC/EUR · Binance ↔ Bitvavo</h3><p id="qualification-status">Verbindet …</p></div>
@@ -554,21 +518,21 @@
                 <div class="tool-body">
                     <dl id="qualification-stats" class="tool-report"></dl>
                     <p id="qualification-inventory" class="status-copy"></p>
-                    <p class="status-copy">Ein Umlauf zählt, wenn der BTC-Bestand nach Hin- und Rückhandel wieder am Ausgangsort liegt. Der Vergleich bewertet auch einen passiv gehaltenen BTC-Bestand.</p>
+                    
                 </div>
             </article>
         </section>
         <section id="capital" class="analysis-section" aria-labelledby="capital-title">
             <div class="section-title">
-                <h2 id="capital-title">Mikro-Kapital &amp; Echtgeld-Schutzschleuse</h2>
-                <span>Inventory Skew &amp; 5-Gate-Freigabe · strikt PAPER_ONLY</span>
+                <h2 id="capital-title">Kapital &amp; Schutz</h2>
+                <span>Strikt PAPER_ONLY</span>
             </div>
             <div class="market-grid capital-grid">
                 <article class="panel tool-panel" aria-labelledby="allocation-title">
                     <div class="panel-head">
                         <div>
                             <h3 id="allocation-title">Mikro-Kapital-Allokator</h3>
-                            <p>Budgetaufteilung nach Mindestordergrößen, Spread, Orderbuchtiefe, Bestands-Skew &amp; ML-Freigabe</p>
+                            <p>Nach Kosten, Spread und ML-Freigabe</p>
                         </div>
                         <span class="pill" id="allocation-eligible-pill" data-tone="muted">0 Paare</span>
                     </div>
@@ -613,7 +577,7 @@
                                     </tr>
                                 </thead>
                                 <tbody id="allocation-table">
-                                    <tr><td colspan="8" class="table-empty">Warte auf frische Börsenkurse und Katalogdaten für die Kapitalberechnung.</td></tr>
+                                    <tr><td colspan="8" class="table-empty">Warte auf Kurse.</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -624,7 +588,7 @@
                     <div class="panel-head">
                         <div>
                             <h3 id="live-gate-title">Echtgeld-Schutzschleuse (5 Gates)</h3>
-                            <p>Objektive Papierhandels-Voraussetzungen, tägliches Verlustlimit &amp; manueller Kill-Switch</p>
+                            <p>5 Gates · Kill-Switch</p>
                         </div>
                         <span class="pill" id="live-gate-status" data-tone="warn">GESPERRT · SPIELGELD</span>
                     </div>
@@ -649,12 +613,12 @@
             </div>
         </section>
         <section id="providers" class="analysis-section" aria-labelledby="providers-title">
-            <div class="section-title"><h2 id="providers-title">KI-Anbieter</h2><span id="provider-session">Lokal verwaltete Verbindungen</span></div>
+            <div class="section-title"><h2 id="providers-title">KI-Anbieter</h2><span id="provider-session">Verbindungen</span></div>
             <div id="provider-roles-bar" class="panel provider-roles-bar" aria-label="Rollenverteilung der KI-Anbieter">
                 <div class="role-slot" data-role="fast_decision">
                     <span class="ml-card-tag">Schnelle Live-Entscheidung</span>
                     <strong id="role-fast-label">Nicht zugewiesen</strong>
-                    <small id="role-fast-model">Lokal / niedrige Latenz</small>
+                    <small id="role-fast-model">Lokal</small>
                     <select class="role-slot-select" id="role-select-fast" data-role="fast_decision" aria-label="Profil für Schnelle Live-Entscheidung">
                         <option value="">Kein Profil zugewiesen</option>
                     </select>
@@ -662,7 +626,7 @@
                 <div class="role-slot" data-role="trainer">
                     <span class="ml-card-tag">KI-Training &amp; Coach</span>
                     <strong id="role-trainer-label">Nicht zugewiesen</strong>
-                    <small id="role-trainer-model">Cloud / großes Modell</small>
+                    <small id="role-trainer-model">Cloud</small>
                     <select class="role-slot-select" id="role-select-trainer" data-role="trainer" aria-label="Profil für KI-Training und Coach">
                         <option value="">Kein Profil zugewiesen</option>
                     </select>
@@ -670,7 +634,7 @@
                 <div class="role-slot" data-role="analyst">
                     <span class="ml-card-tag">Markt-/News-Analyst</span>
                     <strong id="role-analyst-label">Nicht zugewiesen</strong>
-                    <small id="role-analyst-model">Strategie &amp; Makro</small>
+                    <small id="role-analyst-model">Analyse</small>
                     <select class="role-slot-select" id="role-select-analyst" data-role="analyst" aria-label="Profil für Markt- und News-Analyst">
                         <option value="">Kein Profil zugewiesen</option>
                     </select>
@@ -693,7 +657,7 @@
                                 <button type="button" id="key-reveal" class="button secondary" aria-pressed="true">Verbergen</button>
                             </span>
                         </label>
-                        <p id="provider-key-saved" class="provider-saved-badge" hidden>✓ API-Schlüssel sicher gespeichert (verschlüsselt im Windows-Profil)</p>
+                        <p id="provider-key-saved" class="provider-saved-badge" hidden>✓ Schlüssel gespeichert</p>
                         <label class="wide">Rolle im Tradingbot
                             <select id="provider-role">
                                 <option value="">Automatisch zuordnen</option>
@@ -728,8 +692,8 @@
             <article class="panel agent-bridge-panel" id="agent-bridge" aria-labelledby="agent-bridge-title">
                 <div class="panel-head">
                     <div>
-                        <h3 id="agent-bridge-title">OpenClaw, Laptop-KI (i5-1240U / 16 GB RAM) &amp; Agenten-API</h3>
-                        <p>Lokales Hardware-Profil, MCP-Werkzeuge und OpenAI-/Anthropic-Endpunkte auf demselben Port (<code>PAPER_ONLY</code>)</p>
+                        <h3 id="agent-bridge-title">OpenClaw &amp; Agenten-API</h3>
+                        <p>Lokale KI, MCP und Loopback-Endpunkte</p>
                     </div>
                     <span class="pill" data-tone="good">127.0.0.1 · Loopback</span>
                 </div>
@@ -740,8 +704,7 @@
                         <p class="bridge-highlight"><code>qwen3:4b-instruct-2507-q4_K_M</code></p>
                         <ul class="bridge-list">
                             <li>Ollama-Laufzeit (<code>http://localhost:11434/v1</code>) · ca. <strong>3,19 GB RAM</strong></li>
-                            <li>Für i5-1240U / 16 GB RAM empfohlen: <code>thinking: false</code>, Kontext <code>4.096–8.192</code></li>
-                            <li>Zuverlässige deutsche Werkzeugwahl ohne Auslagerung in ~16–17 s warmer Laufzeit.</li>
+                            <li>Empfohlen: <code>thinking: false</code>, Kontext <code>4.096–8.192</code></li>
                         </ul>
                     </section>
                     <section class="bridge-card">
@@ -749,9 +712,8 @@
                         <h4>OpenClaw, Freebuff, Codex &amp; Claude</h4>
                         <p class="bridge-highlight"><code>openclaw_mcp.py</code></p>
                         <ul class="bridge-list">
-                            <li>OpenClaw: <code>openclaw mcp add spreadwerk --command python --arg openclaw_mcp.py</code></li>
-                            <li>Mit Studienstart: Flag <code>--allow-paper-control</code> für <code>start_model_study</code></li>
-                            <li>Freebuff / Codex / Claude Code: vorkonfiguriert über <code>.agents/mcp.json</code>.</li>
+                            <li>OpenClaw / Freebuff / Codex / Claude: <code>.agents/mcp.json</code></li>
+                            <li>Studienstart: <code>--allow-paper-control</code></li>
                         </ul>
                     </section>
                     <section class="bridge-card">

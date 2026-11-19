@@ -603,7 +603,8 @@ function renderTools() {
     setText("ai-message", ai.message || (ai.configured ? "Die KI kann den Marktstand einordnen." : "Lokalen oder externen KI-Anbieter in der Konfigurationsdatei aktivieren."));
     byId("auto-button").setAttribute("aria-pressed", String(Boolean(ai.automatic)));
     const active = ["running", "loading", "queued"];
-    byId("research-button").disabled = busy || !connected || active.includes(research.status);
+    const researchButton = byId("research-button");
+    if (researchButton) researchButton.disabled = busy || !connected || active.includes(research.status);
     byId("ai-button").disabled = busy || !connected || !(ai.configured || ai.analyst_configured) || active.includes(ai.status);
     byId("auto-button").disabled = busy || !connected || !ai.configured;
 }
@@ -625,7 +626,6 @@ function renderAutopilot() {
     const ai = state.ai || {};
     const enabled = Boolean(autopilot.enabled);
     const historyRunning = history.status === "running";
-    const fullTraining = state.capabilities?.full_history === true;
     const current = autopilot.current || {};
     const progress = autopilot.progress || {};
     const button = byId("autopilot-button");
@@ -638,8 +638,7 @@ function renderAutopilot() {
         stopButton.hidden = !(connected && (enabled || historyRunning));
         stopButton.disabled = busy || !connected;
     }
-    setText("autopilot-button-label", enabled || historyRunning ? "Training läuft"
-        : fullTraining ? "Training starten" : "Kerntraining starten");
+    setText("autopilot-button-label", enabled || historyRunning ? "Training läuft" : "Alles trainieren");
     const statusText = autopilot.paused ? "Pausiert" : enabled ? (autopilot.state || "Bereit") : "Autopilot aus";
     if (byId("autopilot-status")) present("autopilot-status", statusText, toneForAutopilot(autopilot.state, enabled));
     setText("drawdown", Number.isFinite(account.max_drawdown_pct) ? decimal.format(account.max_drawdown_pct) + " %" : "–");
@@ -752,7 +751,7 @@ function renderSwarm() {
     const scopeSelect = byId("swarm-scope");
     const budgetSelect = byId("swarm-budget");
     if (!run) {
-        button.disabled = true;
+        if (button) button.disabled = true;
         if (scopeSelect) scopeSelect.disabled = true;
         if (budgetSelect) budgetSelect.disabled = true;
         setText("swarm-status", "Der laufende Dienst stellt das Schwarm-Labor noch nicht bereit.");
@@ -764,11 +763,14 @@ function renderSwarm() {
     const totals = run.totals || {};
     const total = progress.markets_total || 0;
     const marketProgress = (progress.evaluation?.percent || 0) / 100;
-    button.disabled = busy || !connected || run.status === "CANCELLING";
-    button.textContent = active ? "Schwarm anhalten" : "Schwarm starten";
+    if (button) {
+        button.disabled = busy || !connected || run.status === "CANCELLING";
+        button.textContent = active ? "Schwarm anhalten" : "Schwarm starten";
+    }
     if (scopeSelect) scopeSelect.disabled = busy || !connected || active;
     if (budgetSelect) budgetSelect.disabled = busy || !connected || active;
-    byId("swarm-meter").value = total ? 100 * ((progress.markets_completed || 0) + marketProgress) / total : 0;
+    const swarmMeter = byId("swarm-meter");
+    if (swarmMeter) swarmMeter.value = total ? 100 * ((progress.markets_completed || 0) + marketProgress) / total : 0;
     const phases = { IDLE: `${decimal.format(run.candidate_budget_default)} Varianten eingeplant pro Lauf`,
         QUEUED: "Eingeplant", RUNNING: "Läuft", CANCELLING: "Wird angehalten",
         COMPLETE: "Abgeschlossen", PARTIAL: "Teilweise abgeschlossen", NO_EVIDENCE: "Keine auswertbaren Ergebnisse",
@@ -908,13 +910,12 @@ byId("run-button").addEventListener("click", () => {
     act("/api/run", { running }, running ? "Papierhandel gestartet." : "Papierhandel pausiert.");
 });
 byId("autopilot-button").addEventListener("click", () => {
-    act("/api/autopilot", { action: "start", scope: state.capabilities?.full_history ? "full_history" : "core",
-        all_models: true, continuous: false }, "Training eingeplant.");
+    act("/api/pipeline", {}, "Gesamttraining eingeplant: alle Märkte, alle Modelle, Schwarm und KI.");
 });
 byId("autopilot-stop")?.addEventListener("click", () => {
     act("/api/strategy/cancel", {}, "Training wird abgebrochen.");
 });
-byId("swarm-run").addEventListener("click", () => {
+byId("swarm-run")?.addEventListener("click", () => {
     const stopping = ["QUEUED", "RUNNING"].includes(state?.swarm?.status);
     const payload = stopping
         ? { action: "cancel" }
@@ -927,8 +928,8 @@ byId("swarm-run").addEventListener("click", () => {
         };
     act("/api/swarm", payload, stopping ? "Schwarm wird angehalten." : "Schwarm eingeplant.");
 });
-byId("research-button").addEventListener("click", () =>
-    act("/api/optimize", { scope: byId("research-scope").value }, "Spielgeld-Selbstoptimierung gestartet."));
+byId("research-button")?.addEventListener("click", () =>
+    act("/api/optimize", { scope: byId("research-scope")?.value || "recent" }, "Spielgeld-Selbstoptimierung gestartet."));
 byId("ai-button").addEventListener("click", () => act("/api/ai", { analyze: true }, "KI-Analyse angefragt."));
 byId("auto-button").addEventListener("click", () => {
     const automatic = !state.ai.automatic;
