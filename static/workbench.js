@@ -1026,7 +1026,7 @@ function showCapital(allocation = {}, liveGate = {}) {
         statusCell.append(makePill(item.ml_qualified ? "ML-Qualifiziert" : "Geeignet", item.ml_qualified ? "good" : "muted"));
         if (item.reason) statusCell.append(node("small", item.reason, "table-subline"));
         row.append(
-            cell(item.pair || (item.symbol ? pair(item.symbol) : "–")),
+            cell(item.symbol ? pair(item.symbol) : (item.pair ? pair(item.pair) : "–")),
             cell(item.venue ? venueName(item.venue) : "–"),
             cell(formatNumber(item.eur, money), "number"),
             cell(Number.isFinite(item.share_pct) ? decimal.format(item.share_pct) + " %" : "–", "number"),
