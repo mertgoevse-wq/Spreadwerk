@@ -455,11 +455,9 @@ class Autopilot:
         payload = job.get("payload") or {}
         raw_scope = payload.get("scope") or "core"
         limit = EVERYTHING_TIMEOUT if raw_scope == "everything" else TRAIN_TIMEOUT
-        # The core warmup must start immediately, even when a foreign deep
-        # archive pass is still writing. Only the following full-history run
-        # waits for archive work.
-        if payload.get("phase") != "warmup":
-            self._wait_research(job, limit=limit)
+        # A foreign archive holds the exclusive staging lock, so the trainer
+        # must wait instead of failing inside its staging workspace.
+        self._wait_research(job, limit=limit)
         history = self._models().get("history") or {}
         if history.get("status") == "running":
             self._wait_models(job, limit=limit)
