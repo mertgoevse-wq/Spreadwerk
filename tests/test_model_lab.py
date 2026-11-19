@@ -79,16 +79,33 @@ class ModelLabTests(unittest.TestCase):
         self.assertEqual(account.summary(50)["round_trips"], 1)
 
     def test_live_gaps_cannot_produce_a_matured_label(self):
+        from model_live import HORIZON
+
         live = LiveFeatures()
         inputs = {"bid": 100, "ask": 101, "bid_size": 2, "ask_size": 3}
-        for second in range(100, 135):
+        for second in range(100, 120):
             live.observe({**inputs, "second": second, "source_ts": second})
         self.assertFalse(live.examples)
-        live.observe({**inputs, "second": 136, "source_ts": 136})
+        # A gap resets the pending window; no label may mature across it.
+        live.observe({**inputs, "second": 500, "source_ts": 500})
         self.assertFalse(live.examples)
-        for second in range(137, 181):
+        for second in range(501, 501 + HORIZON + 120):
             live.observe({**inputs, "second": second, "source_ts": second})
         self.assertGreater(live.labeled, 0)
+
+    def test_live_label_ledger_is_persisted_as_valid_json(self):
+        from model_live import HORIZON
+
+        with TemporaryDirectory() as folder:
+            ledger = Path(folder) / "labels.jsonl"
+            live = LiveFeatures(ledger)
+            for second in range(100, 100 + HORIZON + 160):
+                live.observe({"second": second, "source_ts": second, "bid": 100.0,
+                              "ask": 100.1, "bid_size": 2.0, "ask_size": 2.0})
+            lines = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines() if line]
+            self.assertGreater(len(lines), 0)
+            self.assertEqual(lines[-1]["horizon"], HORIZON)
+            self.assertIsInstance(lines[-1]["features"], list)
 
     def test_sentiment_decay_has_no_future_news(self):
         cursor = SentimentCursor([Sentiment(10, -1.0, 0.8), Sentiment(3_610, 1.0, 0.8)])
@@ -420,7 +437,9 @@ class ModelLabTests(unittest.TestCase):
             patch("model_live.fit_lightgbm", return_value=object()),
             patch("model_live.model_predict", side_effect=lambda _m, r: [[0.05, 0.10, 0.85] for _ in r]),
         ):
-            for sec in range(100, 325):
+            from model_live import HORIZON
+            end = 100 + 2 * HORIZON + 300
+            for sec in range(100, end):
                 cycle = (sec // 14) % 2
                 mid = 100.0 + (2.0 if cycle else 0.0) + 0.01 * (sec % 5)
                 half_spread = 0.05 + (sec % 4) * 0.005
@@ -437,8 +456,8 @@ class ModelLabTests(unittest.TestCase):
 
             # Feed an extreme outlier quote (massive spread_bps and price shock)
             blocked = live.observe({
-                "second": 325,
-                "source_ts": 325,
+                "second": end,
+                "source_ts": end,
                 "bid": 100.0,
                 "ask": 220.0,
                 "bid_size": 100.0,

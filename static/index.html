@@ -10,7 +10,9 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>Spreadwerk · Papierhandel &amp; KI-Modelllabor</title>
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230d151d'/%3E%3Crect x='14' y='24' width='8' height='22' rx='3' transform='skewX(-18)' fill='%239bf1c8'/%3E%3Crect x='29' y='14' width='8' height='36' rx='3' transform='skewX(-18)' fill='%239bf1c8'/%3E%3Crect x='44' y='28' width='8' height='16' rx='3' opacity='0.6' transform='skewX(-18)' fill='%239bf1c8'/%3E%3C/svg%3E">
+    <link rel="icon" type="image/svg+xml" href="/icon.svg">
+    <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">
     <link rel="stylesheet" href="/style.css">
     <script src="/app.js" defer></script>
     <script src="/workbench.js" defer></script>
@@ -54,44 +56,79 @@
     </div>
 
     <main class="shell workspace">
-        <section id="overview" aria-labelledby="overview-title">
-            <div class="intro">
-                <div class="intro-copy">
-                    <span class="mode-label">Papierhandel</span>
-                    <h1 id="overview-title">Marktübersicht</h1>
-                    <p>Euro-Kurse vergleichen und Preisabstände nach Gebühren prüfen.</p>
+        <section id="overview" class="terminal" aria-labelledby="overview-title">
+            <div class="terminal-head">
+                <div class="terminal-title">
+                    <span class="mode-label">PAPER ONLY</span>
+                    <h1 id="overview-title">SPREADWERK</h1>
+                    <p>Autonome Research- und Papierhandels-Pipeline. Keine echten Orders.</p>
                 </div>
-                <div class="run-control">
+                <div class="terminal-actions">
                     <span class="run-status" id="run-status" data-tone="muted">Lade Kontostand …</span>
-                    <button type="button" class="button primary" id="run-button" disabled>
+                    <button type="button" class="button autopilot-button" id="autopilot-button" disabled>
+                        <span class="autopilot-dot" aria-hidden="true"></span>
+                        <span id="autopilot-button-label">AUTOPILOT STARTEN</span>
+                    </button>
+                    <button type="button" class="button" id="run-button" disabled>
                         <span class="run-icon" aria-hidden="true"></span>
                         <span id="run-button-label">Papierhandel starten</span>
                     </button>
                 </div>
             </div>
 
-            <div class="metric-strip" aria-label="Kennzahlen">
-                <div class="metric">
-                    <span class="metric-label">Kontowert</span>
-                    <strong id="equity" class="metric-value">–</strong>
-                    <span class="metric-note" id="equity-note">Startkapital wird geladen</span>
+            <div class="terminal-kpis" aria-label="Kennzahlen">
+                <div class="kpi">
+                    <span>Paper Equity</span>
+                    <strong id="equity">–</strong>
+                    <small id="equity-note">Startkapital wird geladen</small>
                 </div>
-                <div class="metric">
-                    <span class="metric-label">Gewinn / Verlust</span>
-                    <strong id="pnl" class="metric-value">–</strong>
-                    <span class="metric-note" id="pnl-note">Seit Start des Papierkontos</span>
+                <div class="kpi">
+                    <span>Netto-PnL</span>
+                    <strong id="pnl">–</strong>
+                    <small id="pnl-note">Seit Start des Papierkontos</small>
                 </div>
-                <div class="metric">
-                    <span class="metric-label">Bester Netto-Kursabstand</span>
-                    <strong id="best-spread" class="metric-value">–</strong>
-                    <span class="metric-note" id="best-note">Warte auf vergleichbare Kurse</span>
+                <div class="kpi">
+                    <span>Drawdown</span>
+                    <strong id="drawdown">–</strong>
+                    <small>Maximal seit Start</small>
                 </div>
-                <div class="metric">
-                    <span class="metric-label">Börsen mit frischen Kursen</span>
-                    <strong id="venue-count" class="metric-value">–</strong>
-                    <span class="metric-note" id="venue-count-note">Verbindungen werden geladen</span>
+                <div class="kpi">
+                    <span>Trades</span>
+                    <strong id="hero-trades">–</strong>
+                    <small>Simulierte Abschlüsse</small>
                 </div>
             </div>
+
+            <div class="terminal-strip" aria-label="Systemstatus">
+                <span>Aktive Märkte <b id="active-markets">–</b></span>
+                <span>Datenqualität <b id="data-quality">–</b></span>
+                <span>Modelle <b id="model-state">–</b></span>
+                <span>OpenClaw <b id="openclaw-state">–</b></span>
+                <span>Bester Nettoabstand <b id="best-spread">–</b><small id="best-note">Warte auf Kurse</small></span>
+                <span>Börsen <b id="venue-count">–</b><small id="venue-count-note">Verbindungen</small></span>
+            </div>
+
+            <div class="terminal-activity">
+                <div class="activity-head">
+                    <strong id="activity-message">Bereit</strong>
+                    <span class="pill" id="autopilot-status" data-tone="muted">Autopilot aus</span>
+                </div>
+                <progress id="autopilot-meter" max="100" value="0" aria-label="Autopilot-Fortschritt"></progress>
+                <div class="activity-meta">
+                    <span id="autopilot-phase">Kein Zyklus</span>
+                    <span id="autopilot-counts"></span>
+                </div>
+            </div>
+
+            <div class="terminal-candidate">
+                <span>Bester validierter Kandidat</span>
+                <strong id="candidate">Kein qualifizierter Kandidat</strong>
+            </div>
+
+            <details class="terminal-log">
+                <summary>Aktivitätsprotokoll</summary>
+                <ul id="activity-log"></ul>
+            </details>
         </section>
 
         <section class="top-grid" aria-label="Kurschart und Börsen">

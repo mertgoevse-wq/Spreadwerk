@@ -127,8 +127,31 @@ def show_window(webview, url: str, profile: Path) -> bool:
         window.events.loaded += ready.set
         window.events.closed += ready.set
 
+        def apply_window_icon():
+            try:
+                hwnd = 0
+                for _ in range(40):
+                    hwnd = ctypes.windll.user32.FindWindowW(None, "Spreadwerk")
+                    if hwnd:
+                        break
+                    time.sleep(0.1)
+                if not hwnd:
+                    return
+                path = str(ROOT / "static" / "icon.ico")
+                for size, which in ((32, 0), (16, 1)):
+                    handle = ctypes.windll.user32.LoadImageW(
+                        None, path, 1, size, size, 0x10,
+                    )
+                    if handle:
+                        ctypes.windll.user32.SendMessageW(hwnd, 0x80, which, handle)
+            except Exception:
+                LOG.debug("Fenster-Icon konnte nicht gesetzt werden", exc_info=True)
+
         def check_loaded():
-            if window.events.shown.wait(LOAD_TIMEOUT) and not ready.wait(LOAD_TIMEOUT):
+            shown = window.events.shown.wait(LOAD_TIMEOUT)
+            if shown:
+                apply_window_icon()
+            if shown and not ready.wait(LOAD_TIMEOUT):
                 LOG.warning("WebView2 hat die Oberfläche nicht innerhalb von %ss geladen.", LOAD_TIMEOUT)
                 window.destroy()
 

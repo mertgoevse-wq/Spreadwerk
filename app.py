@@ -22,6 +22,7 @@ from uuid import uuid4
 
 from allocator import compute_allocation
 from arbitrage import WATCH_FEES_BPS, PaperArbitrage
+from autopilot import Autopilot
 import openclaw_bridge
 import openclaw_mcp
 from live_gate import LiveGate
@@ -36,6 +37,14 @@ from research import recover_research_staging, run_research
 ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
 STATIC = {
+    "/icon.svg": ("icon.svg", "image/svg+xml"),
+    "/icon.ico": ("icon.ico", "image/x-icon"),
+    "/icon-16.png": ("icon-16.png", "image/png"),
+    "/icon-32.png": ("icon-32.png", "image/png"),
+    "/icon-180.png": ("icon-180.png", "image/png"),
+    "/icon-192.png": ("icon-192.png", "image/png"),
+    "/icon-256.png": ("icon-256.png", "image/png"),
+    "/icon-512.png": ("icon-512.png", "image/png"),
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
@@ -53,9 +62,12 @@ _AGENT_COMMANDS = {
     "start_qualification": ("/api/qualification", {"running": True}),
     "pause_qualification": ("/api/qualification", {"running": False}),
     "start_research": ("/api/research", {}),
+    "start_autopilot": ("/api/autopilot", {"action": "start"}),
+    "stop_autopilot": ("/api/autopilot", {"action": "stop"}),
 }
 _AGENT_COMMAND_RE = re.compile(
-    r"\b(train_models|start_paper|pause_paper|start_qualification|pause_qualification|start_research)\b"
+    r"\b(train_models|start_paper|pause_paper|start_qualification|pause_qualification|start_research|"
+    r"start_autopilot|stop_autopilot)\b"
 )
 _STRATEGY_SCOPES = {"core", "all_markets", "orderbook"}
 LOG = logging.getLogger("spreadwerk")
@@ -286,15 +298,18 @@ class Application:
                 self.research["startup_cleanup"] = recovery
         except (OSError, RuntimeError):
             LOG.warning("Wiederherstellung der temporären Kursdateien derzeit nicht möglich")
+        self.autopilot = Autopilot(self)
 
     def start(self):
         self.bridge = openclaw_bridge.start(self.settings)
         self.feed.start()
         self.models.start()
+        self.autopilot.start_worker()
         Thread(target=self._loop, name="paper-engine", daemon=True).start()
 
     def stop(self):
         self.shutdown_event.set()
+        self.autopilot.stop_worker()
         if self.bridge is not None:
             self.bridge.stop()
             self.bridge = None
@@ -329,7 +344,8 @@ class Application:
                     if (self.ai["automatic"] and self.ai["status"] != "running"
                             and time.monotonic() >= self.next_ai):
                         self._automatic_ai()
-                    if (self.optimizer["enabled"] and time.monotonic() >= self.next_research_check
+                    if (self.optimizer["enabled"] and not self.autopilot.enabled
+                            and time.monotonic() >= self.next_research_check
                             and frame.get("catalog") and self.research["status"] != "running"):
                         self.next_research_check = time.monotonic() + 600
                         if self.optimizer["last_sample"] != available_sample_day():
@@ -772,9 +788,87 @@ class Application:
         except OSError:
             return 503, {"message": "Anbieterprofil konnte nicht gespeichert werden."}
 
+    def autopilot_command(self, path, data):
+        try:
+            if path == "/api/autopilot/cancel":
+                if set(data) != {"job_id"} or not isinstance(data["job_id"], str):
+                    return 400, {"message": "Ungültiger Job."}
+                cancelled = self.autopilot.cancel(data["job_id"])
+                return 202, {"ok": True, "cancelled": cancelled,
+                             "autopilot": self.autopilot.snapshot()}
+            if path != "/api/autopilot" or not isinstance(data, dict):
+                return 400, {"message": "Ungültige Autopilot-Aktion."}
+            action = data.get("action")
+            if action == "start":
+                scope = data.get("scope", "core")
+                all_models = data.get("all_models", False)
+                continuous = data.get("continuous", True)
+                if scope not in _STRATEGY_SCOPES or type(all_models) is not bool or type(continuous) is not bool:
+                    return 400, {"message": "Ungültige Trainingsparameter."}
+                result = self.autopilot.enable(scope=scope, all_models=all_models, continuous=continuous)
+            elif action == "stop":
+                result = self.autopilot.disable()
+            elif action == "pause":
+                result = self.autopilot.pause()
+            elif action == "resume":
+                result = self.autopilot.resume()
+            elif action == "cycle":
+                cycle_id = self.autopilot.start_cycle(
+                    scope=data.get("scope"), all_models=data.get("all_models"),
+                    continuous=data.get("continuous"),
+                )
+                result = self.autopilot.snapshot()
+                result["started_cycle"] = cycle_id
+            else:
+                return 400, {"message": "Unbekannte Autopilot-Aktion."}
+            return 202, {"ok": True, "autopilot": result}
+        except (ValueError, TypeError) as exc:
+            return 400, {"message": str(exc)}
+        except (OSError, sqlite3.Error):
+            LOG.exception("Autopilot-Aktion fehlgeschlagen")
+            return 503, {"message": "Autopilot momentan nicht erreichbar."}
+
+    def lifecycle_command(self, data):
+        action = data.get("action") if isinstance(data, dict) else None
+        try:
+            if action == "scan":
+                return 200, {"ok": True, "manifest": self.autopilot.lifecycle.scan()}
+            if action == "cleanup":
+                return 200, {"ok": True, "result": self.autopilot.lifecycle.cleanup(
+                    staging_allowed=self.research.get("status") != "running")}
+            if action == "backup":
+                return 200, {"ok": True, "result": self.autopilot.lifecycle.backup()}
+            if action == "restore_test" and isinstance(data.get("path"), str):
+                return 200, {"ok": True, "result": self.autopilot.lifecycle.restore_test(data["path"])}
+            return 400, {"message": "Ungültige Lifecycle-Aktion."}
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            return 400, {"message": str(exc)}
+
+    def router_command(self, data):
+        try:
+            if not isinstance(data, dict) or set(data) - {"task", "prompt", "schema"}:
+                return 400, {"message": "Ungültige Router-Anfrage."}
+            task = data.get("task")
+            prompt = data.get("prompt")
+            schema = data.get("schema") or {}
+            if not isinstance(schema, dict) or not isinstance(prompt, str):
+                return 400, {"message": "Ungültige Router-Anfrage."}
+            result = self.autopilot.router.run(task, prompt, schema=schema)
+            return 200, {"ok": True, "result": result}
+        except (ValueError, TypeError) as exc:
+            return 400, {"message": str(exc)}
+        except Exception as exc:
+            return 502, {"message": str(exc)[:500]}
+
     def command(self, path, data):
         if path.startswith("/api/providers/"):
             return self.provider_command(path, data)
+        if path.startswith("/api/autopilot"):
+            return self.autopilot_command(path, data)
+        if path == "/api/lifecycle":
+            return self.lifecycle_command(data)
+        if path == "/api/router":
+            return self.router_command(data)
         with self.lock:
             if path == "/api/run" and data.keys() == {"running"} and type(data["running"]) is bool:
                 if data["running"] and self.error:
@@ -973,6 +1067,17 @@ class Application:
                 "holdout_signals": res_report.get("holdout_signals"),
             },
         }
+        autopilot = snap.get("autopilot") or {}
+        current = autopilot.get("current") or {}
+        champion = autopilot.get("candidate") or {}
+        metrics["autopilot"] = {
+            "enabled": bool(autopilot.get("enabled")),
+            "state": autopilot.get("state"),
+            "current_job": current.get("kind"),
+            "progress_pct": (autopilot.get("progress") or {}).get("percent"),
+            "candidate": champion.get("symbol"),
+            "candidate_score_eur": _finite_or_none(champion.get("score_eur"), 4),
+        }
         if action_info is not None:
             metrics["action"] = action_info
         return metrics
@@ -1129,6 +1234,7 @@ class Application:
                 qual_snap=qualification,
                 account_snap=account_snap,
             )
+            universe_frame = {**frame, "catalog": list(self.frame.get("catalog", ()))}
             return dict(**frame, app="spreadwerk", mode="PAPER_ONLY", running=self.running,
                         account=account_snap, opportunities=self.account.opportunities[:30],
                         observations=list(self.account.observations), optimizer=dict(self.optimizer),
@@ -1137,7 +1243,11 @@ class Application:
                         research=dict(self.research), ai=dict(self.ai), error=self.error,
                         strategy=strategy_snap,
                         allocation=allocation_snap,
-                        live_gate=live_gate_snap)
+                        live_gate=live_gate_snap,
+                        autopilot=self.autopilot.snapshot(),
+                        universe=self.autopilot.universe.snapshot(universe_frame),
+                        lifecycle=self.autopilot.lifecycle.snapshot(),
+                        champions=self.autopilot.champions.summary())
 
 
 class Server(ThreadingHTTPServer):
@@ -1212,6 +1322,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(404, {"message": "Noch kein abgeschlossener Bericht vorhanden."})
             else:
                 self._reply(200, report, "application/json")
+        elif self.path == "/api/autopilot":
+            self._json(200, self.server.application.autopilot.snapshot())
+        elif self.path == "/api/autopilot/report":
+            try:
+                report = (self.server.application.data_dir / "autopilot" / "latest.json").read_bytes()
+            except OSError:
+                self._json(404, {"message": "Noch kein Autopilot-Bericht vorhanden."})
+            else:
+                self._reply(200, report, "application/json")
+        elif self.path == "/api/universe":
+            with self.server.application.lock:
+                frame = dict(self.server.application.frame)
+            self._json(200, self.server.application.autopilot.universe.snapshot(frame))
+        elif self.path == "/api/champions":
+            self._json(200, self.server.application.autopilot.champions.summary())
+        elif self.path == "/api/lifecycle":
+            self._json(200, self.server.application.autopilot.lifecycle.snapshot())
+        elif self.path == "/api/router":
+            self._json(200, self.server.application.autopilot.router.status())
         elif self.path in STATIC:
             name, mime = STATIC[self.path]
             try:
@@ -1246,7 +1375,7 @@ class Handler(BaseHTTPRequestHandler):
             self._drain_body()
             self._json(403, {"message": "Nur Anfragen der lokalen Oberfläche sind erlaubt."})
             return
-        max_length = 65_536 if agent_api or mcp_api else 4096
+        max_length = 65_536 if agent_api or mcp_api or self.path == "/api/router" else 4096
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= max_length:

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Spreadwerk">
+  <rect width="64" height="64" rx="15" fill="#0a1219"/>
+  <rect x="2" y="2" width="60" height="60" rx="13" fill="#101e27"/>
+  <g stroke="#233f48" stroke-width="0.5" opacity="0.5">
+    <path d="M14 10v44M26 10v44M38 10v44M50 10v44M10 18h44M10 30h44M10 42h44M10 54h44"/>
+  </g>
+  <path d="M32 10v44" stroke="#3a6874" stroke-width="0.7" opacity="0.55"/>
+  <path d="M11 21l11 9 8 9" fill="none" stroke="#6ff2d0" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M35 42l8-11 11-12" fill="none" stroke="#6aa8ff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="11" cy="21" r="2.3" fill="#aaffec"/>
+  <circle cx="54" cy="19" r="2.3" fill="#aacdff"/>
+  <path d="M10 54h44" stroke="#6ff2d0" stroke-width="1" opacity="0.6"/>
+</svg>

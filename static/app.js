@@ -607,6 +607,61 @@ function renderTools() {
     byId("auto-button").disabled = busy || !connected || !ai.configured;
 }
 
+function toneForAutopilot(stateValue, enabled) {
+    if (!enabled) return "muted";
+    if (stateValue === "READY") return "good";
+    if (stateValue === "FAILED") return "bad";
+    if (stateValue === "RUNNING" || stateValue === "QUEUED") return "warn";
+    return "muted";
+}
+
+function renderAutopilot() {
+    const autopilot = state.autopilot || {};
+    const account = state.account || {};
+    const universe = (state.universe || {}).summary || {};
+    const history = (state.strategy || {}).history || {};
+    const live = (state.strategy || {}).live || {};
+    const ai = state.ai || {};
+    const enabled = Boolean(autopilot.enabled);
+    const current = autopilot.current || {};
+    const progress = autopilot.progress || {};
+    const button = byId("autopilot-button");
+    if (button) {
+        button.dataset.running = String(enabled);
+        button.disabled = busy || !connected;
+    }
+    setText("autopilot-button-label", enabled ? "AUTOPILOT STOPPEN" : "AUTOPILOT STARTEN");
+    const statusText = autopilot.paused ? "Pausiert" : enabled ? (autopilot.state || "Bereit") : "Autopilot aus";
+    if (byId("autopilot-status")) present("autopilot-status", statusText, toneForAutopilot(autopilot.state, enabled));
+    setText("drawdown", Number.isFinite(account.max_drawdown_pct) ? decimal.format(account.max_drawdown_pct) + " %" : "–");
+    setText("hero-trades", Number.isFinite(account.trade_count) ? decimal.format(account.trade_count) : "–");
+    setText("active-markets", Number.isFinite(universe.active_markets) ? decimal.format(universe.active_markets) : "–");
+    setText("data-quality", Number.isFinite(universe.data_quality_pct) ? decimal.format(universe.data_quality_pct) + " %" : "–");
+    const modelText = [history.status || "idle", live.status || ""].filter(Boolean).join(" · ");
+    setText("model-state", modelText || "–");
+    setText("openclaw-state", ai.configured ? (ai.model || ai.provider || "bereit") : "nicht verbunden");
+    const phase = current.kind ? `${current.kind} · ${current.state}` : (autopilot.state === "READY" ? "Zyklus abgeschlossen" : enabled ? "Warte auf Job" : "Kein Zyklus");
+    setText("autopilot-phase", phase);
+    setText("autopilot-counts", progress.total ? `${progress.done}/${progress.total} Jobs · ${decimal.format(progress.percent)} %` : "");
+    const message = current.message || (autopilot.state === "READY" ? "Zyklus bereit; nächster Lauf folgt automatisch." : enabled ? "Autopilot aktiv." : "Autopilot bereit.");
+    setText("activity-message", message);
+    const meter = byId("autopilot-meter");
+    if (meter) meter.value = Number.isFinite(progress.percent) ? Math.max(0, Math.min(100, progress.percent)) : 0;
+    const candidate = autopilot.candidate;
+    setText("candidate", candidate && candidate.symbol
+        ? `${candidate.symbol} · ${decimal.format(Number(candidate.score_eur) || 0)} € · ${candidate.qualified ? "qualifiziert" : "nicht qualifiziert"}`
+        : "Kein qualifizierter Kandidat");
+    const log = byId("activity-log");
+    if (log) {
+        const events = (autopilot.events || []).slice(0, 6);
+        log.replaceChildren(...events.map((event) => {
+            const item = node("li");
+            item.append(node("time", formatTime(event.ts)), node("span", event.message));
+            return item;
+        }));
+    }
+}
+
 function render() {
     const now = nowSeconds();
     const quotes = (state?.quotes || []).filter(validQuote);
@@ -630,6 +685,7 @@ function render() {
     setText("run-button-label", running ? "Papierhandel pausieren" : "Papierhandel starten");
     byId("run-button").disabled = busy || !connected || !canRun;
     renderAccount(account);
+    renderAutopilot();
     renderVenues(quotes, freshQuotes, account);
     renderOpportunities(new Set(freshQuotes.map((quote) => quote.venue)).size > 1 ? (state.opportunities || []) : []);
     renderTools();
@@ -717,6 +773,11 @@ updateMotion();
 byId("run-button").addEventListener("click", () => {
     const running = !state.running;
     act("/api/run", { running }, running ? "Papierhandel gestartet." : "Papierhandel pausiert.");
+});
+byId("autopilot-button").addEventListener("click", () => {
+    const enabled = Boolean(state.autopilot && state.autopilot.enabled);
+    act("/api/autopilot", { action: enabled ? "stop" : "start", scope: "core", all_models: false, continuous: true },
+        enabled ? "Autopilot gestoppt." : "Autopilot gestartet.");
 });
 byId("research-button").addEventListener("click", () =>
     act("/api/optimize", { scope: byId("research-scope").value }, "Spielgeld-Selbstoptimierung gestartet."));

@@ -93,6 +93,7 @@ class ModelServices:
         self.last_sec = None
         self.on_history_complete = None
         self.live_view = {"status": "idle", "mode": "SHADOW"}
+        self._last_live_write = 0.0
         self.history = {"status": "idle", "ledger": []}
         self.sentiment = {"status": "idle"}
         self.news = deque(maxlen=32)
@@ -163,7 +164,9 @@ class ModelServices:
     def _live(self):
         self.output.mkdir(parents=True, exist_ok=True)
         with (self.output / "shadow.log").open("a", encoding="utf-8") as log:
-            child = self._spawn("live_proc", "model_live.py", stdin=PIPE, stdout=PIPE, stderr=log)
+            child = self._spawn("live_proc", "model_live.py", "--ledger",
+                                self.output / "live_labels.jsonl",
+                                stdin=PIPE, stdout=PIPE, stderr=log)
             if child is None:
                 return
             try:
@@ -321,7 +324,19 @@ class ModelServices:
             live = dict(self.live_view)
             if live.get("ts", 0) and time.time() - live["ts"] > 5:
                 live.update(status="waiting", action="HOLD")
-            return {"history": dict(self.history), "live": live, "sentiment": dict(self.sentiment)}
+            history = dict(self.history)
+            sentiment = dict(self.sentiment)
+        if live.get("ts") and time.time() - self._last_live_write > 60:
+            self._last_live_write = time.time()
+            try:
+                self.output.mkdir(parents=True, exist_ok=True)
+                target = self.output / "live_shadow.json"
+                pending = target.with_suffix(".tmp")
+                pending.write_text(json.dumps(live, ensure_ascii=False, indent=2), encoding="utf-8")
+                pending.replace(target)
+            except (OSError, TypeError, ValueError):
+                pass
+        return {"history": history, "live": live, "sentiment": sentiment}
 
     def request_sentiment(self, text):
         with self.lock:

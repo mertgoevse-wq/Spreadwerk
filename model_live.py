@@ -1,5 +1,7 @@
 """One-second, causal LightGBM shadow worker. Raw snapshots stay in memory."""
+import argparse
 from collections import Counter, deque
+import os
 from statistics import median
 from time import perf_counter
 import json
@@ -10,13 +12,15 @@ from model_features import BUY, Bar, FeatureGuard, HOLD, Indicators, LABELS, Sen
 from strategy_lab import fit_lightgbm, model_predict
 
 
-HORIZON = 12
+HORIZON = max(10, int(os.environ.get("SPREADWERK_HORIZON_SECONDS", "300")))
 MIN_LABELS = 180
 HURDLE_BPS = 36  # Binance regular spot (10) + 8 bps modeled slippage, both legs
 
 
 class LiveFeatures:
-    def __init__(self):
+    def __init__(self, ledger=None):
+        self.ledger = ledger
+        self.ledger_written = 0
         self.previous = None
         self.indicators = Indicators()
         self.pending = deque()
@@ -58,7 +62,9 @@ class LiveFeatures:
             oldest_time, oldest_features, entry_price = self.pending[0]
             if timestamp == oldest_time + HORIZON + 1:
                 self.pending.popleft()
-                self.examples.append((oldest_time, oldest_features, label(entry_price, price, HURDLE_BPS), timestamp))
+                label_value = label(entry_price, price, HURDLE_BPS)
+                self.examples.append((oldest_time, oldest_features, label_value, timestamp))
+                self._write_ledger(oldest_time, oldest_features, label_value, entry_price, price)
                 self.labeled += 1
             if self.pending and self.pending[-1][2] is None:
                 last_time, last_features, _ = self.pending.pop()
@@ -79,7 +85,11 @@ class LiveFeatures:
         return self.status(status, HOLD, 0)
 
     def fit(self):
-        left = MIN_LABELS * 3 // 4
+        if len(self.examples) < HORIZON + MIN_LABELS:
+            return
+        # Purge the whole label horizon: training rows must mature before the
+        # first test entry, otherwise a 300 s label can leak into the test fold.
+        left = HORIZON + MIN_LABELS * 3 // 4
         test = self.examples[left:]
         training = [row for row in self.examples[:left] if row[3] < test[0][0]]
         if len(training) < 50:
@@ -105,11 +115,45 @@ class LiveFeatures:
         return {"status": state, "action": LABELS[action], "confidence": round(confidence, 4),
                 "samples": self.samples, "labeled": self.labeled, "di_blocked": self.di_blocked,
                 "validation": self.test, "multi_venue_quotes": self.multi_venue_quotes,
+                "discriminative": bool(self.test and self.test.get("unique_labels", 0) > 1),
+                "not_discriminative": bool(self.test and self.test.get("unique_labels", 0) <= 1),
+                "horizon_seconds": HORIZON,
                 "latency_ms": round(median(self.probes), 4) if self.probes else None, "mode": "SHADOW"}
+
+    def _write_ledger(self, timestamp, features, label_value, entry_price, price):
+        if not self.ledger or self.ledger_written >= 250_000:
+            return
+        try:
+            if self.ledger.stat().st_size > 40 * 1024 * 1024:
+                return
+        except OSError:
+            pass
+        try:
+            self.ledger.parent.mkdir(parents=True, exist_ok=True)
+            clean_features = []
+            for value in features:
+                try:
+                    number = float(value)
+                    clean_features.append(number if math.isfinite(number) else None)
+                except (TypeError, ValueError):
+                    clean_features.append(None)
+            with self.ledger.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps({
+                    "ts": timestamp, "horizon": HORIZON, "label": LABELS[label_value],
+                    "entry_price": entry_price, "exit_price": price,
+                    "features": clean_features,
+                }, allow_nan=False) + "\n")
+            self.ledger_written += 1
+        except (OSError, TypeError, ValueError):
+            pass
 
 
 def main():
-    state = LiveFeatures()
+    parser = argparse.ArgumentParser(description="Spreadwerk Live-Schattenmodell")
+    parser.add_argument("--ledger", type=str, default=None)
+    args = parser.parse_args()
+    from pathlib import Path
+    state = LiveFeatures(Path(args.ledger) if args.ledger else None)
     for line in sys.stdin:
         try:
             result = state.observe(json.loads(line))

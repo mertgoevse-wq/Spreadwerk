@@ -1,0 +1,602 @@
+"""Persistent one-click autopilot orchestrating research, training and reports.
+
+The worker executes at most one archive/training job at a time. Long handler
+loops heartbeat the queue and honour pause/cancel at safe boundaries. An
+already running research job owned by the dashboard is never restarted or
+cancelled unless the autopilot started it itself.
+"""
+from __future__ import annotations
+
+from contextlib import nullcontext
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+from threading import Event, Lock, Thread
+from time import monotonic, sleep, time
+from uuid import uuid4
+
+from champions import ChampionStore
+from jobs import (CANCELLED, COMPLETED, FAILED, PAUSED, QUEUED, RUNNING,
+                  JobQueue)
+from lifecycle import Lifecycle
+from router import RouterError, TaskRouter
+from universe import Universe
+
+CYCLE_JOBS = (
+    ("data", "data_check", None, ()),
+    ("research", "research", "archive-staging", ("data",)),
+    ("train", "train", "archive-staging", ("research",)),
+    ("validate", "validate", None, ("train",)),
+    ("paper", "paper_evaluate", None, ("validate",)),
+    ("ai", "ai_review", None, ("paper",)),
+    ("report", "report", None, ("paper", "ai")),
+    ("cleanup", "cleanup", "archive-staging", ("report",)),
+)
+RESEARCH_FRESH_HOURS = 18
+TRAIN_TIMEOUT = 3 * 3600
+RESEARCH_TIMEOUT = 3 * 3600
+
+
+class JobCancelled(RuntimeError):
+    pass
+
+
+def _read_json(path: Path):
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        return payload if isinstance(payload, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _report_fresh(path: Path, hours=RESEARCH_FRESH_HOURS):
+    report = _read_json(path)
+    if not report:
+        return False, "Kein Research-Bericht."
+    try:
+        stamp = datetime.fromisoformat(str(report.get("timestamp")))
+        if stamp.tzinfo is None:
+            return False, "Bericht ohne Zeitzone."
+        age = (datetime.now(timezone.utc) - stamp).total_seconds() / 3600
+    except (ValueError, TypeError):
+        return False, "Berichtszeitstempel unlesbar."
+    if not (report.get("cleanup") or {}).get("verified"):
+        return False, "Letzte Bereinigung nicht verifiziert."
+    if age > hours:
+        return False, f"Bericht ist {age:.1f} h alt."
+    return True, f"Bericht ist {age:.1f} h alt."
+
+
+class Autopilot:
+    def __init__(self, app, *, queue=None, lifecycle=None, router=None, champions=None):
+        self.app = app
+        self.data_dir = Path(app.data_dir)
+        self.output = self.data_dir / "autopilot"
+        self.output.mkdir(parents=True, exist_ok=True)
+        self.queue = queue or JobQueue(self.output / "jobs.db")
+        self.lifecycle = lifecycle or Lifecycle(self.data_dir)
+        self.router = router or TaskRouter(self.data_dir, app.providers)
+        self.champions = champions or ChampionStore(self.data_dir / "models")
+        self.universe = Universe(self.data_dir)
+        self.stop_event = Event()
+        self.thread = None
+        self.lock = Lock()
+        self._last_snapshot = 0.0
+        self._cache = None
+        self._cooldown_until = 0.0
+
+    # --------------------------------------------------------------- control
+    @property
+    def enabled(self):
+        return bool(self.queue.get_meta("enabled", False))
+
+    def start_worker(self):
+        with self.lock:
+            if self.thread is not None and self.thread.is_alive():
+                return
+            self.stop_event.clear()
+            self.thread = Thread(target=self._worker, name="autopilot", daemon=True)
+            self.thread.start()
+
+    def stop_worker(self):
+        self.stop_event.set()
+        thread = self.thread
+        if thread is not None:
+            thread.join(timeout=8)
+
+    def enable(self, *, scope="core", all_models=False, continuous=True):
+        if scope not in ("core", "all_markets", "orderbook"):
+            raise ValueError("Unbekannter Trainingsumfang.")
+        self.queue.set_meta("enabled", True)
+        self.queue.set_meta("continuous", bool(continuous))
+        self.queue.set_meta("scope", scope)
+        self.queue.set_meta("all_models", bool(all_models))
+        self.queue.set_paused(False)
+        self._last_snapshot = 0.0
+        self.start_worker()
+        cycle = self.queue.latest_cycle()
+        if not cycle or self.queue.cycle_state(cycle["id"]) in ("READY", "FAILED", "IDLE"):
+            self.start_cycle(scope=scope, all_models=all_models, continuous=continuous)
+        self.queue.event(None, None, "info", "Autopilot gestartet.")
+        return self.snapshot()
+
+    def disable(self, *, cancel=True):
+        self.queue.set_meta("enabled", False)
+        self.queue.event(None, None, "warn", "Autopilot gestoppt.")
+        if cancel:
+            cycle = self.queue.latest_cycle()
+            if cycle:
+                current = next((job for job in self.queue.jobs(cycle_id=cycle["id"])
+                                if job["state"] == RUNNING), None)
+                if current:
+                    self.queue.request_cancel(current["id"])
+                self.queue.cancel_pending(cycle["id"])
+                self.queue.update_cycle(cycle["id"], "STOPPED")
+        return self.snapshot()
+
+    def pause(self):
+        self.queue.set_paused(True)
+        return self.snapshot()
+
+    def resume(self):
+        self.queue.set_paused(False)
+        self.queue.set_meta("enabled", True)
+        self.start_worker()
+        return self.snapshot()
+
+    def cancel(self, job_id):
+        if not self.queue.job(job_id):
+            raise ValueError("Job nicht gefunden.")
+        return self.queue.request_cancel(job_id)
+
+    def start_cycle(self, *, scope=None, all_models=None, continuous=None):
+        scope = scope or self.queue.get_meta("scope", "core")
+        all_models = self.queue.get_meta("all_models", False) if all_models is None else all_models
+        continuous = self.queue.get_meta("continuous", True) if continuous is None else continuous
+        jobs = [{
+            "key": key, "kind": kind, "resource": resource,
+            "depends_on": list(deps), "payload": {"scope": scope, "all_models": bool(all_models)},
+        } for key, kind, resource, deps in CYCLE_JOBS]
+        cycle_id, _ = self.queue.create_cycle(scope, bool(all_models), bool(continuous), jobs)
+        self.queue.update_cycle(cycle_id, "RUNNING")
+        self._last_snapshot = 0.0
+        self.queue.event(None, cycle_id, "info", f"Zyklus gestartet ({scope}).")
+        return cycle_id
+
+    # ---------------------------------------------------------------- worker
+    def _worker(self):
+        while not self.stop_event.is_set():
+            if not self.enabled:
+                self.stop_event.wait(2)
+                continue
+            if self.queue.paused():
+                self.stop_event.wait(2)
+                continue
+            cycle = self.queue.latest_cycle()
+            if cycle is None:
+                self.start_cycle()
+                continue
+            if self.queue.cycle_complete(cycle["id"]):
+                state = self.queue.cycle_state(cycle["id"])
+                self.queue.update_cycle(cycle["id"], state)
+                if state == "FAILED":
+                    self.queue.set_meta("continuous", False)
+                    self.queue.event(None, cycle["id"], "error",
+                                     "Zyklus fehlgeschlagen; weitere Zyklen pausiert.")
+                    self.queue.set_meta("enabled", False)
+                    continue
+                if bool(self.queue.get_meta("continuous", True)):
+                    cooldown = float(self.queue.get_meta("cooldown_seconds", 300))
+                    self._cooldown_until = time() + cooldown
+                    self.queue.event(None, cycle["id"], "info",
+                                     f"Nächster Zyklus in {int(cooldown)} s ohne neuen Knopfdruck.")
+                    while (not self.stop_event.is_set() and self.enabled
+                           and time() < self._cooldown_until):
+                        self.stop_event.wait(5)
+                    if self.enabled and not self.stop_event.is_set():
+                        self.start_cycle()
+                else:
+                    self.queue.set_meta("enabled", False)
+                continue
+            job = self.queue.claim()
+            if job is None:
+                self.stop_event.wait(2)
+                continue
+            self._execute(job)
+
+    def _execute(self, job):
+        self.queue.event(job["id"], job["cycle_id"], "info", f"{job['kind']} gestartet.")
+        try:
+            result = self._dispatch(job)
+            if self.queue.cancellation_requested(job["id"]):
+                self.queue.finish(job["id"], CANCELLED, result=result, error="Vom Nutzer abgebrochen.")
+            else:
+                self.queue.progress(job["id"], 100, "Abgeschlossen.")
+                self.queue.finish(job["id"], COMPLETED, result=result)
+        except JobCancelled as exc:
+            self.queue.finish(job["id"], CANCELLED, error=str(exc))
+        except Exception as exc:
+            self.queue.event(job["id"], job["cycle_id"], "error", f"{job['kind']} fehlgeschlagen: {exc}")
+            self.queue.finish(job["id"], FAILED, error=str(exc)[:900])
+        finally:
+            self.queue.unlock(job["id"])
+            if self.queue.cancellation_requested(job["id"]):
+                cycle = self.queue.job(job["id"])
+                if cycle:
+                    self.queue.cancel_pending(cycle["cycle_id"])
+
+    def _dispatch(self, job):
+        handlers = {
+            "data_check": self._data_check,
+            "research": self._research,
+            "train": self._train,
+            "validate": self._validate,
+            "paper_evaluate": self._paper,
+            "ai_review": self._ai_review,
+            "report": self._report,
+            "cleanup": self._cleanup,
+        }
+        handler = handlers.get(job["kind"])
+        if handler is None:
+            raise ValueError(f"Unbekannter Job: {job['kind']}")
+        return handler(job)
+
+    def _check_cancel(self, job):
+        if self.queue.cancellation_requested(job["id"]) or self.stop_event.is_set():
+            raise JobCancelled("Autopilot wurde kontrolliert angehalten.")
+
+    def _progress(self, job, percent, message):
+        self.queue.heartbeat(job["id"])
+        self.queue.progress(job["id"], percent, message)
+
+    def _frame(self):
+        lock = getattr(self.app, "lock", None)
+        with (lock if lock is not None else nullcontext()):
+            frame = dict(getattr(self.app, "frame", {}) or {})
+            frame["quotes"] = list(frame.get("quotes") or ())
+            frame["catalog"] = list(frame.get("catalog") or ())
+        return frame
+
+    def _research_state(self):
+        return dict(getattr(self.app, "research", {}) or {})
+
+    def _models(self):
+        return self.app.models.snapshot()
+
+    def _wait_research(self, job, *, cancel_if_owned=False, owned=False):
+        started = monotonic()
+        while self._research_state().get("status") == "running":
+            self._check_cancel(job)
+            if monotonic() - started > RESEARCH_TIMEOUT:
+                raise RuntimeError("Research hat das Zeitlimit überschritten.")
+            progress = (self._research_state().get("progress") or {}).get("percent", 0)
+            self._progress(job, min(95.0, float(progress or 0)), "Research läuft.")
+            sleep(2)
+
+    # --------------------------------------------------------------- handlers
+    def _data_check(self, job):
+        frame = self._frame()
+        report = _read_json(self.data_dir / "research_report.json") or {}
+        fresh, reason = _report_fresh(self.data_dir / "research_report.json")
+        universe = self.universe.snapshot(frame, force=True)
+        disk = None
+        try:
+            usage = os.statvfs(str(self.data_dir)) if hasattr(os, "statvfs") else None
+            if usage is not None:
+                disk = {"free_bytes": usage.f_bavail * usage.f_frsize,
+                        "total_bytes": usage.f_blocks * usage.f_frsize}
+        except OSError:
+            disk = None
+        venues = frame.get("venues") or {}
+        live = [name for name, status in venues.items()
+                if isinstance(status, str) and status.startswith("Live")]
+        result = {
+            "quotes": len(frame.get("quotes") or ()),
+            "catalog": len(frame.get("catalog") or ()),
+            "venues_live": len(live),
+            "research_fresh": fresh,
+            "research_reason": reason,
+            "report_timestamp": report.get("timestamp"),
+            "universe": universe["summary"],
+            "disk": disk,
+        }
+        self._progress(job, 100, "Datenquellen geprüft.")
+        return result
+
+    def _research(self, job):
+        path = self.data_dir / "research_report.json"
+        fresh, reason = _report_fresh(path)
+        self._progress(job, 5, f"Research-Prüfung: {reason}")
+        if fresh:
+            return {"skipped": True, "reason": reason,
+                    "report": _read_json(path), "started_by_autopilot": False}
+        state = self._research_state()
+        owned = False
+        if state.get("status") == "running":
+            self.queue.event(job["id"], job["cycle_id"], "warn",
+                             "Bestehender Research-Lauf wird abgewartet, nicht unterbrochen.")
+        else:
+            self.app._start_research("recent")
+            owned = True
+        try:
+            self._wait_research(job, owned=owned)
+        except JobCancelled:
+            if owned:
+                cancel = getattr(self.app, "research_cancel", None)
+                if cancel is not None:
+                    cancel.set()
+            raise
+        state = self._research_state()
+        if state.get("status") != "complete":
+            raise RuntimeError(state.get("message") or "Research fehlgeschlagen.")
+        report = _read_json(path) or {}
+        return {
+            "skipped": False, "started_by_autopilot": owned,
+            "holdout_signals": report.get("holdout_signals"),
+            "positive_after_delay": report.get("holdout_positive_after_delay"),
+            "cleanup_verified": bool((report.get("cleanup") or {}).get("verified")),
+            "timestamp": report.get("timestamp"),
+        }
+
+    def _wait_models(self, job):
+        started = monotonic()
+        while True:
+            history = self._models().get("history") or {}
+            status = history.get("status")
+            if status in (None, "idle", "complete", "error"):
+                return history
+            self._check_cancel(job)
+            if monotonic() - started > TRAIN_TIMEOUT:
+                raise RuntimeError("Training hat das Zeitlimit überschritten.")
+            progress = (history.get("progress") or {}).get("percent", 0)
+            phase = (history.get("progress") or {}).get("phase") or "Training"
+            self._progress(job, min(95.0, float(progress or 0)), f"{phase} läuft.")
+            sleep(2)
+
+    def _train(self, job):
+        self._wait_research(job)
+        history = self._models().get("history") or {}
+        if history.get("status") == "running":
+            self._wait_models(job)
+        self._check_cancel(job)
+        payload = job.get("payload") or {}
+        scope = payload.get("scope") or "core"
+        all_models = bool(payload.get("all_models"))
+        self._progress(job, 5, f"Training startet ({scope}).")
+        self.app._start_strategy(scope, all_models)
+        history = self._wait_models(job)
+        if history.get("status") == "error":
+            log_tail = ""
+            try:
+                log_tail = (self.data_dir / "models" / "train.log").read_text(
+                    encoding="utf-8", errors="replace")[-700:]
+            except OSError:
+                pass
+            raise RuntimeError((history.get("message") or "Training fehlgeschlagen.") + " " + log_tail)
+        report = history.get("report") or {}
+        result = {
+            "scope": scope,
+            "all_models": all_models,
+            "qualified": bool(report.get("qualified")),
+            "markets": len(report.get("markets") or ()),
+            "models_trained": report.get("models_trained"),
+            "cleanup_verified": bool((report.get("cleanup") or {}).get("verified")),
+            "ledger_runs": len(history.get("ledger") or ()),
+            "report_ts": report.get("ts"),
+        }
+        self._progress(job, 100, "Training abgeschlossen.")
+        return result
+
+    def _validate(self, job):
+        history = self._models().get("history") or {}
+        report = history.get("report") or _read_json(self.data_dir / "models" / "crypto_daily.json")
+        if not isinstance(report, dict):
+            raise RuntimeError("Kein Trainingsbericht zur Validierung.")
+        champion = self.champions.evaluate_report(report)
+        live = (self._models().get("live") or {})
+        discrimination = ChampionStore.discrimination(live)
+        markets = []
+        label_quality = []
+        for market in report.get("markets") or ():
+            if isinstance(market, dict):
+                markets.append({"symbol": market.get("symbol"),
+                                "qualified": bool(market.get("qualified"))})
+                counts = {}
+                for fold in market.get("folds") or ():
+                    for key, value in (fold.get("labels") or {}).items():
+                        if isinstance(value, int):
+                            counts[key] = counts.get(key, 0) + value
+                total = sum(counts.values())
+                dominant = max(counts.values()) / total if total else 1.0
+                if total and (len(counts) < 2 or dominant > 0.95):
+                    label_quality.append({"symbol": market.get("symbol"),
+                                          "classes": len(counts), "dominant_share": round(dominant, 4)})
+        result = {
+            "qualified": bool(report.get("qualified")),
+            "markets": markets,
+            "qualified_markets": [item["symbol"] for item in markets if item["qualified"]],
+            "not_qualified": [item["symbol"] for item in markets if not item["qualified"]],
+            "champion": champion,
+            "live_model": discrimination,
+            "label_quality": {"not_discriminative": label_quality,
+                              "checked_markets": len(markets)},
+            "cleanup_verified": bool((report.get("cleanup") or {}).get("verified")),
+        }
+        self._progress(job, 100, "Walk-Forward validiert.")
+        return result
+
+    def _paper(self, job):
+        with (getattr(self.app, "lock", None) or nullcontext()):
+            account = self.app.account.snapshot()
+            qualification = self.app._qualification_snapshot()
+            gate = self.app._live_gate_snapshot()
+            allocation = self.app._allocation_snapshot()
+        stats = qualification.get("stats") or {}
+        champion = self.champions.summary()
+        fixture = _read_json(self.data_dir / "autopilot" / "fixture.json") or {}
+        result = {
+            "equity_eur": account.get("equity_eur"),
+            "pnl_eur": account.get("pnl_eur"),
+            "drawdown_pct": account.get("max_drawdown_pct"),
+            "trades": account.get("trade_count", 0),
+            "cycles": stats.get("closed_cycles", 0),
+            "qualification_advantage_eur": qualification.get("advantage_eur"),
+            "live_ready": bool(gate.get("live_ready")),
+            "gates": [{key: item.get(key) for key in ("id", "passed", "detail")}
+                      for item in gate.get("gates", [])],
+            "candidate": champion.get("best"),
+            "allocation_eur": allocation.get("allocated_eur"),
+            "mechanically_tested": bool(fixture.get("ok")),
+            "historically_qualified": bool(champion.get("champions")),
+            "forward_qualified": bool(gate.get("live_ready")),
+        }
+        self._progress(job, 100, "Paper- und Gate-Status erfasst.")
+        return result
+
+    def _ai_review(self, job):
+        history = self._models().get("history") or {}
+        report = history.get("report") or {}
+        payload = {
+            "report": {
+                "qualified": report.get("qualified"),
+                "markets": [{"symbol": m.get("symbol"), "qualified": m.get("qualified")}
+                            for m in (report.get("markets") or ()) if isinstance(m, dict)][:8],
+                "cleanup": report.get("cleanup"),
+            },
+            "live_model": self.champions.summary().get("not_discriminative"),
+            "champions": self.champions.summary().get("best"),
+            "paper": self._paper_summary(),
+            "rules": "PAPER_ONLY; keine echten Orders, keine Auszahlungen, keine Gate-Änderung.",
+        }
+        try:
+            result = self.router.review(payload)
+        except (RouterError, ValueError, OSError) as exc:
+            self.queue.event(job["id"], job["cycle_id"], "warn", f"KI-Review übersprungen: {exc}")
+            return {"skipped": True, "reason": str(exc)[:400]}
+        verdict = result["data"]
+        target = self.data_dir / "autopilot" / "ai_review.json"
+        try:
+            target.write_text(json.dumps({"provider": result.get("provider"),
+                                          "model": result.get("model"),
+                                          "verdict": verdict, "ts": time()},
+                                         ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+        return {"skipped": False, "provider": result.get("provider"),
+                "model": result.get("model"), "verdict": verdict}
+
+    def _paper_summary(self):
+        try:
+            account = self.app.account.snapshot()
+        except Exception:
+            account = {}
+        return {"equity_eur": account.get("equity_eur"), "trades": account.get("trade_count", 0),
+                "drawdown_pct": account.get("max_drawdown_pct")}
+
+    def _cleanup(self, job):
+        research_running = self._research_state().get("status") == "running"
+        cleanup = self.lifecycle.cleanup(staging_allowed=not research_running)
+        backup = self.lifecycle.backup()
+        result = {"cleanup": cleanup, "backup": backup}
+        # The final report was written before cleanup by design; patch it with
+        # the verified cleanup audit so READY includes the lifecycle evidence.
+        try:
+            target = self.output / "cycles" / f"{job['cycle_id']}.json"
+            if target.is_file():
+                report = json.loads(target.read_text(encoding="utf-8"))
+                report.setdefault("results", {})["cleanup"] = result
+                report["ready"] = True
+                target.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+                (self.output / "latest.json").write_text(
+                    json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        except (OSError, ValueError):
+            pass
+        self._progress(job, 100, "Bereinigung und Backup abgeschlossen.")
+        return result
+
+    def _report(self, job):
+        cycle_id = job["cycle_id"]
+        cycle = self.queue.cycle(cycle_id) or {}
+        jobs = self.queue.jobs(cycle_id=cycle_id, limit=100)
+        results = {}
+        for item in jobs:
+            if item.get("result"):
+                value = item["result"]
+                if isinstance(value, str):
+                    try:
+                        value = json.loads(value)
+                    except (ValueError, TypeError):
+                        value = None
+                results[item["kind"]] = value
+        report = {
+            "version": 2,
+            "cycle_id": cycle_id,
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "mode": "PAPER_ONLY",
+            "scope": cycle.get("scope"),
+            "all_models": bool(cycle.get("all_models")),
+            "synthetic": False,
+            "jobs": [{key: item.get(key) for key in ("kind", "state", "progress", "message", "error")}
+                      for item in jobs],
+            "results": results,
+            "ready": all(item["state"] == COMPLETED for item in jobs) if jobs else False,
+        }
+        directory = self.output / "cycles"
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / f"{cycle_id}.json"
+        pending = target.with_suffix(".tmp")
+        pending.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        pending.replace(target)
+        latest = self.output / "latest.json"
+        latest.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        try:
+            with (self.output / "history.jsonl").open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps({
+                    "cycle_id": cycle_id, "generated_at": report["generated_at"],
+                    "scope": report["scope"], "ready": report["ready"],
+                    "qualified": (results.get("validate") or {}).get("qualified"),
+                    "trades": (results.get("paper_evaluate") or {}).get("trades"),
+                }, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+        self.queue.update_cycle(cycle_id, "READY" if report["ready"] else "RUNNING")
+        self._progress(job, 100, "Zyklusbericht gespeichert.")
+        return {"path": target.relative_to(self.data_dir).as_posix(),
+                "ready": report["ready"], "qualified": report["ready"] and bool(
+                    (results.get("validate") or {}).get("qualified"))}
+
+    # -------------------------------------------------------------- snapshot
+    def snapshot(self):
+        now = time()
+        if self._cache is not None and now - self._last_snapshot < 1.0:
+            return self._cache
+        payload = self.queue.snapshot()
+        current = payload.get("current") or {}
+        cycle = payload.get("cycle") or {}
+        jobs = payload.get("jobs") or []
+        total = len(self.queue.jobs(cycle_id=cycle.get("id"), limit=200)) if cycle else 0
+        done = sum(1 for item in self.queue.jobs(cycle_id=cycle.get("id"), limit=200)
+                   if item["state"] in (COMPLETED, FAILED, CANCELLED)) if cycle else 0
+        finished = payload["state"] == "READY" and not payload["continuous"]
+        result = {
+            "enabled": payload["enabled"] and not finished,
+            "paused": payload["paused"],
+            "continuous": payload["continuous"],
+            "state": payload["state"],
+            "cycle": cycle,
+            "current": {
+                "kind": current.get("kind"), "state": current.get("state"),
+                "progress": current.get("progress"), "message": current.get("message"),
+                "id": current.get("id"),
+            } if current else None,
+            "progress": {"done": done, "total": total,
+                         "percent": round(100 * done / total, 1) if total else 0},
+            "jobs": jobs,
+            "events": payload.get("events"),
+            "candidate": self.champions.summary().get("best"),
+            "next_cycle_in": max(0, round(self._cooldown_until - now)) if self._cooldown_until else 0,
+        }
+        self._cache = result
+        self._last_snapshot = now
+        return result

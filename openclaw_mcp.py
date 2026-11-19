@@ -27,13 +27,28 @@ def counts(value, *fields):
 
 def status(snapshot):
     coverage = obj(snapshot.get("coverage"))
-    return {
+    autopilot = obj(snapshot.get("autopilot"))
+    current = obj(autopilot.get("current"))
+    cycle = obj(autopilot.get("cycle"))
+    universe = obj(obj(snapshot.get("universe")).get("summary"))
+    result = {
         "mode": "PAPER_ONLY",
         "paper_running": snapshot.get("running") is True,
         "venues": {venue: counts(obj(coverage[venue]), "fresh", "eligible", "indications")
                    for venue in VENUES if venue in coverage},
         **counts(obj(snapshot.get("account")), "trade_count"),
+        "autopilot": {
+            "enabled": autopilot.get("enabled") is True,
+            "state": autopilot.get("state") if isinstance(autopilot.get("state"), str) else "unknown",
+            "current_job": current.get("kind") if isinstance(current.get("kind"), str) else None,
+            "current_progress": counts(current, "progress").get("progress"),
+            "cycle_id": cycle.get("id") if isinstance(cycle.get("id"), str) else None,
+        },
     }
+    for key in ("active_markets", "research_eligible", "paper_tradeable"):
+        if type(universe.get(key)) is int and universe[key] >= 0:
+            result.setdefault("universe", {})[key] = universe[key]
+    return result
 
 
 def research(snapshot):
