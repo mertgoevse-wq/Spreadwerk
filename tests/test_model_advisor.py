@@ -1,10 +1,11 @@
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from app import Application
-from model_advisor import advice, select_paper_route
+from model_advisor import _extract_json_text, advice, select_paper_route, training_review
 from providers import ProviderConfig, ProviderError
 
 
@@ -56,3 +57,22 @@ class ModelAdvisorTests(unittest.TestCase):
             role.assert_called_once_with("analyst", assigned_only=True)
             self.assertEqual(worker.call_args.kwargs["args"][-1], analyst)
             self.assertEqual(app.ai["execution_role"], "analyst")
+
+    def test_extract_json_text_strips_think_blocks_fences_and_surrounding_prose(self):
+        raw = "<think>\nReasoning with {\"ignored\": true}\n</think>\nHier ist das JSON:\n```json\n{\"verdict\":\"KEEP_PAPER\",\"summary\":\"Stabil im Papierbetrieb.\",\"actions\":[\"Weiter beobachten\"]}\n```\nEnde."
+        self.assertEqual(
+            json.loads(_extract_json_text(raw))["verdict"],
+            "KEEP_PAPER",
+        )
+        cfg = ProviderConfig.ollama("local")
+        with patch("model_advisor.chat_completion", return_value=raw):
+            review = training_review(cfg, {"mode": "PAPER_ONLY"})
+        self.assertEqual(review["verdict"], "KEEP_PAPER")
+        self.assertEqual(review["actions"], ["Weiter beobachten"])
+
+        route = {"symbol": "BTC", "buy": "Kraken", "sell": "Coinbase", "net_bps": 50}
+        with patch("model_advisor.chat_completion", return_value="<think>check route 0</think>\nResult: {\"index\": 0}"):
+            self.assertEqual(select_paper_route(cfg, [route])[2], ("BTC", "Kraken", "Coinbase"))
+
+        with patch("model_advisor.chat_completion", return_value="Thinking... </think>\n{\"action\":\"HOLD\",\"message\":\"Alles ruhig.\"}\nDone."):
+            self.assertEqual(advice(cfg, {}), ("HOLD", "Alles ruhig."))

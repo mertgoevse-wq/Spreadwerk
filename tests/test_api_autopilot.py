@@ -171,6 +171,17 @@ class AutopilotApiTests(unittest.TestCase):
         self.assertIsInstance(seen_kwargs[1][1], dict)
         self.assertTrue(res["has_champions"])
 
+        # Verify short-TTL snapshot cache and command() invalidation
+        self.application._snapshot_at = 0.0
+        first_snap = self.application.snapshot()
+        self.assertIs(self.application._snapshot_cache, first_snap)
+        self.assertEqual(self.application._snapshot_rev, self.application.revision)
+        with patch.object(self.application.account, "snapshot", side_effect=AssertionError("cache should hit")):
+            second_snap = self.application.snapshot()
+        self.assertIs(second_snap, first_snap)
+        self.application.command("/api/run", {"running": False})
+        self.assertEqual(self.application._snapshot_at, 0.0)
+
     def test_strategy_cancel_endpoint_and_agent_swarm_commands(self):
         bad_st, _, _ = self._request("POST", "/api/strategy/cancel", {"unexpected": True})
         self.assertEqual(bad_st, 400)

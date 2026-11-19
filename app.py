@@ -216,6 +216,9 @@ class Application:
         self.scan_fees = dict(WATCH_FEES_BPS)
         self.running = running
         self.revision = 0
+        self._snapshot_cache = None
+        self._snapshot_at = 0.0
+        self._snapshot_rev = -1
         self.error = None
         self.last_complete_feed = time.monotonic()
         paper = settings.get("paper", {})
@@ -745,6 +748,7 @@ class Application:
                 "provider": first_label,
                 "model": first_cfg.model,
             }
+            self._snapshot_at = 0.0
             Thread(
                 target=self._run_trainer_review,
                 args=(configs, summary),
@@ -804,6 +808,7 @@ class Application:
                 self._trainer_review_running = False
                 if result_payload is not None and not self.shutdown_event.is_set():
                     self.ai["trainer_review"] = result_payload
+                self._snapshot_at = 0.0
 
     def _sync_provider(self):
         previous_roles = self.ai.get("roles")
@@ -948,6 +953,13 @@ class Application:
             return 503, {"message": "Schwarm-Labor momentan nicht erreichbar."}
 
     def command(self, path, data):
+        self._snapshot_at = 0.0
+        try:
+            return self._dispatch_command(path, data)
+        finally:
+            self._snapshot_at = 0.0
+
+    def _dispatch_command(self, path, data):
         if path.startswith("/api/providers/"):
             return self.provider_command(path, data)
         if path.startswith("/api/autopilot"):
@@ -1328,7 +1340,15 @@ class Application:
         }
 
     def snapshot(self):
+        if (self._snapshot_cache is not None
+                and self._snapshot_rev == self.revision
+                and time.monotonic() - self._snapshot_at < 0.25):
+            return self._snapshot_cache
         with self.lock:
+            if (self._snapshot_cache is not None
+                    and self._snapshot_rev == self.revision
+                    and time.monotonic() - self._snapshot_at < 0.25):
+                return self._snapshot_cache
             frame = {key: value for key, value in self.frame.items() if key != "catalog"}
             qualification = self._qualification_snapshot()
             account_snap = self.account.snapshot()
@@ -1344,21 +1364,27 @@ class Application:
                 account_snap=account_snap,
             )
             universe_frame = {**frame, "catalog": list(self.frame.get("catalog", ()))}
-            return dict(**frame, app="spreadwerk", mode="PAPER_ONLY", running=self.running,
-                        capabilities={"full_history": True, "ambient_news": True},
-                        account=account_snap, opportunities=self.account.opportunities[:30],
-                        observations=list(self.account.observations), optimizer=dict(self.optimizer),
-                        qualification=qualification,
-                        calibration=self.account.calibration_snapshot(),
-                        research=dict(self.research), ai=dict(self.ai), error=self.error,
-                        strategy=strategy_snap,
-                        allocation=allocation_snap,
-                        live_gate=live_gate_snap,
-                        autopilot=self.autopilot.snapshot(),
-                        swarm=self.autopilot.swarm.snapshot(),
-                        universe=self.autopilot.universe.snapshot(universe_frame),
-                        lifecycle=self.autopilot.lifecycle.snapshot(),
-                        champions=self.autopilot.champions.summary())
+            result = dict(
+                **frame, app="spreadwerk", mode="PAPER_ONLY", running=self.running,
+                capabilities={"full_history": True, "ambient_news": True},
+                account=account_snap, opportunities=self.account.opportunities[:30],
+                observations=list(self.account.observations), optimizer=dict(self.optimizer),
+                qualification=qualification,
+                calibration=self.account.calibration_snapshot(),
+                research=dict(self.research), ai=dict(self.ai), error=self.error,
+                strategy=strategy_snap,
+                allocation=allocation_snap,
+                live_gate=live_gate_snap,
+                autopilot=self.autopilot.snapshot(),
+                swarm=self.autopilot.swarm.snapshot(),
+                universe=self.autopilot.universe.snapshot(universe_frame),
+                lifecycle=self.autopilot.lifecycle.snapshot(),
+                champions=self.autopilot.champions.summary(),
+            )
+            self._snapshot_cache = result
+            self._snapshot_at = time.monotonic()
+            self._snapshot_rev = self.revision
+            return result
 
 
 class Server(ThreadingHTTPServer):

@@ -306,16 +306,26 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(fast_cfg.model, "qwen3:4b-instruct-2507-q4_K_M")
 
         t_configs = self.registry.trainer_configs()
-        self.assertEqual([lbl for lbl, _ in t_configs], ["OpenRouter", "FreeLLMAPI"])
+        self.assertEqual([lbl for lbl, _ in t_configs], ["OpenRouter", "FreeLLMAPI", "Ollama"])
         self.assertEqual(t_configs[0][1].api_key, or_secret)
         self.assertEqual(t_configs[1][1].api_key, free_secret)
 
-        # Unassigning explicit trainer falls back to analyst + cloud gateway profiles (excluding fast_decision)
+        # Even when trainer is assigned, additional ready cloud gateways and fast_decision are appended up to 6
+        extra_nv = self.registry.save({
+            "preset": "nvidia",
+            "model": "nvidia/nemotron-3.5-bolt-e4b",
+            "api_key": "nvapi-extra-fallback-key",
+            "activate": False,
+            "role": "none",
+        })
+        all_t_configs = self.registry.trainer_configs()
+        self.assertEqual([lbl for lbl, _ in all_t_configs], ["OpenRouter", "FreeLLMAPI", "NVIDIA NIM", "Ollama"])
+        self.registry.remove(extra_nv["id"])
+
+        # Unassigning explicit trainer falls back to analyst + cloud gateway profiles + fast_decision
         self.registry.set_role("trainer", None)
         fallback_configs = self.registry.trainer_configs()
-        self.assertIn("FreeLLMAPI", [lbl for lbl, _ in fallback_configs])
-        self.assertIn("OpenRouter", [lbl for lbl, _ in fallback_configs])
-        self.assertNotIn("Ollama", [lbl for lbl, _ in fallback_configs])
+        self.assertEqual([lbl for lbl, _ in fallback_configs], ["FreeLLMAPI", "OpenRouter", "Ollama"])
 
         # Re-assign trainer, check invalid role rejection and persistence
         self.registry.set_role("trainer", trainer["id"])

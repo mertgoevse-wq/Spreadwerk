@@ -507,17 +507,19 @@ class ProviderRegistry:
                     if cfg is not None:
                         configs.append((label, cfg))
                         seen.add(pid)
-            if not self._roles.get("trainer"):
-                fast_id = self._roles.get("fast_decision")
-                for pid, profile in self._profiles.items():
-                    if pid in seen or pid == fast_id:
-                        continue
-                    if profile["preset"] not in _CLOUD_GATEWAY_PRESETS:
-                        continue
-                    label, cfg = self._profile_config(pid)
-                    if cfg is not None:
-                        configs.append((label, cfg))
-                        seen.add(pid)
-                        if len(configs) >= 3:
-                            break
+            for pid, profile in self._profiles.items():
+                if len(configs) >= 6:
+                    break
+                if pid in seen or profile["preset"] not in _CLOUD_GATEWAY_PRESETS:
+                    continue
+                label, cfg = self._profile_config(pid)
+                if cfg is not None:
+                    configs.append((label, cfg))
+                    seen.add(pid)
+            fast_id = self._roles.get("fast_decision")
+            if len(configs) < 6 and fast_id and fast_id not in seen:
+                label, cfg = self._profile_config(fast_id)
+                if cfg is not None:
+                    configs.append((label, cfg))
+                    seen.add(fast_id)
             return configs
