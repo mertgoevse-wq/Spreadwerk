@@ -45,3 +45,14 @@ class ModelAdvisorTests(unittest.TestCase):
         for invalid in ('{"index":1}', '{"index":true}', '{"index":0,"order":true}'):
             with patch("model_advisor.chat_completion", return_value=invalid), self.assertRaises(ProviderError):
                 select_paper_route(ProviderConfig.ollama("local"), [route])
+
+    def test_manual_market_analysis_uses_the_assigned_analyst(self):
+        with TemporaryDirectory() as folder:
+            app = Application(Path(folder), {})
+            app.provider = ProviderConfig.ollama("fast")
+            analyst = ProviderConfig.ollama("analyst")
+            with patch.object(app.providers, "role_config", return_value=("Analyse", analyst)) as role, patch("app.Thread") as worker:
+                app._request_ai(False)
+            role.assert_called_once_with("analyst", assigned_only=True)
+            self.assertEqual(worker.call_args.kwargs["args"][-1], analyst)
+            self.assertEqual(app.ai["execution_role"], "analyst")

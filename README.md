@@ -7,7 +7,7 @@ Lokaler Papierhandel und Krypto-Forschung für Windows. Spreadwerk zeigt öffent
 | Bereich | Funktion |
 | --- | --- |
 | Märkte | Öffentliche EUR-Kurse von Binance, Bitstamp, Bitvavo, Coinbase und Kraken |
-| Einklick-Training | LightGBM über öffentliche Tagesarchive von vier Börsen, LSTM und PPO auf einer Referenzreihe sowie getrenntes Live-Schattenlernen |
+| Einklick-Training | LightGBM mit öffentlichen Tagesdaten von fünf Börsen, LSTM und PPO auf einer Referenzreihe sowie getrenntes Live-Schattenlernen |
 | Nachrichten | FinBERT bewertet öffentliche Schlagzeilen lokal. Der Speicher enthält zeitgestempelte Scores mit begrenzter Aufbewahrung |
 | KI-Anbieter | Schnellauswahl für geprüfte Paper-Routen, Trainer für Ergebnisse, Analyst für manuelle Marktanalysen |
 | Strategietest | Bis zu 300.000 Parameterkombinationen, getrennte Prüffenster und Kostenstress für eingefrorene Finalisten |
