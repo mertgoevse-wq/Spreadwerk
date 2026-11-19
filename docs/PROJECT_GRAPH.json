@@ -1,12 +1,12 @@
 {
- "generated_at": "2026-11-19T23:10:33+00:00",
+ "generated_at": "2026-11-19T23:11:50+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 95,
-  "imports": 154,
+  "modules": 93,
+  "imports": 153,
   "endpoints": 33,
-  "tests": 42,
-  "docs": 15
+  "tests": 41,
+  "docs": 16
  },
  "nodes": [
   {
@@ -838,21 +838,6 @@
     "research",
     "research_staging",
     "strategy_lab"
-   ]
-  },
-  {
-   "id": "paper.py",
-   "kind": "module",
-   "lines": 56,
-   "functions": [],
-   "classes": [
-    "PaperAccount"
-   ],
-   "imports": [
-    "math",
-    "sqlite3",
-    "contextlib",
-    "pathlib"
    ]
   },
   {
@@ -1865,21 +1850,6 @@
     "io",
     "orderbook_lab",
     "research"
-   ]
-  },
-  {
-   "id": "tests/test_paper.py",
-   "kind": "module",
-   "lines": 23,
-   "functions": [],
-   "classes": [
-    "PaperTest"
-   ],
-   "imports": [
-    "tempfile",
-    "unittest",
-    "pathlib",
-    "paper"
    ]
   },
   {
@@ -2905,11 +2875,6 @@
    "kind": "import"
   },
   {
-   "from": "tests/test_paper",
-   "to": "paper",
-   "kind": "import"
-  },
-  {
    "from": "tests/test_paper_fixture",
    "to": "paper_fixture",
    "kind": "import"
@@ -3085,7 +3050,6 @@
   "tests/test_openclaw_mcp.py",
   "tests/test_optimizer.py",
   "tests/test_orderbook_lab.py",
-  "tests/test_paper.py",
   "tests/test_paper_fixture.py",
   "tests/test_provider_registry.py",
   "tests/test_providers.py",
@@ -3109,6 +3073,7 @@
   "docs/PROJECT_GRAPH.md",
   "docs/PROJEKTANALYSE_2026-11-19.md",
   "docs/ROADMAP.md",
+  "docs/STRATEGY_RESEARCH_2026-11.md",
   "docs/SWARM_LAB.md",
   "docs/VIDEO_BPn8QK7epbs.md",
   "docs/VIDEO_RESEARCH.md",
@@ -3145,6 +3110,7 @@
   "docs/PROJECT_GRAPH.md": [],
   "docs/PROJEKTANALYSE_2026-11-19.md": [],
   "docs/ROADMAP.md": [],
+  "docs/STRATEGY_RESEARCH_2026-11.md": [],
   "docs/SWARM_LAB.md": [
    "VIDEO_BPn8QK7epbs.md"
   ],
