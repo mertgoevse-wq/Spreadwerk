@@ -78,6 +78,14 @@ Unter **KI-Anbieter** (`#providers`) lassen sich Schlüssel im Klartext eingeben
 - **Beobachtet am 20.11.2026 (Fixture-Lauf)**: `/v1/models` lieferte `fixture-chat` und den Alias `spreadwerk-trainer`; die Coach-Auswertung über `/api/strategy/coach` kam mit `KEEP_PAPER` über die Route `spreadwerk-trainer -> fixture/fixture-chat` zurück, und `tests.test_respan_bridge` lief mit 4 Tests grün. Ein echter Provider-Aufruf war in diesem Lauf nicht möglich, weil keine Provider-Schlüssel in der Umgebung lagen; er ist damit **nicht** verifiziert.
 - **Neustart**: Das Gateway startet mit dem Dienst, also `Spreadwerk.cmd` beenden und erneut starten. Ein einzelner Lauf ohne Dienst endet mit dem Skript.
 
+### Nace Drex (kalibrierte Entscheidungen, `nace_drex.py`)
+
+`nace_drex.py` schickt einen Fallzustand und typisierte Fragen (`noul`, `choice`, `score`) an die Nace-Drex-Entscheidungs-API (`POST https://console.nace.ai/v1/systemone`) und routet auf den zurückgegebenen Wahrscheinlichkeiten je Option. `review_case()` stellt einem Paper-Fall die drei Fragen `paper_entry`, `next_role` und `conviction` und liefert daraus eine Route (`risk_review`, `research_queue`, `trainer_queue`, `wait`) sowie `enter_paper`; unter der Schwelle bleibt es bei `wait`. `order_permission` ist immer `False`, es wird nie eine Order ausgelöst.
+
+- **Schlüssel**: `NACE_API_KEY` aus der Umgebung, niemals im Quelltext. `.env.example` deklariert die Variable leer und dokumentiert nur; Spreadwerk liest keine `.env`-Datei. Setzen mit `$env:NACE_API_KEY = "nace_sk_..."`.
+- **Modell**: `models()` listet die für den Schlüssel verfügbaren Modelle über `GET /v1/models` und prüft den Schlüssel ohne Guthabenverbrauch; `decide()` und `review_case()` senden standardmäßig `drex-latest`.
+- **Prüfen**: `python -c "import nace_drex; print(nace_drex.models())"`; die Tests laufen mit `python -m unittest tests.test_nace_drex -v`.
+
 ## Verifikation
 
 ```powershell

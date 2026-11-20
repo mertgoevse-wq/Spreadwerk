@@ -1,12 +1,12 @@
 {
- "generated_at": "2026-11-20T18:24:45+00:00",
+ "generated_at": "2026-11-20T22:36:19+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 132,
-  "imports": 225,
+  "modules": 147,
+  "imports": 240,
   "endpoints": 42,
-  "tests": 50,
-  "docs": 17
+  "tests": 58,
+  "docs": 20
  },
  "nodes": [
   {
@@ -167,7 +167,7 @@
   {
    "id": "arbitrage.py",
    "kind": "module",
-   "lines": 427,
+   "lines": 436,
    "functions": [
     "common_step",
     "down"
@@ -262,6 +262,22 @@
     "time",
     "concurrent.futures",
     "market"
+   ]
+  },
+  {
+   "id": "bot_inventory.py",
+   "kind": "module",
+   "lines": 149,
+   "functions": [
+    "artifact_digest",
+    "inventory",
+    "apply_training_status"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "hashlib",
+    "pathlib"
    ]
   },
   {
@@ -432,7 +448,7 @@
   {
    "id": "jobs.py",
    "kind": "module",
-   "lines": 424,
+   "lines": 434,
    "functions": [
     "_now",
     "_iso"
@@ -800,7 +816,7 @@
   {
    "id": "model_services.py",
    "kind": "module",
-   "lines": 1112,
+   "lines": 1160,
    "functions": [
     "ml_python"
    ],
@@ -825,6 +841,7 @@
     "tempfile",
     "threading",
     "time",
+    "bot_inventory",
     "market",
     "news_feed",
     "news_labels",
@@ -835,8 +852,9 @@
   {
    "id": "multi_quote_live.py",
    "kind": "module",
-   "lines": 164,
+   "lines": 196,
    "functions": [
+    "is_cash_like",
     "_price"
    ],
    "classes": [
@@ -846,13 +864,14 @@
     "__future__",
     "math",
     "time",
-    "multi_quote_paper"
+    "multi_quote_paper",
+    "universe"
    ]
   },
   {
    "id": "multi_quote_paper.py",
    "kind": "module",
-   "lines": 190,
+   "lines": 254,
    "functions": [
     "_positive",
     "split_budget"
@@ -865,7 +884,46 @@
     "math",
     "sqlite3",
     "contextlib",
-    "pathlib"
+    "pathlib",
+    "time"
+   ]
+  },
+  {
+   "id": "nace_drex.py",
+   "kind": "module",
+   "lines": 338,
+   "functions": [
+    "api_key",
+    "unavailable_reason",
+    "_text",
+    "noul",
+    "choice",
+    "score",
+    "_question",
+    "_probability",
+    "_answer",
+    "_retry_wait",
+    "_error_text",
+    "_call",
+    "models",
+    "decide",
+    "best_option",
+    "route_choice",
+    "case_questions",
+    "review_case"
+   ],
+   "classes": [
+    "DrexError"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "os",
+    "random",
+    "re",
+    "time",
+    "urllib.error",
+    "urllib.request"
    ]
   },
   {
@@ -908,6 +966,34 @@
     "xml.etree",
     "http_retry",
     "model_features"
+   ]
+  },
+  {
+   "id": "news_history.py",
+   "kind": "module",
+   "lines": 307,
+   "functions": [
+    "_parse_seen",
+    "_canonical",
+    "_domain",
+    "main"
+   ],
+   "classes": [
+    "NewsHistory"
+   ],
+   "imports": [
+    "__future__",
+    "argparse",
+    "collections",
+    "datetime",
+    "json",
+    "pathlib",
+    "sqlite3",
+    "time",
+    "contextlib",
+    "urllib.error",
+    "urllib.parse",
+    "urllib.request"
    ]
   },
   {
@@ -1070,6 +1156,38 @@
    ]
   },
   {
+   "id": "paper_ensemble.py",
+   "kind": "module",
+   "lines": 316,
+   "functions": [
+    "_finite",
+    "_normalise",
+    "decide",
+    "benchmark"
+   ],
+   "classes": [
+    "Model",
+    "Direction",
+    "Action",
+    "DecisionReason",
+    "BenchmarkStatus",
+    "ModelSignal",
+    "EnsembleConfig",
+    "EnsembleDecision",
+    "BenchmarkSample",
+    "Performance",
+    "BenchmarkResult"
+   ],
+   "imports": [
+    "__future__",
+    "dataclasses",
+    "datetime",
+    "enum",
+    "math",
+    "typing"
+   ]
+  },
+  {
    "id": "paper_fixture.py",
    "kind": "module",
    "lines": 85,
@@ -1091,7 +1209,7 @@
   {
    "id": "paper_live.py",
    "kind": "module",
-   "lines": 215,
+   "lines": 245,
    "functions": [
     "prices_from_quotes",
     "sides_from_quotes",
@@ -1685,7 +1803,7 @@
   {
    "id": "tests/test_arbitrage.py",
    "kind": "module",
-   "lines": 136,
+   "lines": 151,
    "functions": [
     "frame"
    ],
@@ -1780,6 +1898,21 @@
     "unittest",
     "unittest.mock",
     "bitvavo_market"
+   ]
+  },
+  {
+   "id": "tests/test_bot_inventory.py",
+   "kind": "module",
+   "lines": 57,
+   "functions": [],
+   "classes": [
+    "BotInventoryTest"
+   ],
+   "imports": [
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "bot_inventory"
    ]
   },
   {
@@ -1890,6 +2023,24 @@
    ]
   },
   {
+   "id": "tests/test_ensemble_benchmark_tool.py",
+   "kind": "module",
+   "lines": 63,
+   "functions": [],
+   "classes": [
+    "EnsembleBenchmarkToolTest"
+   ],
+   "imports": [
+    "json",
+    "sys",
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "ensemble_benchmark",
+    "paper_ensemble"
+   ]
+  },
+  {
    "id": "tests/test_finbert_auto.py",
    "kind": "module",
    "lines": 160,
@@ -1953,7 +2104,7 @@
   {
    "id": "tests/test_jobs.py",
    "kind": "module",
-   "lines": 92,
+   "lines": 114,
    "functions": [],
    "classes": [
     "JobQueueTests"
@@ -2104,7 +2255,7 @@
   {
    "id": "tests/test_multi_quote_live.py",
    "kind": "module",
-   "lines": 60,
+   "lines": 72,
    "functions": [],
    "classes": [
     "LiveMultiQuoteTest"
@@ -2130,6 +2281,31 @@
     "unittest",
     "pathlib",
     "multi_quote_paper"
+   ]
+  },
+  {
+   "id": "tests/test_nace_drex.py",
+   "kind": "module",
+   "lines": 192,
+   "functions": [
+    "_body",
+    "_noul",
+    "_choice",
+    "_score",
+    "_case_answers"
+   ],
+   "classes": [
+    "_Response",
+    "NaceDrexTest"
+   ],
+   "imports": [
+    "io",
+    "json",
+    "os",
+    "unittest",
+    "unittest",
+    "urllib.error",
+    "nace_drex"
    ]
   },
   {
@@ -2159,6 +2335,25 @@
     "model_features",
     "model_services",
     "news_feed"
+   ]
+  },
+  {
+   "id": "tests/test_news_history.py",
+   "kind": "module",
+   "lines": 125,
+   "functions": [
+    "article"
+   ],
+   "classes": [
+    "NewsHistoryTest"
+   ],
+   "imports": [
+    "tempfile",
+    "unittest",
+    "datetime",
+    "pathlib",
+    "urllib.error",
+    "news_history"
    ]
   },
   {
@@ -2273,6 +2468,45 @@
     "math",
     "unittest",
     "pairs"
+   ]
+  },
+  {
+   "id": "tests/test_paper_budget.py",
+   "kind": "module",
+   "lines": 104,
+   "functions": [
+    "quotes"
+   ],
+   "classes": [
+    "PaperLiveBudgetTest"
+   ],
+   "imports": [
+    "sqlite3",
+    "tempfile",
+    "unittest",
+    "contextlib",
+    "pathlib",
+    "multi_quote_live",
+    "multi_quote_paper",
+    "paper_live"
+   ]
+  },
+  {
+   "id": "tests/test_paper_ensemble.py",
+   "kind": "module",
+   "lines": 159,
+   "functions": [
+    "signal",
+    "sample"
+   ],
+   "classes": [
+    "DecisionTests",
+    "BenchmarkTests"
+   ],
+   "imports": [
+    "unittest",
+    "datetime",
+    "paper_ensemble"
    ]
   },
   {
@@ -2571,6 +2805,42 @@
    ]
   },
   {
+   "id": "tests/test_train_suite.py",
+   "kind": "module",
+   "lines": 99,
+   "functions": [],
+   "classes": [
+    "SuiteStateTest",
+    "LockTest"
+   ],
+   "imports": [
+    "json",
+    "os",
+    "sys",
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "train_all_models"
+   ]
+  },
+  {
+   "id": "tests/test_training_governance.py",
+   "kind": "module",
+   "lines": 71,
+   "functions": [],
+   "classes": [
+    "GovernanceTest"
+   ],
+   "imports": [
+    "json",
+    "tempfile",
+    "unittest",
+    "datetime",
+    "pathlib",
+    "training_governance"
+   ]
+  },
+  {
    "id": "tests/test_universe.py",
    "kind": "module",
    "lines": 84,
@@ -2688,6 +2958,27 @@
    ]
   },
   {
+   "id": "tools/ensemble_benchmark.py",
+   "kind": "module",
+   "lines": 110,
+   "functions": [
+    "_signal",
+    "load_samples",
+    "run",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "datetime",
+    "json",
+    "pathlib",
+    "sys",
+    "paper_ensemble"
+   ]
+  },
+  {
    "id": "tools/fetch_transcripts.py",
    "kind": "module",
    "lines": 109,
@@ -2796,6 +3087,26 @@
    ]
   },
   {
+   "id": "tools/nightly_train.py",
+   "kind": "module",
+   "lines": 97,
+   "functions": [
+    "_read_json",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "datetime",
+    "json",
+    "pathlib",
+    "sys",
+    "training_governance",
+    "train_all_models"
+   ]
+  },
+  {
    "id": "tools/paper_live_start.py",
    "kind": "module",
    "lines": 86,
@@ -2866,9 +3177,12 @@
   {
    "id": "tools/train_all_models.py",
    "kind": "module",
-   "lines": 629,
+   "lines": 835,
    "functions": [
     "utc_now",
+    "_pid_alive",
+    "acquire_run_lock",
+    "release_run_lock",
     "_finbert_detail",
     "_stream_command",
     "_run_finbert_step",
@@ -2886,12 +3200,15 @@
     "argparse",
     "datetime",
     "json",
+    "os",
     "pathlib",
     "subprocess",
     "sys",
     "tempfile",
     "time",
     "typing",
+    "uuid",
+    "bot_inventory",
     "finbert_provider_sync",
     "model_advisor",
     "model_services",
@@ -2975,6 +3292,31 @@
     "pathlib",
     "model_data",
     "walk_forward"
+   ]
+  },
+  {
+   "id": "training_governance.py",
+   "kind": "module",
+   "lines": 176,
+   "functions": [
+    "_file_hash",
+    "_read_json",
+    "data_version",
+    "model_version",
+    "config_version",
+    "freeze_reference",
+    "compare_candidate",
+    "nightly_due",
+    "record_nightly"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "datetime",
+    "hashlib",
+    "json",
+    "pathlib",
+    "bot_inventory"
    ]
   },
   {
@@ -3306,6 +3648,11 @@
   },
   {
    "from": "model_services",
+   "to": "bot_inventory",
+   "kind": "import"
+  },
+  {
+   "from": "model_services",
    "to": "market",
    "kind": "import"
   },
@@ -3332,6 +3679,11 @@
   {
    "from": "multi_quote_live",
    "to": "multi_quote_paper",
+   "kind": "import"
+  },
+  {
+   "from": "multi_quote_live",
+   "to": "universe",
    "kind": "import"
   },
   {
@@ -3595,6 +3947,11 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_bot_inventory",
+   "to": "bot_inventory",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_bot_network",
    "to": "bot_network",
    "kind": "import"
@@ -3627,6 +3984,11 @@
   {
    "from": "tests/test_coinbase_history",
    "to": "research_staging",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_ensemble_benchmark_tool",
+   "to": "paper_ensemble",
    "kind": "import"
   },
   {
@@ -3770,6 +4132,11 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_nace_drex",
+   "to": "nace_drex",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_news_feed",
    "to": "model_features",
    "kind": "import"
@@ -3782,6 +4149,11 @@
   {
    "from": "tests/test_news_feed",
    "to": "news_feed",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_news_history",
+   "to": "news_history",
    "kind": "import"
   },
   {
@@ -3827,6 +4199,26 @@
   {
    "from": "tests/test_pairs",
    "to": "pairs",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_paper_budget",
+   "to": "multi_quote_live",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_paper_budget",
+   "to": "multi_quote_paper",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_paper_budget",
+   "to": "paper_live",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_paper_ensemble",
+   "to": "paper_ensemble",
    "kind": "import"
   },
   {
@@ -3980,6 +4372,11 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_training_governance",
+   "to": "training_governance",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_universe",
    "to": "universe",
    "kind": "import"
@@ -4040,6 +4437,11 @@
    "kind": "import"
   },
   {
+   "from": "tools/ensemble_benchmark",
+   "to": "paper_ensemble",
+   "kind": "import"
+  },
+  {
    "from": "tools/multi_quote_demo",
    "to": "broad_universe",
    "kind": "import"
@@ -4065,6 +4467,11 @@
    "kind": "import"
   },
   {
+   "from": "tools/nightly_train",
+   "to": "training_governance",
+   "kind": "import"
+  },
+  {
    "from": "tools/respan_smoke",
    "to": "respan_bridge",
    "kind": "import"
@@ -4077,6 +4484,11 @@
   {
    "from": "tools/respan_smoke",
    "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "tools/train_all_models",
+   "to": "bot_inventory",
    "kind": "import"
   },
   {
@@ -4122,6 +4534,11 @@
   {
    "from": "tools/walk_forward_all",
    "to": "walk_forward",
+   "kind": "import"
+  },
+  {
+   "from": "training_governance",
+   "to": "bot_inventory",
    "kind": "import"
   },
   {
@@ -4203,12 +4620,14 @@
   "tests/test_autopilot.py",
   "tests/test_binance_market.py",
   "tests/test_bitvavo_market.py",
+  "tests/test_bot_inventory.py",
   "tests/test_bot_network.py",
   "tests/test_bot_network_coordinator.py",
   "tests/test_broad_universe.py",
   "tests/test_champions.py",
   "tests/test_coinbase_history.py",
   "tests/test_desktop_icon.py",
+  "tests/test_ensemble_benchmark_tool.py",
   "tests/test_finbert_auto.py",
   "tests/test_finbert_integration.py",
   "tests/test_history_completion.py",
@@ -4221,13 +4640,17 @@
   "tests/test_model_lab.py",
   "tests/test_multi_quote_live.py",
   "tests/test_multi_quote_paper.py",
+  "tests/test_nace_drex.py",
   "tests/test_news_feed.py",
+  "tests/test_news_history.py",
   "tests/test_news_labels.py",
   "tests/test_openclaw_bridge.py",
   "tests/test_openclaw_mcp.py",
   "tests/test_optimizer.py",
   "tests/test_orderbook_lab.py",
   "tests/test_pairs.py",
+  "tests/test_paper_budget.py",
+  "tests/test_paper_ensemble.py",
   "tests/test_paper_fixture.py",
   "tests/test_paper_live.py",
   "tests/test_provider_registry.py",
@@ -4243,12 +4666,16 @@
   "tests/test_strategy_risk.py",
   "tests/test_swarm_evaluator.py",
   "tests/test_swarm_lab.py",
+  "tests/test_train_suite.py",
+  "tests/test_training_governance.py",
   "tests/test_universe.py",
   "tests/test_walk_forward.py"
  ],
  "docs": [
   "docs/AGENT_HANDOFF.md",
+  "docs/ENSEMBLE_AND_NEWS.md",
   "docs/EXECUTION_LIMITS.md",
+  "docs/FREEBUFF_CLAUDE_CHECKPOINT.md",
   "docs/GITHUB_RESEARCH.md",
   "docs/LOCAL_AI_STACK.md",
   "docs/ML_LAB.md",
@@ -4259,6 +4686,7 @@
   "docs/ROADMAP.md",
   "docs/STRATEGY_RESEARCH_2026-11.md",
   "docs/SWARM_LAB.md",
+  "docs/TRAINING_GOVERNANCE.md",
   "docs/VIDEO_BPn8QK7epbs.md",
   "docs/VIDEO_RESEARCH.md",
   "docs/VIDEO_RESEARCH_2026-11.md",
@@ -4281,7 +4709,11 @@
    "VIDEO_RESEARCH_2026-11.md",
    "VIDEO_RESEARCH_REFRESH.md"
   ],
+  "docs/ENSEMBLE_AND_NEWS.md": [],
   "docs/EXECUTION_LIMITS.md": [],
+  "docs/FREEBUFF_CLAUDE_CHECKPOINT.md": [
+   "AGENT_HANDOFF.md"
+  ],
   "docs/GITHUB_RESEARCH.md": [],
   "docs/LOCAL_AI_STACK.md": [],
   "docs/ML_LAB.md": [
@@ -4299,6 +4731,9 @@
   "docs/STRATEGY_RESEARCH_2026-11.md": [],
   "docs/SWARM_LAB.md": [
    "VIDEO_BPn8QK7epbs.md"
+  ],
+  "docs/TRAINING_GOVERNANCE.md": [
+   "ENSEMBLE_AND_NEWS.md"
   ],
   "docs/VIDEO_BPn8QK7epbs.md": [
    "SWARM_LAB.md"

@@ -4,3 +4,5 @@ __pycache__/
 .venv-ml/
 data/
 config.local.toml
+.env
+.env.local
