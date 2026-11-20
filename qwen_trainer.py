@@ -896,9 +896,15 @@ def _append_qwen_training_ledger(data_dir: Path, report: dict[str, Any]) -> None
         "blocked_by_cost_count": _safe_int((corpus.get("summary_metrics") or {}).get("lightgbm_blocked_by_cost_count")),
         "di_blocked_signals": _safe_int((corpus.get("summary_metrics") or {}).get("lightgbm_blocked_by_cost_count")),
         "cost_bps": 15.0,
-        "qualified": bool(report.get("status") == "ready" and holdout_acc >= 0.55),
-        "active": bool(report.get("status") == "ready" and holdout_acc >= 0.55),
-        "feedback": "active" if (report.get("status") == "ready" and holdout_acc >= 0.55) else "holdout",
+        "qualified": bool(report.get("status") == "ready" and holdout_acc >= 0.55
+                           and (bool((report.get("probe") or {}).get("ok"))
+                                or bool((report.get("probe") or {}).get("skipped")))),
+        "active": bool(report.get("status") == "ready" and holdout_acc >= 0.55
+                         and (bool((report.get("probe") or {}).get("ok"))
+                              or bool((report.get("probe") or {}).get("skipped")))),
+        "feedback": "active" if (report.get("status") == "ready" and holdout_acc >= 0.55
+                                  and (bool((report.get("probe") or {}).get("ok"))
+                                       or bool((report.get("probe") or {}).get("skipped")))) else "holdout",
         "reason": f"Ollama {report.get('adapted_model')} aus {report.get('base_model')} lokal trainiert",
         "cleanup": {
             "created": 1,
@@ -1015,8 +1021,11 @@ def train_local_qwen(
         pass
 
     elapsed_ms = round((time.perf_counter() - started) * 1000.0, 1)
+    probe_passed = bool(probe_result.get("ok")) or bool(probe_result.get("skipped"))
     report: dict[str, Any] = {
         "status": "ready" if (create_result.get("ok") or calibrator.get("train_count", 0) > 0) else "error",
+        "training_kind": "ollama_prompt_adapter",
+        "probe_passed": probe_passed,
         "offline_mode": True,
         "generated_at": utc_now(),
         "elapsed_ms": elapsed_ms,

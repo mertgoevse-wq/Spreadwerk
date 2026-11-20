@@ -1105,8 +1105,8 @@ async function startSuite(button) {
     if (!connected || busy) return;
     if (button) button.disabled = true;
     try {
-        await workbenchRequest("/api/training/suite", { action: "start", scope: "core" });
-        showFeedback("Trainings-Suite gestartet: FinBERT, LightGBM, LSTM, PPO, Orderbuch, Qwen und Trainer-Review.", "good");
+        await workbenchRequest("/api/training/suite", { action: "start", scope: "all_markets", max_markets: 30 });
+        showFeedback("Trainings-Suite über 30 Märkte gestartet: FinBERT, LightGBM, LSTM, PPO, Orderbuch, Qwen und Trainer-Review.", "good");
         await loadProviderList().catch(() => {});
         await refresh();
     } catch (error) {

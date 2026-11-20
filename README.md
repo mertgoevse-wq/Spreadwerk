@@ -11,7 +11,8 @@ Ein Knopf startet die **Trainings-Suite**: FinBERT, LightGBM, PyTorch LSTM, FinR
 | Märkte | Öffentliche EUR-Kurse von Binance, Bitstamp, Bitvavo, Coinbase und Kraken |
 | Einklick-Training | LightGBM mit öffentlichen Tagesdaten von fünf Börsen, LSTM und PPO auf einer Referenzreihe sowie getrenntes Live-Schattenlernen |
 | Trainings-Suite | Ein Knopf für FinBERT, LightGBM, LSTM, PPO, Orderbuch, Qwen und Trainer-Review — mit Live-Fortschritt je Modell und Stopp-Knopf |
-| Nachrichten | FinBERT bewertet öffentliche Schlagzeilen lokal. Der Speicher enthält zeitgestempelte Scores mit begrenzter Aufbewahrung |
+| Nachrichten | FinBERT bewertet öffentliche Schlagzeilen lokal; neun Feeds inkl. Reuters, AP, CNBC, MarketWatch, Bloomberg, Binance News, Fed und EZB werden alle 30 s abgefragt und kausal den Kerzen-Zeitpunkten zugeordnet |
+| Benchmark | LightGBM, LSTM und PPO gegen Passiv und 20/80-Trend, je Markt und als `benchmark.json` über `/api/benchmark` |
 | KI-Anbieter | Schnellauswahl für geprüfte Paper-Routen, Trainer für Ergebnisse, Analyst für manuelle Marktanalysen |
 | Strategietest | Bis zu 300.000 Parameterkombinationen, getrennte Prüffenster und Kostenstress für eingefrorene Finalisten |
 

@@ -26,7 +26,7 @@ MAX_HEADLINE = 512
 MAX_NEWS_AGE = 3 * 3600
 MAX_PENDING = 96
 MAX_BATCH = 12
-NEWS_POLL_SECONDS = 60
+NEWS_POLL_SECONDS = 30
 ARCHIVE_RETENTION_SECONDS = 30 * 86_400
 MAX_SCORE_ROWS = 1_024
 MAX_ARCHIVE_BYTES = 512 * 1024
@@ -46,8 +46,13 @@ class Feed:
 FEEDS = (
     Feed("CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss"),
     Feed("Cointelegraph", "https://cointelegraph.com/rss"),
-    Feed("Reuters Crypto", "https://news.google.com/rss/search?q=when:2h+site:reuters.com+(crypto+OR+bitcoin+OR+ethereum+OR+stablecoin)&hl=en-US&gl=US&ceid=US:en"),
-    Feed("Reuters Markets", "https://news.google.com/rss/search?q=when:2h+site:reuters.com+(markets+OR+stocks+OR+fed+OR+inflation)&hl=en-US&gl=US&ceid=US:en", macro=True),
+    Feed("Reuters Crypto", "https://news.google.com/rss/search?q=when:1h+site:reuters.com+(crypto+OR+bitcoin+OR+ethereum+OR+stablecoin)&hl=en-US&gl=US&ceid=US:en"),
+    Feed("Reuters Markets", "https://news.google.com/rss/search?q=when:1h+site:reuters.com+(markets+OR+stocks+OR+fed+OR+inflation)&hl=en-US&gl=US&ceid=US:en", macro=True),
+    Feed("AP Business", "https://news.google.com/rss/search?q=when:1h+site:apnews.com+(markets+OR+stocks+OR+crypto+OR+fed)&hl=en-US&gl=US&ceid=US:en", macro=True),
+    Feed("CNBC Markets", "https://news.google.com/rss/search?q=when:1h+site:cnbc.com+(markets+OR+stocks+OR+crypto+OR+fed)&hl=en-US&gl=US&ceid=US:en"),
+    Feed("MarketWatch", "https://news.google.com/rss/search?q=when:1h+site:marketwatch.com+(markets+OR+stocks+OR+fed)&hl=en-US&gl=US&ceid=US:en", macro=True),
+    Feed("Bloomberg Markets", "https://news.google.com/rss/search?q=when:1h+site:bloomberg.com+(crypto+OR+markets+OR+fed)&hl=en-US&gl=US&ceid=US:en", macro=True),
+    Feed("Binance News", "https://news.google.com/rss/search?q=when:2h+site:binance.com+(listing+OR+delisting+OR+announcement)&hl=en-US&gl=US&ceid=US:en"),
     Feed("Federal Reserve", "https://www.federalreserve.gov/feeds/press_monetary.xml", macro=True),
     Feed("EZB", "https://www.ecb.europa.eu/rss/press.html", macro=True),
 )

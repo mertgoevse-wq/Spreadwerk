@@ -219,7 +219,14 @@ class Application:
         self.lock = RLock()
         self.shutdown_event = Event()
         self.feed = MarketFeed()
-        self.paper_live = PaperLive(data_dir, quotes=lambda: list(self.frame.get("quotes") or ()))
+        paper_config = settings.get("paper", {}) if isinstance(settings, dict) else {}
+        self.paper_live = PaperLive(
+            data_dir,
+            budget_eur=float(paper_config.get("capital_eur", 250.0)),
+            max_positions=200,
+            max_share=0.005,
+            quotes=lambda: list(self.frame.get("quotes") or ()),
+        )
         self.frame = {"quotes": [], "venues": {}}
         self.scan_fees = dict(WATCH_FEES_BPS)
         self.running = running
@@ -1114,15 +1121,21 @@ class Application:
                 self.providers._load()
                 self._sync_provider()
                 return 202, {"ok": True, "qwen": self.models.snapshot().get("qwen")}
-            elif path == "/api/training/suite" and set(data or {}) <= {"action", "scope"}:
+            elif path == "/api/training/suite" and set(data or {}) <= {"action", "scope", "max_markets"}:
                 action = str((data or {}).get("action") or "start")
                 if action == "stop":
                     stopped = self.models.stop_suite()
                     return 202, {"ok": True, "stopped": stopped, "suite": self.models.suite_snapshot()}
-                scope = str((data or {}).get("scope") or "core")
+                scope = str((data or {}).get("scope") or "all_markets")
                 if scope not in ("core", "all_markets", "orderbook", "full_history"):
                     return 400, {"message": "Unbekannter Trainingsumfang."}
-                if not self.models.request_suite_training(scope=scope):
+                try:
+                    max_markets = int((data or {}).get("max_markets") or 30)
+                except (TypeError, ValueError):
+                    return 400, {"message": "Ungültige Marktbreite."}
+                if not 1 <= max_markets <= 60:
+                    return 400, {"message": "Marktbreite muss zwischen 1 und 60 liegen."}
+                if not self.models.request_suite_training(scope=scope, max_markets=max_markets):
                     return 409, {"message": "Die Trainings-Suite läuft bereits oder der Dienst wird beendet."}
                 return 202, {"ok": True, "suite": self.models.suite_snapshot()}
             elif path == "/api/allocation":
@@ -1671,6 +1684,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(503, {"message": "Paper-Konto momentan nicht erreichbar."})
         elif self.path == "/api/training/suite":
             self._json(200, self.server.application.models.suite_snapshot())
+        elif self.path == "/api/benchmark":
+            try:
+                payload = (self.server.application.data_dir / "models" / "benchmark.json").read_bytes()
+            except OSError:
+                self._json(404, {"message": "Noch kein Benchmark vorhanden."})
+            else:
+                self._reply(200, payload, "application/json")
         elif self.path == "/api/strategy/report":
             report = self.server.application.models.snapshot()["history"].get("report")
             if report is None:

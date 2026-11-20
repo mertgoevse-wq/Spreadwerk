@@ -115,6 +115,25 @@ class SuiteState:
             pass
 
 
+def _finbert_detail(manifest: dict[str, Any]) -> str:
+    """Shows the chronological test metrics FinBERT actually produced."""
+    accuracy = manifest.get("time_split_accuracy")
+    base = manifest.get("base_accuracy")
+    majority = manifest.get("majority_accuracy")
+    train = manifest.get("train")
+    test = manifest.get("test")
+    parts = []
+    if isinstance(accuracy, (int, float)):
+        parts.append(f"Holdout {accuracy * 100:.0f} %")
+    if isinstance(base, (int, float)):
+        parts.append(f"Basis {base * 100:.0f} %")
+    if isinstance(majority, (int, float)):
+        parts.append(f"Mehrheit {majority * 100:.0f} %")
+    if train is not None and test is not None:
+        parts.append(f"{train}/{test} Labels")
+    return " · ".join(parts) or "Fine-Tuning ohne Holdout-Metrik"
+
+
 def _stream_command(cmd: list[str], *, timeout: int, on_line=None) -> tuple[int, str]:
     """Runs a child, streams its stdout lines and keeps a short tail for errors."""
     started = time.monotonic()
@@ -232,8 +251,9 @@ def _run_finbert_step(
     val_path = local_finbert_dir / "validation.json"
     if skip_finetune_if_exists and val_path.is_file():
         manifest = json.loads(val_path.read_text(encoding="utf-8"))
-        state.model("finbert", "complete", f"Bestehendes Modell wiederverwendet · {enrichment.get('total_count', 0)} Labels")
-        state.window("finbert", 100, "FinBERT: geprüftes Modell wiederverwendet.", "finbert")
+        detail = _finbert_detail(manifest)
+        state.model("finbert", "complete", f"Bestehendes Modell · {detail}")
+        state.window("finbert", 100, f"FinBERT: geprüftes Modell wiederverwendet · {detail}", "finbert")
         return {
             "status": "ready",
             "reused_existing": True,
@@ -300,12 +320,9 @@ def _run_finbert_step(
         json.dumps({"tuned": enrichment.get("total_count", 36), "attempt": time.time()}),
         encoding="utf-8",
     )
-    state.model(
-        "finbert",
-        "complete",
-        f"{manifest.get('samples', enrichment.get('total_count', 0))} Labels · Holdout {manifest.get('holdout_accuracy', '–')}",
-    )
-    state.window("finbert", 100, "FinBERT: Fine-Tuning abgeschlossen.", "finbert")
+    detail = _finbert_detail(manifest)
+    state.model("finbert", "complete", detail)
+    state.window("finbert", 100, f"FinBERT: Fine-Tuning abgeschlossen · {detail}", "finbert")
     return {
         "status": "ready",
         "rss_headlines": len(rss_stories),
@@ -319,7 +336,8 @@ def _run_finbert_step(
     }
 
 
-def _run_strategy_lab_step(data_dir: Path, *, state: SuiteState, scope: str = "core") -> dict[str, Any]:
+def _run_strategy_lab_step(data_dir: Path, *, state: SuiteState, scope: str = "core",
+                           max_markets: int = 0) -> dict[str, Any]:
     started = time.perf_counter()
     models_dir = data_dir / "models"
     models_dir.mkdir(parents=True, exist_ok=True)
@@ -366,6 +384,8 @@ def _run_strategy_lab_step(data_dir: Path, *, state: SuiteState, scope: str = "c
         scope,
         "--all-models",
     ]
+    if max_markets:
+        cmd.extend(["--max-markets", str(max(1, int(max_markets)))])
     try:
         returncode, tail = _stream_command(cmd, timeout=1800, on_line=on_line)
     except TimeoutError as exc:
@@ -495,6 +515,7 @@ def train_all_models(
     skip_finbert_if_exists: bool = False,
     orderbook: bool = True,
     state_file: Path | str | None = None,
+    max_markets: int = 30,
 ) -> dict[str, Any]:
     began = time.perf_counter()
     data_dir = Path(data_dir)
@@ -507,7 +528,7 @@ def train_all_models(
         use_provider=True,
         skip_finetune_if_exists=skip_finbert_if_exists,
     )
-    strategy_res = _run_strategy_lab_step(data_dir, state=state, scope=scope)
+    strategy_res = _run_strategy_lab_step(data_dir, state=state, scope=scope, max_markets=max_markets)
     orderbook_res = (
         _run_orderbook_step(data_dir, state=state)
         if orderbook
@@ -517,11 +538,21 @@ def train_all_models(
     state.window("qwen", 20, "Qwen: lokaler Korpus wird aufgebaut.", "qwen")
     try:
         qwen_res = train_local_qwen(data_dir, role=qwen_role, run_probe=qwen_probe)
-        state.model(
-            "qwen",
-            "complete" if qwen_res.get("status") == "ready" else "error",
-            f"{qwen_res.get('adapted_model')} · Holdout {qwen_res.get('calibrator', {}).get('holdout_accuracy')}",
-        )
+        qwen_probe_ok = bool((qwen_res.get("probe") or {}).get("ok"))
+        if qwen_res.get("status") != "ready":
+            state.model("qwen", "error", str(qwen_res.get("error") or "Adaption fehlgeschlagen")[:180])
+        elif qwen_probe_ok:
+            state.model(
+                "qwen", "complete",
+                f"{qwen_res.get('adapted_model')} · Probe bestanden · Kalibrator "
+                f"{qwen_res.get('calibrator', {}).get('holdout_accuracy')}",
+            )
+        else:
+            state.model(
+                "qwen", "probe_failed",
+                f"Lokale Prompt-Adaption ({qwen_res.get('adapted_model')}) · abschließender "
+                f"Probe-Test ohne gültiges JSON · Kalibrator {qwen_res.get('calibrator', {}).get('holdout_accuracy')}",
+            )
     except Exception as exc:
         qwen_res = {"status": "error", "error": str(exc)[:300]}
         state.model("qwen", "error", str(exc)[:200])
@@ -543,6 +574,7 @@ def train_all_models(
             "holdout_accuracy": (qwen_res.get("calibrator") or {}).get("holdout_accuracy"),
             "corpus_examples": (qwen_res.get("corpus") or {}).get("total_examples"),
             "probe_ok": (qwen_res.get("probe") or {}).get("ok"),
+            "training_kind": "ollama_prompt_adapter",
         },
         "finbert": finbert_res,
         "strategy_lab": strategy_res,
@@ -568,6 +600,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-qwen-probe", action="store_true")
     parser.add_argument("--skip-finbert-if-exists", action="store_true")
     parser.add_argument("--skip-orderbook", action="store_true")
+    parser.add_argument("--max-markets", type=int, default=30, help="Breite des Laufs (0 = alle entdeckten Märkte).")
     parser.add_argument("--state-file", default="", help="Pfad der Fortschrittsdatei (JSON).")
     args = parser.parse_args(argv)
 
@@ -580,6 +613,7 @@ def main(argv: list[str] | None = None) -> int:
             skip_finbert_if_exists=args.skip_finbert_if_exists,
             orderbook=not args.skip_orderbook,
             state_file=args.state_file or None,
+            max_markets=args.max_markets or 30,
         )
     except Exception as exc:
         state_path = Path(args.state_file) if args.state_file else Path(args.data_dir) / "models" / "train_all_state.json"

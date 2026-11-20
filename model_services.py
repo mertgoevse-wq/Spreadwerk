@@ -68,6 +68,7 @@ class ModelServices:
         self.suite = {"status": "idle", "percent": 0}
         self.suite_proc = None
         self.suite_thread = None
+        self.suite_stopping = False
         self.suite_state_path = self.output / "train_all_state.json"
         self._last_provider_news_poll = 0.0
         self.news = deque(maxlen=32)
@@ -899,10 +900,11 @@ class ModelServices:
                     "message": f"Offline-Qwen-Training fehlgeschlagen: {str(exc)[:240]}",
                 }
 
-    def request_suite_training(self, *, scope="core"):
+    def request_suite_training(self, *, scope="all_markets", max_markets=30):
         """Starts the full model suite (FinBERT, LightGBM, LSTM, PPO, orderbook, Qwen, review)."""
         if scope not in VALID_SCOPES:
             return False
+        max_markets = max(1, min(int(max_markets or 30), 60))
         with self.lock:
             if self.stopped.is_set():
                 return False
@@ -936,10 +938,12 @@ class ModelServices:
             except OSError:
                 pass
             self.suite = initial
+            self.suite_stopping = False
             log_path = self.output / "train_all.log"
             cmd = [
                 ml_python(), "-X", "utf8", "-u", str(ROOT / "tools" / "train_all_models.py"),
                 "--data-dir", str(self.data_dir), "--scope", scope,
+                "--max-markets", str(max_markets),
                 "--state-file", str(self.suite_state_path),
             ]
             try:
@@ -972,29 +976,48 @@ class ModelServices:
             code = process.poll()
         state = self._read_suite_state()
         status = str(state.get("status") or "")
-        if self.stopped.is_set():
-            state = {**state, "status": "stopped", "message": "Trainings-Suite gestoppt."}
+        if self.stopped.is_set() or self.suite_stopping:
+            state = {**state, "status": "stopped", "message": "Trainings-Suite gestoppt.",
+                     "finished_at": datetime.now(UTC).isoformat()}
         elif code == 0 and status == "complete":
             state = {**state, "status": "complete", "percent": 100}
         else:
             state = {**state, "status": "error", "message": state.get("message") or f"Suite beendet (Code {code})."}
+        self._write_suite_state(state)
         with self.lock:
             self.suite = state
             self.suite_proc = None
 
-    def stop_suite(self):
-        process = self.suite_proc
+    def _write_suite_state(self, state):
+        try:
+            self.suite_state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+
+    @staticmethod
+    def _terminate_tree(process):
         if process is None or process.poll() is not None:
-            return False
+            return
         if os.name == "nt":
             with suppress(OSError, subprocess.SubprocessError):
                 subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
                                capture_output=True, timeout=20)
         else:
-            self._terminate(process)
+            with suppress(OSError):
+                process.terminate()
+
+    def stop_suite(self):
+        process = self.suite_proc
+        if process is None or process.poll() is not None:
+            return False
+        self.suite_stopping = True
+        self._terminate_tree(process)
         with self.lock:
-            state = self._read_json(self.suite_state_path) or {}
-            self.suite = {**state, "status": "stopped", "message": "Trainings-Suite gestoppt."}
+            state = self._read_suite_state() or dict(self.suite or {})
+            state = {**state, "status": "stopped", "message": "Trainings-Suite gestoppt.",
+                     "finished_at": datetime.now(UTC).isoformat()}
+            self.suite = state
+            self._write_suite_state(state)
         return True
 
     def _read_suite_state(self):
@@ -1068,8 +1091,16 @@ class ModelServices:
     def stop(self):
         self.stopped.set()
         self.news_wake.set()
+        suite = self.suite_proc
+        if suite is not None and suite.poll() is None:
+            state = self._read_suite_state() or dict(self.suite or {})
+            state = {**state, "status": "stopped", "message": "Trainings-Suite durch Dienstende gestoppt.",
+                     "finished_at": datetime.now(UTC).isoformat()}
+            self.suite = state
+            self._write_suite_state(state)
+            self._terminate_tree(suite)
         with self.lock:
-            children = self.train_proc, self.live_proc, self.sentiment_proc, self.suite_proc
+            children = self.train_proc, self.live_proc, self.sentiment_proc
             threads = self.train_thread, self.live_thread, self.sentiment_thread, self.news_thread, self.qwen_thread
             if self._reaction_state_dirty:
                 self._write_reaction_state()

@@ -476,7 +476,7 @@ def append_training_ledger(directory, report, started_at, finished_at):
 
 def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news=(),
         scope="core", train_all=False, data_dir=None, live_quotes=(), progress=None, archive_symbols=None,
-        basket_budget=250.0):
+        basket_budget=250.0, max_markets=None):
     started_at = iso(datetime.now(UTC).timestamp())
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
@@ -517,6 +517,8 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
             market_scope = "core" if scope == "orderbook" else scope
             if archives:
                 plans, archive_coverage = training_plan(archive_symbols)
+                if max_markets:
+                    plans = plans[:max(1, int(max_markets))]
                 realtime_context = summarize_live_quotes(live_quotes)
                 venues_covered = sorted({venue for info in realtime_context.values() for venue in info.get("venues", ())})
                 market_count = len(plans)
@@ -526,6 +528,7 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
             else:
                 dataset, realtime_context, venues_covered = multi_market_dataset(
                     scope=market_scope, staging=staging, live_quotes=live_quotes,
+                    max_markets=max_markets,
                 )
                 market_count = len(dataset)
         else:
@@ -697,6 +700,7 @@ def main():
     parser.add_argument("--sentiment", type=Path, help="JSONL aus der FinBERT-Pipeline für genau diesen Markt")
     parser.add_argument("--scope", choices=SCOPES, default="core")
     parser.add_argument("--market", action="append", help="Öffentliches EUR-Paar im scope full_history eingrenzen, z. B. BTCEUR")
+    parser.add_argument("--max-markets", type=int, default=0, help="Lauf auf die ersten N Märkte begrenzen (0 = alle).")
     parser.add_argument("--all-models", action="store_true")
     parser.add_argument("--data-dir", type=Path, default=None)
     parser.add_argument("--basket-budget", type=float, default=250.0)
@@ -730,6 +734,7 @@ def main():
         live_quotes=live_quotes,
         basket_budget=args.basket_budget,
         archive_symbols=args.market,
+        max_markets=args.max_markets or None,
         progress=lambda event: print(json.dumps(event, ensure_ascii=False), flush=True),
     )
     print(json.dumps({

@@ -1,10 +1,10 @@
 {
- "generated_at": "2026-11-20T18:01:16+00:00",
+ "generated_at": "2026-11-20T18:24:45+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 131,
+  "modules": 132,
   "imports": 225,
-  "endpoints": 41,
+  "endpoints": 42,
   "tests": 50,
   "docs": 17
  },
@@ -105,7 +105,7 @@
   {
    "id": "app.py",
    "kind": "module",
-   "lines": 1859,
+   "lines": 1879,
    "functions": [
     "numeric",
     "ai_config",
@@ -667,7 +667,7 @@
   {
    "id": "model_data.py",
    "kind": "module",
-   "lines": 444,
+   "lines": 447,
    "functions": [
     "json_public",
     "_fetch_bytes",
@@ -800,7 +800,7 @@
   {
    "id": "model_services.py",
    "kind": "module",
-   "lines": 1081,
+   "lines": 1112,
    "functions": [
     "ml_python"
    ],
@@ -871,7 +871,7 @@
   {
    "id": "news_feed.py",
    "kind": "module",
-   "lines": 294,
+   "lines": 299,
    "functions": [
     "_plain_text",
     "_published",
@@ -1198,7 +1198,7 @@
   {
    "id": "qwen_trainer.py",
    "kind": "module",
-   "lines": 1082,
+   "lines": 1091,
    "functions": [
     "utc_now",
     "_safe_float",
@@ -1486,7 +1486,7 @@
   {
    "id": "strategy_lab.py",
    "kind": "module",
-   "lines": 743,
+   "lines": 748,
    "functions": [
     "iso",
     "folds",
@@ -2734,6 +2734,27 @@
    ]
   },
   {
+   "id": "tools/model_benchmark.py",
+   "kind": "module",
+   "lines": 144,
+   "functions": [
+    "_load",
+    "_ending",
+    "build_benchmark",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "datetime",
+    "json",
+    "pathlib",
+    "sys",
+    "typing"
+   ]
+  },
+  {
    "id": "tools/multi_quote_demo.py",
    "kind": "module",
    "lines": 55,
@@ -2845,9 +2866,10 @@
   {
    "id": "tools/train_all_models.py",
    "kind": "module",
-   "lines": 595,
+   "lines": 629,
    "functions": [
     "utc_now",
+    "_finbert_detail",
     "_stream_command",
     "_run_finbert_step",
     "_run_strategy_lab_step",
@@ -4134,6 +4156,7 @@
   "/api/autopilot",
   "/api/autopilot/cancel",
   "/api/autopilot/report",
+  "/api/benchmark",
   "/api/catalog",
   "/api/champions",
   "/api/dashboard",

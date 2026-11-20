@@ -331,7 +331,7 @@ def summarize_live_quotes(live_quotes):
     return summary
 
 
-def multi_market_dataset(*, scope="all_markets", staging=None, live_quotes=()):
+def multi_market_dataset(*, scope="all_markets", staging=None, live_quotes=(), max_markets=None):
     """Discover and fetch EUR daily datasets across venues with causal live-quote summary."""
     now = datetime.now(UTC)
     end = int(datetime(now.year, now.month, now.day, tzinfo=UTC).timestamp())
@@ -345,6 +345,9 @@ def multi_market_dataset(*, scope="all_markets", staging=None, live_quotes=()):
         for symbol in discovered:
             if symbol not in targets:
                 targets.append(symbol)
+
+    if max_markets:
+        targets = targets[:max(1, int(max_markets))]
 
     fallback_venues = ("Kraken", "Bitvavo", "Bitstamp", "Coinbase")
 
