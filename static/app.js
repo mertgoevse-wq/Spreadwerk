@@ -722,6 +722,11 @@ function renderAutopilot() {
     const statusLabels = { READY: "Abgeschlossen", FAILED: "Fehlgeschlagen", STOPPED: "Gestoppt" };
     if (suiteRunning) {
         present("autopilot-status", "Training aktiv", "warn");
+    } else if (["complete", "stopped", "error"].includes(suite.status)) {
+        const suiteLabel = suite.status === "complete" ? "Letzter Lauf abgeschlossen"
+            : suite.status === "stopped" ? "Letzter Lauf gestoppt" : "Letzter Lauf fehlgeschlagen";
+        present("autopilot-status", suiteLabel,
+            suite.status === "complete" ? "good" : suite.status === "stopped" ? "muted" : "bad");
     }
     const statusText = autopilot.paused ? "Pausiert" : waitingForData ? "Wartet auf Marktdaten"
         : next && enabled ? "Automatik aktiv" : training ? "Training aktiv" : statusLabels[cycleState] || "Bereit";
@@ -760,7 +765,7 @@ function renderAutopilot() {
     };
     const modelProgress = history.progress || {};
     const trainingMessage = historyRunning && historyPhases[modelProgress.phase];
-    const message = (suiteRunning && suite.message)
+    const message = (suite.message && ["running", "complete", "stopped", "error"].includes(suite.status))
         || (trainingMessage && [trainingMessage, modelProgress.current_market].filter(Boolean).join(" · "))
         || current.message || (historyRunning && history.message)
         || (autopilot.archive_running && state.research?.message)
