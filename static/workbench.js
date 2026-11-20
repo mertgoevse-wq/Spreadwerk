@@ -404,6 +404,7 @@ function showStrategy(work) {
     const history = work?.history || {};
     const live = work?.live || {};
     const sentiment = work?.sentiment || {};
+    const qwen = work?.qwen || {};
     const report = history.report;
     const marketCount = report?.markets_count ?? report?.markets?.length ?? 0;
     byId("strategy-full-report").hidden = !report;
@@ -705,10 +706,12 @@ function showStrategy(work) {
     const sentLabels = { negative: "Negativ", positive: "Positiv", neutral: "Neutral" };
     if (sentiment.status === "running") {
         updateModelCard("finbert", "ml-finbert-pill", "ml-finbert-metric", "ml-finbert-sub", {
-            label: "Analysiert",
+            label: sentiment.mode === "fine_tune" ? "Trainiert" : "Analysiert",
             tone: "warn",
-            metric: "FinBERT analysiert auf der CPU …",
-            sub: "ProsusAI/finbert · CPU-Inferenz",
+            metric: sentiment.mode === "fine_tune"
+                ? "FinBERT Fine-Tuning auf CPU (" + decimal.format(sentiment.train || 0) + " Train / " + decimal.format(sentiment.test || 0) + " Holdout) …"
+                : "FinBERT analysiert auf der CPU …",
+            sub: "ProsusAI/finbert · RSS + NVIDIA NIM Live-News",
         });
     } else if (sentiment.status === "error") {
         updateModelCard("finbert", "ml-finbert-pill", "ml-finbert-metric", "ml-finbert-sub", {
@@ -716,6 +719,19 @@ function showStrategy(work) {
             tone: "bad",
             metric: sentiment.message || "FinBERT fehlgeschlagen.",
             sub: "Details in data/models/finbert.log",
+        });
+    } else if (sentiment.status === "complete" && sentiment.manifest) {
+        const mf = sentiment.manifest;
+        const accPct = Number.isFinite(mf.time_split_accuracy) ? formatNumber(mf.time_split_accuracy, percent) : "–";
+        updateModelCard("finbert", "ml-finbert-pill", "ml-finbert-metric", "ml-finbert-sub", {
+            label: "Trainiert",
+            tone: "good",
+            metric: "Holdout-Genauigkeit " + accPct + " · " + decimal.format(mf.train || 0) + " Train / " + decimal.format(mf.test || 0) + " Test-Labels",
+            sub: [
+                Number.isFinite(ambient?.active_scores) ? decimal.format(ambient.active_scores) + " aktive Live-News" : null,
+                Number.isFinite(ambient?.labels_total) ? decimal.format(ambient.labels_total) + " Reaktionslabels" : null,
+                "finbert-local aktiv",
+            ].filter(Boolean).join(" · "),
         });
     } else if (sentiment.status === "complete") {
         const sentTone = sentiment.label === "positive" ? "good" : sentiment.label === "negative" ? "bad" : "muted";
@@ -735,6 +751,53 @@ function showStrategy(work) {
             tone: "muted",
             metric: "Lokal auf der CPU bereit für Schlagzeilen.",
             sub: "Zeitgestempeltes Fine-Tuning & 1h-Halbwertszeit",
+        });
+    }
+
+    // 6. Ollama Qwen Lokal (Offline) Card
+    const qwenBtn = byId("qwen-train-button");
+    const finbertBtn = byId("finbert-train-button");
+    const trainAllBtn = byId("strategy-train-all-button");
+    if (qwenBtn) qwenBtn.disabled = !connected || busy || qwen.status === "running";
+    if (finbertBtn) finbertBtn.disabled = !connected || busy || sentiment.status === "running";
+    if (trainAllBtn) trainAllBtn.disabled = !connected || busy || isRunning;
+
+    if (qwen.status === "running") {
+        updateModelCard("qwen", "ml-qwen-pill", "ml-qwen-metric", "ml-qwen-sub", {
+            label: "Trainiert",
+            tone: "warn",
+            metric: qwen.message || "Lokales Qwen-Modell wird offline über Ollama trainiert …",
+            sub: "100 % lokal anhand gesammelter Spreadwerk-Daten",
+        });
+    } else if (qwen.status === "error") {
+        updateModelCard("qwen", "ml-qwen-pill", "ml-qwen-metric", "ml-qwen-sub", {
+            label: "Fehler",
+            tone: "bad",
+            metric: qwen.message || "Offline-Qwen-Training fehlgeschlagen.",
+            sub: "Prüfe lokalen Ollama-Dienst (Port 11434)",
+        });
+    } else if (qwen.status === "ready") {
+        const cal = qwen.calibrator || {};
+        const corp = qwen.corpus || {};
+        const acc = Number.isFinite(cal.holdout_accuracy) ? formatNumber(cal.holdout_accuracy, percent) : "–";
+        const roleLabel = roleTagLabels[qwen.assigned_role] || qwen.assigned_role || "Live-Entscheider";
+        updateModelCard("qwen", "ml-qwen-pill", "ml-qwen-metric", "ml-qwen-sub", {
+            label: "Offline Aktiv",
+            tone: "good",
+            metric: (qwen.adapted_model || "spreadwerk-qwen:latest") + " · Holdout " + acc
+                + " (" + decimal.format(corp.total_examples || 0) + " Beispiele)",
+            sub: [
+                "Basis: " + (qwen.base_model || "qwen3:4b-instruct-2507-q4_K_M"),
+                "Rolle: " + roleLabel,
+                qwen.ollama_reachable ? "Ollama verbunden" : "Offline-Kalibrator bereit",
+            ].filter(Boolean).join(" · "),
+        });
+    } else {
+        updateModelCard("qwen", "ml-qwen-pill", "ml-qwen-metric", "ml-qwen-sub", {
+            label: "Bereit",
+            tone: "muted",
+            metric: "Bereit für Offline-Training anhand gesammelter Spreadwerk-Daten.",
+            sub: "100 % offline über Ollama trainierbar · 0 € API-Kosten",
         });
     }
 
@@ -1006,6 +1069,69 @@ function showTrainerCoach(ai = {}) {
 
 byId("strategy-coach-run")?.addEventListener("click", () =>
     act("/api/strategy/coach", {}, "KI-Trainer-Auswertung angefordert."));
+
+byId("qwen-train-button")?.addEventListener("click", async () => {
+    if (!connected || busy) return;
+    const btn = byId("qwen-train-button");
+    if (btn) btn.disabled = true;
+    try {
+        await workbenchRequest("/api/strategy/qwen", { role: "fast_decision", probe: false });
+        showFeedback("Offline-Qwen-Training (Ollama) gestartet und Rolle 'Live-Entscheider' zugewiesen.", "good");
+        await loadProviderList().catch(() => {});
+        await refresh();
+    } catch (error) {
+        showFeedback(error.message, "bad");
+    } finally {
+        if (btn) btn.disabled = !connected || busy;
+    }
+});
+
+byId("finbert-train-button")?.addEventListener("click", async () => {
+    if (!connected || busy) return;
+    const btn = byId("finbert-train-button");
+    if (btn) btn.disabled = true;
+    try {
+        await workbenchRequest("/api/sentiment/train", { use_provider: true });
+        showFeedback("FinBERT holt aktuellste Nachrichten (RSS + NVIDIA NIM) und startet Fine-Tuning.", "good");
+        await refresh();
+    } catch (error) {
+        showFeedback(error.message, "bad");
+    } finally {
+        if (btn) btn.disabled = !connected || busy;
+    }
+});
+
+async function startSuite(button) {
+    if (!connected || busy) return;
+    if (button) button.disabled = true;
+    try {
+        await workbenchRequest("/api/training/suite", { action: "start", scope: "core" });
+        showFeedback("Trainings-Suite gestartet: FinBERT, LightGBM, LSTM, PPO, Orderbuch, Qwen und Trainer-Review.", "good");
+        await loadProviderList().catch(() => {});
+        await refresh();
+    } catch (error) {
+        showFeedback(error.message, "bad");
+    } finally {
+        if (button) button.disabled = !connected || busy;
+    }
+}
+
+byId("suite-start")?.addEventListener("click", () => startSuite(byId("suite-start")));
+byId("suite-stop")?.addEventListener("click", async () => {
+    if (!connected || busy) return;
+    busy = true;
+    try {
+        await workbenchRequest("/api/training/suite", { action: "stop" });
+        showFeedback("Trainings-Suite gestoppt.", "good");
+        await refresh();
+    } catch (error) {
+        showFeedback(error.message, "bad");
+    } finally {
+        busy = false;
+        await refresh();
+    }
+});
+byId("strategy-train-all-button")?.addEventListener("click", () => startSuite(byId("strategy-train-all-button")));
 
 function showCapital(allocation = {}, liveGate = {}) {
     const form = byId("allocation-form");

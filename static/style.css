@@ -1106,3 +1106,68 @@ tbody tr:hover { background: var(--surface-raised); }
     .terminal-candidate { flex-direction: column; }
     .terminal-actions .button { width: 100%; }
 }
+
+/* Fokus-Navigation: eine Ansicht zur Zeit, alle Funktionen bleiben erhalten. */
+[data-view]:not(.view-active) { display: none !important; }
+.view-active { animation: view-in 180ms ease-out; }
+@keyframes view-in { from { opacity: 0.6; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+nav a[aria-current="location"] { color: var(--accent); border-color: var(--border-bright); }
+
+.train-dock {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    border: 1px solid var(--border-bright);
+    border-radius: 999px;
+    background: #102029;
+    color: var(--accent);
+    font: 700 11px var(--mono);
+    letter-spacing: 0.02em;
+}
+.train-dock[hidden] { display: none; }
+.train-dock-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px #9bf1c825;
+    animation: train-pulse 1.6s ease-in-out infinite;
+}
+@keyframes train-pulse { 50% { opacity: 0.35; } }
+.train-dock progress { width: 86px; height: 4px; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: #22333d; }
+.train-dock progress::-webkit-progress-bar { background: #22333d; }
+.train-dock progress::-webkit-progress-value { background: var(--accent); }
+.train-dock progress::-moz-progress-bar { background: var(--accent); }
+.train-dock b { font-weight: 700; color: var(--text); }
+
+.suite-panel {
+    margin: 16px 0;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface-deep);
+}
+.suite-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.suite-head h4 { margin: 0; font-size: 15px; }
+.suite-head p { margin-top: 2px; color: var(--faint); font-size: 12px; }
+.suite-meter-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.suite-meter-row progress { flex: 1; height: 8px; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: #22333d; }
+.suite-meter-row progress::-webkit-progress-bar { background: #22333d; }
+.suite-meter-row progress::-webkit-progress-value { background: linear-gradient(90deg, #5fd7c0, #7fb8ff); }
+.suite-meter-row progress::-moz-progress-bar { background: #5fd7c0; }
+.suite-meter-row b { min-width: 44px; text-align: right; font: 700 13px var(--mono); }
+.suite-models { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.suite-model { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 9px; background: #ffffff06; }
+.suite-model[data-state="running"] { background: #f1d49814; }
+.suite-model[data-state="complete"] { background: #9bf1c80e; }
+.suite-model[data-state="error"] { background: #ffaeb614; }
+.suite-model-text { display: grid; gap: 1px; min-width: 0; }
+.suite-model-text strong { font-size: 12.5px; font-weight: 600; }
+.suite-model-text small { color: var(--faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suite-model-pill { white-space: nowrap; }
+.suite-empty { color: var(--faint); font-size: 12px; }
+.suite-manual { margin-top: 10px; }
+.suite-manual summary { cursor: pointer; color: var(--faint); font: 600 12px var(--mono); }
+.suite-manual .tool-actions { margin-top: 10px; }
+@media (max-width: 900px) {
+    .train-dock { display: none; }
+}

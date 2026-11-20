@@ -1,6 +1,8 @@
 # Spreadwerk
 
-Lokaler Papierhandel und Krypto-Forschung für Windows. Spreadwerk zeigt öffentliche Euro-Kurse, prüft Strategien nach Kosten und trainiert Modelle auf der CPU. Im Hauptfenster genügen **Training starten** und **Papierhandel starten**. Ergebnisse, Modellkarten und der Strategietest liegen unter **Training → Modelle, Ergebnisse & erweiterte Tests**.
+Lokaler Papierhandel und Krypto-Forschung für Windows. Spreadwerk zeigt öffentliche Euro-Kurse, prüft Strategien nach Kosten und trainiert Modelle auf der CPU. Die Oberfläche ist in vier Tabs gegliedert — **Übersicht**, **Märkte**, **Training** und **Labor** —, sodass im Alltag nur Kontostand, Kurschart und der eine Trainingsknopf sichtbar sind. Alle Analyse-, Anbieter- und Schutzfunktionen bleiben unter **Labor** erhalten.
+
+Ein Knopf startet die **Trainings-Suite**: FinBERT, LightGBM, PyTorch LSTM, FinRL/PPO, Orderbuch-Mikrostruktur, Qwen Lokal und den KI-Trainer nacheinander. Ein Dock im Kopf und eine Modellliste zeigen jederzeit, was gerade trainiert und wie weit der Lauf ist.
 
 ![Spreadwerk-Übersicht mit Spielgeld, Training und öffentlichen Kursen](docs/images/overview.png)
 
@@ -8,6 +10,7 @@ Lokaler Papierhandel und Krypto-Forschung für Windows. Spreadwerk zeigt öffent
 | --- | --- |
 | Märkte | Öffentliche EUR-Kurse von Binance, Bitstamp, Bitvavo, Coinbase und Kraken |
 | Einklick-Training | LightGBM mit öffentlichen Tagesdaten von fünf Börsen, LSTM und PPO auf einer Referenzreihe sowie getrenntes Live-Schattenlernen |
+| Trainings-Suite | Ein Knopf für FinBERT, LightGBM, LSTM, PPO, Orderbuch, Qwen und Trainer-Review — mit Live-Fortschritt je Modell und Stopp-Knopf |
 | Nachrichten | FinBERT bewertet öffentliche Schlagzeilen lokal. Der Speicher enthält zeitgestempelte Scores mit begrenzter Aufbewahrung |
 | KI-Anbieter | Schnellauswahl für geprüfte Paper-Routen, Trainer für Ergebnisse, Analyst für manuelle Marktanalysen |
 | Strategietest | Bis zu 300.000 Parameterkombinationen, getrennte Prüffenster und Kostenstress für eingefrorene Finalisten |

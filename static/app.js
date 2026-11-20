@@ -780,6 +780,63 @@ function renderAutopilot() {
     }
 }
 
+function renderSuite() {
+    const suite = (state && (state.suite || (state.strategy || {}).suite)) || {};
+    const status = suite.status || "idle";
+    const running = status === "running";
+    const percent = Math.max(0, Math.min(100, Number(suite.percent) || 0));
+    const labels = {
+        pending: "Wartet", running: "Läuft", complete: "Fertig",
+        error: "Fehler", skipped: "Übersprungen",
+    };
+    const tones = { pending: "muted", running: "warn", complete: "good", error: "bad", skipped: "muted" };
+
+    const dock = byId("train-dock");
+    if (dock) {
+        dock.hidden = !running;
+        setText("train-dock-phase", percent > 0 ? `Training · ${Math.round(percent)} %` : "Training startet");
+        const dockMeter = byId("train-dock-meter");
+        if (dockMeter) dockMeter.value = percent;
+        setText("train-dock-percent", `${Math.round(percent)} %`);
+    }
+
+    const statusEl = byId("suite-status");
+    if (statusEl) {
+        const text = running ? "Läuft" : status === "complete" ? "Abgeschlossen"
+            : status === "error" ? "Fehler" : status === "stopped" ? "Gestoppt" : "Bereit";
+        present("suite-status", text, running ? "warn" : status === "complete" ? "good" : status === "error" ? "bad" : "muted");
+    }
+    const meter = byId("suite-meter");
+    if (meter) meter.value = percent;
+    setText("suite-percent", `${Math.round(percent)} %`);
+    setText("suite-message", suite.message || (running ? "Training läuft." : "Noch kein Lauf in dieser Sitzung."));
+
+    const start = byId("suite-start");
+    if (start) start.disabled = busy || !connected || running;
+    const stop = byId("suite-stop");
+    if (stop) stop.hidden = !running;
+
+    const list = byId("suite-models");
+    if (list) {
+        const models = Array.isArray(suite.models) ? suite.models : [];
+        if (!models.length) {
+            list.replaceChildren(node("li", "Die Suite trainiert FinBERT, LightGBM, LSTM, PPO, das Orderbuch und Qwen nacheinander.", "suite-empty"));
+        } else {
+            list.replaceChildren(...models.map((item) => {
+                const stateName = labels[item.status] ? item.status : "pending";
+                const li = node("li", undefined, "suite-model");
+                li.dataset.state = stateName;
+                const text = node("span", undefined, "suite-model-text");
+                text.append(node("strong", item.label || item.key), node("small", item.detail || labels[stateName]));
+                const pill = node("span", labels[stateName], "pill suite-model-pill");
+                pill.dataset.tone = tones[stateName];
+                li.append(text, pill);
+                return li;
+            }));
+        }
+    }
+}
+
 const swarmFamilyLabels = {
     momentum: "Momentum",
     mean_reversion: "Mean Reversion",
@@ -931,6 +988,7 @@ function render() {
     renderAccount(account);
     renderPaperLive();
     renderAutopilot();
+    renderSuite();
     renderSwarm();
     renderVenues(quotes, freshQuotes, account);
     renderOpportunities(new Set(freshQuotes.map((quote) => quote.venue)).size > 1 ? (state.opportunities || []) : []);
@@ -1131,3 +1189,50 @@ updateClock();
 setInterval(updateClock, 1000);
 refresh();
 setInterval(refresh, 1000);
+
+const TAB_VIEWS = {
+    "#overview": "overview",
+    "#markets": "markets",
+    "#strategy": "training",
+    "#analysis": "lab",
+    "#lab": "lab",
+    "#qualification": "lab",
+    "#capital": "lab",
+    "#providers": "lab",
+};
+
+function setTabView(name) {
+    for (const element of document.querySelectorAll("[data-view]")) {
+        element.classList.toggle("view-active", element.dataset.view === name);
+    }
+    for (const link of document.querySelectorAll("nav a[href^='#']")) {
+        const view = TAB_VIEWS[link.getAttribute("href")];
+        if (view === name) link.setAttribute("aria-current", "location");
+        else link.removeAttribute("aria-current");
+    }
+}
+
+function revealHash(hash, smooth) {
+    const href = TAB_VIEWS[hash] ? hash : "#overview";
+    const target = document.getElementById(href.slice(1));
+    const view = TAB_VIEWS[href] || (target && target.dataset.view) || "overview";
+    setTabView(view);
+    requestAnimationFrame(() => {
+        if (target) target.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+        else window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
+    });
+}
+
+document.addEventListener("click", (event) => {
+    const link = event.target.closest("a[href^='#']");
+    if (!link) return;
+    const hash = link.getAttribute("href");
+    if (!hash || hash === "#") return;
+    event.preventDefault();
+    if (window.location.hash !== hash) window.history.pushState(null, "", hash);
+    revealHash(hash, true);
+});
+
+window.addEventListener("popstate", () => revealHash(window.location.hash || "#overview", false));
+window.addEventListener("hashchange", () => revealHash(window.location.hash || "#overview", false));
+revealHash(window.location.hash || "#overview", false);

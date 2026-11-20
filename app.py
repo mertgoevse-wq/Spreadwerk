@@ -753,7 +753,7 @@ class Application:
                 models = local_ai.models()
             except local_ai.LocalAIError:
                 models = []
-            model = next((name for name in (local_ai.DEFAULT_MODEL, local_ai.FAST_MODEL, local_ai.TINY_MODEL)
+            model = next((name for name in ("spreadwerk-qwen:latest", local_ai.DEFAULT_MODEL, local_ai.FAST_MODEL, local_ai.TINY_MODEL)
                           if name in models), None)
             if model:
                 self.providers.save({
@@ -1101,6 +1101,30 @@ class Application:
                 if self._trainer_review_running:
                     return 409, {"message": "KI-Trainer-Auswertung läuft bereits."}
                 self._start_trainer_review(configs)
+            elif path == "/api/strategy/qwen" and set(data or {}) <= {"role", "base_model", "probe", "blocking"}:
+                role = (data or {}).get("role", "fast_decision")
+                base_model = (data or {}).get("base_model", "")
+                probe = bool((data or {}).get("probe", False))
+                blocking = bool((data or {}).get("blocking", False))
+                if role not in ("fast_decision", "analyst", "trainer", "both", "none") or not isinstance(base_model, str):
+                    return 400, {"message": "Ungültige Qwen-Trainingsparameter."}
+                request_qwen = getattr(self.models, "request_qwen_training", None)
+                if request_qwen is None or not request_qwen(role=role, base_model=base_model, run_probe=probe, blocking=blocking):
+                    return 409, {"message": "Offline-Qwen-Training läuft bereits."}
+                self.providers._load()
+                self._sync_provider()
+                return 202, {"ok": True, "qwen": self.models.snapshot().get("qwen")}
+            elif path == "/api/training/suite" and set(data or {}) <= {"action", "scope"}:
+                action = str((data or {}).get("action") or "start")
+                if action == "stop":
+                    stopped = self.models.stop_suite()
+                    return 202, {"ok": True, "stopped": stopped, "suite": self.models.suite_snapshot()}
+                scope = str((data or {}).get("scope") or "core")
+                if scope not in ("core", "all_markets", "orderbook", "full_history"):
+                    return 400, {"message": "Unbekannter Trainingsumfang."}
+                if not self.models.request_suite_training(scope=scope):
+                    return 409, {"message": "Die Trainings-Suite läuft bereits oder der Dienst wird beendet."}
+                return 202, {"ok": True, "suite": self.models.suite_snapshot()}
             elif path == "/api/allocation":
                 try:
                     self.live_gate.update_config(data)
@@ -1136,6 +1160,21 @@ class Application:
                     return 409, {"message": "FinBERT wertet bereits eine Nachricht aus."}
             elif path == "/api/sentiment/news" and set(data) == {"paused"} and type(data["paused"]) is bool:
                 self.models.set_news_paused(data["paused"])
+            elif path == "/api/sentiment/refresh" and set(data or {}) <= {"include_providers"}:
+                include_providers = bool((data or {}).get("include_providers", True))
+                refresh_fn = getattr(self.models, "refresh_news_now", None)
+                news_state = refresh_fn(include_providers=include_providers) if refresh_fn else {}
+                return 200, {"ok": True, "news": news_state}
+            elif path == "/api/sentiment/train" and set(data or {}) <= {"use_provider", "blocking"}:
+                use_provider = bool((data or {}).get("use_provider", True))
+                blocking = bool((data or {}).get("blocking", False))
+                train_fn = getattr(self.models, "request_finbert_provider_training", None)
+                if train_fn is None:
+                    return 409, {"message": "FinBERT-Trainingsdienst nicht verfügbar."}
+                res = train_fn(use_provider=use_provider, blocking=blocking)
+                if not res.get("started"):
+                    return 409, {"message": res.get("error") or "FinBERT-Training konnte nicht gestartet werden."}
+                return 202, {"ok": True, **res}
             elif path == "/api/research/cancel" and not data:
                 self.research_cancel.set()
             elif path == "/api/optimize" and (
@@ -1630,6 +1669,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, app.dashboard_snapshot() if self.path == "/api/dashboard" else app.snapshot())
             except sqlite3.Error:
                 self._json(503, {"message": "Paper-Konto momentan nicht erreichbar."})
+        elif self.path == "/api/training/suite":
+            self._json(200, self.server.application.models.suite_snapshot())
         elif self.path == "/api/strategy/report":
             report = self.server.application.models.snapshot()["history"].get("report")
             if report is None:

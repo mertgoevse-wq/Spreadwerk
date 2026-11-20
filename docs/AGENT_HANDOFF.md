@@ -1,5 +1,23 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
+## Trainings-Suite, fokussierte Oberfläche und ein Arbeitsbaum (20. November 2026)
+
+- **Ein Arbeitsbaum:** Die vier Antigravity-Worktrees (`swarm-backend-wiring`, `swarm-frontend-ux`, `swarm-quant-ml`, `swarm-quant-swarm`) enthielten keine eigenen Commits mehr (alle `ahead=0` gegenüber `main`) und wurden entfernt. Es bleibt ausschließlich `main` im Projektordner.
+- **Oberfläche:** Vier Tabs — **Übersicht**, **Märkte**, **Training**, **Labor**. Jede Ansicht wird über `data-view` ein- und ausgeblendet; alle bisherigen Panels, Formulare und IDs bleiben im DOM und funktionieren unverändert. Ein Trainings-Dock im Kopf zeigt phasegenau „Training · xx %“, die Trainingsansicht listet alle sieben Modelle mit Einzelstatus. Der Primärknopf heißt **Alle Modelle trainieren**, daneben **Training stoppen**; Qwen-/FinBERT-Einzelschritte liegen eingeklappt unter „Einzelne Schritte“.
+- **API:** `POST /api/training/suite` mit `{"action":"start"|"stop","scope":"core"|"all_markets"|"orderbook"|"full_history"}` und `GET /api/training/suite`. Der Dienst startet `tools/train_all_models.py` als Kindprozess, schreibt `data/models/train_all_state.json` (atomar) und `data/models/train_all.log`; der Stopp beendet den Prozessbaum über `taskkill /T`. Der Fortschritt ist zusätzlich unter `strategy.suite` im Dashboard-Snapshot enthalten.
+- **Gemessener Lauf** (20.11.2026 ab 17:55 UTC, Port `8766`, Datenordner `data`, `scope=core`, alle sieben Schritte `complete`, 100 %):
+  - **FinBERT:** 36 kausale Labels, chronologischer Split 27/8, `time_split_accuracy 0.25` gegen Basis `0.25` und Mehrheitsklasse `0.5` — `beats_baselines=false`, das fine-tunete Modell wird nicht als besser ausgewiesen.
+  - **LightGBM:** fünf Kernmärkte (BTC, ETH, SOL, XRP, LINK), **kein** Markt bestand die Freigabe. Endwerte 25,00 / 25,00 / 25,03 / 24,87 / 25,00 €; XRP mit 12,69 % Drawdown.
+  - **PyTorch LSTM + scikit-learn:** 25,00 €, kein Umlauf.
+  - **FinRL / PPO:** **26,0296 € (+4,12 %)**, 4,52 % maximaler Drawdown — gegenüber Passiv 22,15 € und 20/80-Trend 21,97 €. Das ist ein Backtest-Ergebnis im 25-€-Simulator, kein ausgeführter Umlauf.
+  - **Orderbuch-Mikrostruktur:** 267.252 gültige Quotes über 1.440 lückenlose Minuten (`2026-07-01`), `qualified=false`.
+  - **Qwen Lokal:** `spreadwerk-qwen:latest` aus `qwen3:4b-instruct-2507-q4_K_M`, Rolle `fast_decision`; CPU-Kalibrator Holdout **0,8205** bei 118 Trainingsbeispielen. Der abschließende Ollama-Probe lieferte nach 86 s kein gültiges JSON. Die Ollama-Adaption ist eine System-Prompt-/Few-Shot-Anpassung, **kein** Gewichts-Fine-Tuning.
+  - **KI-Trainer:** NVIDIA NIM, Urteil **`TUNE_FEATURES`** (LSTM-Features und PPO-Drawdown-Strafe verbessern).
+  - **Gesamt:** kein Modell bestand die Freigabekriterien; der Modus bleibt `PAPER_ONLY`.
+- **Spielgeld:** Haupthandel und Papier-Ticks laufen wieder; 50 geerbte Positionen über fünf Börsen. Zusätzlich hält `data/paper-multi-demo.db` ein breites 250-€-Portfolio über 60 Märkte in EUR/USDT/USDC (einmalige Momentaufnahme, keine Börsenorder).
+- **Aufgeräumt:** `data/desktop-profile` (72 MB WebView-Cache), der alte 11-MB-Bericht `crypto_daily.prior-847-markets.json`, ein veraltetes LightGBM-Artefakt und alle `__pycache__`-Ordner wurden entfernt. `data` sank von 550 MB auf 467 MB; `data/models/finbert-local` (419 MB) bleibt als trainiertes Modell erhalten.
+- **Reproduzieren:** `python tools/train_all_models.py --data-dir data --scope core` oder der Knopf **Alle Modelle trainieren**. Prüfen: `GET /api/training/suite`, `data/models/train_all_state.json`, `data/models/training_ledger.jsonl`.
+
 ## Automatisches Modelltraining und Gratis-Routen (20. November 2026)
 
 - **Alles trainieren** startet jetzt `POST /api/pipeline` mit `{"continuous":true}`. Der Dienst speichert den Zeitplan in seiner lokalen Job-Datenbank und wartet vor dem Start auf frische Börsenkurse. Der nächste erfolgreiche Zyklus beginnt frühestens am nächsten UTC-Tagesrand und frühestens 24 Stunden nach Beginn des vorherigen. Nach Fehlern wartet die Automatik sechs Stunden. **Training stoppen** beendet auch das Warten auf den nächsten Zyklus. `POST /api/pipeline` mit leerem Objekt bleibt ein einmaliger Lauf.

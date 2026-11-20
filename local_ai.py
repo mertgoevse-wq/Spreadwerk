@@ -255,7 +255,11 @@ class LocalCoordinator:
             tags = models(url=self.url)
         except LocalAIError as exc:
             return {"available": False, "reason": str(exc), "model": self.model}
-        return {"available": self.model in tags, "model": self.model,
+        active_model = self.model
+        if active_model not in tags and "spreadwerk-qwen:latest" in tags:
+            active_model = "spreadwerk-qwen:latest"
+        return {"available": active_model in tags, "model": active_model,
+                "adapted_model": "spreadwerk-qwen:latest" if "spreadwerk-qwen:latest" in tags else "",
                 "loaded": loaded(url=self.url), "models": tags,
                 "order_permission": False, "paper_only": True}
 

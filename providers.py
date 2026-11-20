@@ -273,7 +273,7 @@ def chat_completion(config: ProviderConfig, messages: list[dict], *, max_tokens:
             # Kilo free endpoints otherwise return only the thinking trace.
             body["reasoning_effort"] = "none"
         elif (_loopback(host) and (config.preset == "ollama" or endpoint_url.port == 11434)
-              and config.model.startswith(("qwen3:", "qwen3.5:")) and max_tokens <= 128):
+              and config.model.startswith(("qwen3:", "qwen3.5:", "spreadwerk-qwen")) and max_tokens <= 128):
             body["reasoning_effort"] = "none"
         elif _loopback(host) and config.model == "nvidia/nemotron-3-nano-4b":
             body.update(max_tokens=min(max_tokens, 192), temperature=0,

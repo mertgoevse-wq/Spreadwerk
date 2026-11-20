@@ -1,11 +1,11 @@
 {
- "generated_at": "2026-11-20T13:47:57+00:00",
+ "generated_at": "2026-11-20T18:01:16+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 126,
-  "imports": 206,
-  "endpoints": 37,
-  "tests": 49,
+  "modules": 131,
+  "imports": 225,
+  "endpoints": 41,
+  "tests": 50,
   "docs": 17
  },
  "nodes": [
@@ -105,7 +105,7 @@
   {
    "id": "app.py",
    "kind": "module",
-   "lines": 1818,
+   "lines": 1859,
    "functions": [
     "numeric",
     "ai_config",
@@ -386,6 +386,36 @@
    ]
   },
   {
+   "id": "finbert_provider_sync.py",
+   "kind": "module",
+   "lines": 379,
+   "functions": [
+    "_extract_json_array",
+    "_select_news_providers",
+    "collect_provider_headlines",
+    "_historical_reaction_templates",
+    "enrich_reaction_corpus_via_provider"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "datetime",
+    "hashlib",
+    "json",
+    "math",
+    "pathlib",
+    "re",
+    "tempfile",
+    "time",
+    "typing",
+    "news_feed",
+    "news_labels",
+    "provider_registry",
+    "providers",
+    "sentiment_worker"
+   ]
+  },
+  {
    "id": "http_retry.py",
    "kind": "module",
    "lines": 20,
@@ -468,7 +498,7 @@
   {
    "id": "local_ai.py",
    "kind": "module",
-   "lines": 276,
+   "lines": 280,
    "functions": [
     "base_url",
     "executable",
@@ -770,7 +800,7 @@
   {
    "id": "model_services.py",
    "kind": "module",
-   "lines": 835,
+   "lines": 1081,
    "functions": [
     "ml_python"
    ],
@@ -1163,6 +1193,47 @@
     "decimal",
     "pathlib",
     "arbitrage"
+   ]
+  },
+  {
+   "id": "qwen_trainer.py",
+   "kind": "module",
+   "lines": 1082,
+   "functions": [
+    "utc_now",
+    "_safe_float",
+    "_safe_int",
+    "_read_json",
+    "_read_json_list",
+    "_read_jsonl",
+    "_select_base_qwen_model",
+    "_read_swarm_summary",
+    "collect_local_corpus",
+    "_fit_offline_decision_calibrator",
+    "_build_qwen_system_prompt",
+    "_select_few_shot_messages",
+    "_create_ollama_adapted_model",
+    "_probe_adapted_model",
+    "bind_ollama_qwen_profile",
+    "_append_qwen_training_ledger",
+    "train_local_qwen",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "datetime",
+    "hashlib",
+    "json",
+    "math",
+    "pathlib",
+    "sqlite3",
+    "time",
+    "typing",
+    "urllib",
+    "local_ai",
+    "provider_registry"
    ]
   },
   {
@@ -2298,6 +2369,28 @@
    ]
   },
   {
+   "id": "tests/test_qwen_and_finbert_sync.py",
+   "kind": "module",
+   "lines": 166,
+   "functions": [],
+   "classes": [
+    "QwenAndFinbertSyncTests"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "pathlib",
+    "tempfile",
+    "unittest",
+    "unittest.mock",
+    "app",
+    "finbert_provider_sync",
+    "provider_registry",
+    "qwen_trainer",
+    "sentiment_worker"
+   ]
+  },
+  {
    "id": "tests/test_regime.py",
    "kind": "module",
    "lines": 40,
@@ -2750,6 +2843,55 @@
    ]
   },
   {
+   "id": "tools/train_all_models.py",
+   "kind": "module",
+   "lines": 595,
+   "functions": [
+    "utc_now",
+    "_stream_command",
+    "_run_finbert_step",
+    "_run_strategy_lab_step",
+    "_run_orderbook_step",
+    "_run_trainer_review_step",
+    "train_all_models",
+    "main"
+   ],
+   "classes": [
+    "SuiteState"
+   ],
+   "imports": [
+    "__future__",
+    "argparse",
+    "datetime",
+    "json",
+    "pathlib",
+    "subprocess",
+    "sys",
+    "tempfile",
+    "time",
+    "typing",
+    "finbert_provider_sync",
+    "model_advisor",
+    "model_services",
+    "news_feed",
+    "provider_registry",
+    "qwen_trainer"
+   ]
+  },
+  {
+   "id": "tools/train_local_qwen.py",
+   "kind": "module",
+   "lines": 16,
+   "functions": [],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "pathlib",
+    "sys",
+    "qwen_trainer"
+   ]
+  },
+  {
    "id": "tools/transcript_fallback.py",
    "kind": "module",
    "lines": 93,
@@ -3036,6 +3178,31 @@
    "kind": "import"
   },
   {
+   "from": "finbert_provider_sync",
+   "to": "news_feed",
+   "kind": "import"
+  },
+  {
+   "from": "finbert_provider_sync",
+   "to": "news_labels",
+   "kind": "import"
+  },
+  {
+   "from": "finbert_provider_sync",
+   "to": "provider_registry",
+   "kind": "import"
+  },
+  {
+   "from": "finbert_provider_sync",
+   "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "finbert_provider_sync",
+   "to": "sentiment_worker",
+   "kind": "import"
+  },
+  {
    "from": "lifecycle",
    "to": "research_staging",
    "kind": "import"
@@ -3238,6 +3405,16 @@
   {
    "from": "qualification",
    "to": "arbitrage",
+   "kind": "import"
+  },
+  {
+   "from": "qwen_trainer",
+   "to": "local_ai",
+   "kind": "import"
+  },
+  {
+   "from": "qwen_trainer",
+   "to": "provider_registry",
    "kind": "import"
   },
   {
@@ -3661,6 +3838,31 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_qwen_and_finbert_sync",
+   "to": "app",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_qwen_and_finbert_sync",
+   "to": "finbert_provider_sync",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_qwen_and_finbert_sync",
+   "to": "provider_registry",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_qwen_and_finbert_sync",
+   "to": "qwen_trainer",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_qwen_and_finbert_sync",
+   "to": "sentiment_worker",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_regime",
    "to": "regime",
    "kind": "import"
@@ -3856,6 +4058,41 @@
    "kind": "import"
   },
   {
+   "from": "tools/train_all_models",
+   "to": "finbert_provider_sync",
+   "kind": "import"
+  },
+  {
+   "from": "tools/train_all_models",
+   "to": "model_advisor",
+   "kind": "import"
+  },
+  {
+   "from": "tools/train_all_models",
+   "to": "model_services",
+   "kind": "import"
+  },
+  {
+   "from": "tools/train_all_models",
+   "to": "news_feed",
+   "kind": "import"
+  },
+  {
+   "from": "tools/train_all_models",
+   "to": "provider_registry",
+   "kind": "import"
+  },
+  {
+   "from": "tools/train_all_models",
+   "to": "qwen_trainer",
+   "kind": "import"
+  },
+  {
+   "from": "tools/train_local_qwen",
+   "to": "qwen_trainer",
+   "kind": "import"
+  },
+  {
    "from": "tools/walk_forward_all",
    "to": "model_data",
    "kind": "import"
@@ -3921,12 +4158,16 @@
   "/api/run",
   "/api/sentiment",
   "/api/sentiment/news",
+  "/api/sentiment/refresh",
+  "/api/sentiment/train",
   "/api/state",
   "/api/strategy",
   "/api/strategy/cancel",
   "/api/strategy/coach",
+  "/api/strategy/qwen",
   "/api/strategy/report",
   "/api/swarm",
+  "/api/training/suite",
   "/api/universe",
   "/api/universe/broad"
  ],
@@ -3969,6 +4210,7 @@
   "tests/test_provider_registry.py",
   "tests/test_providers.py",
   "tests/test_qualification.py",
+  "tests/test_qwen_and_finbert_sync.py",
   "tests/test_regime.py",
   "tests/test_research.py",
   "tests/test_respan_bridge.py",

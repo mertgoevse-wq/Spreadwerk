@@ -63,6 +63,13 @@ class ModelServices:
         self._history_seq = 0
         self.history = {"status": "idle", "ledger": []}
         self.sentiment = {"status": "idle"}
+        self.qwen = {"status": "idle"}
+        self.qwen_thread = None
+        self.suite = {"status": "idle", "percent": 0}
+        self.suite_proc = None
+        self.suite_thread = None
+        self.suite_state_path = self.output / "train_all_state.json"
+        self._last_provider_news_poll = 0.0
         self.news = deque(maxlen=32)
         self.news_thread = None
         self.news_busy = False
@@ -244,6 +251,7 @@ class ModelServices:
         report = self._read_json("crypto_daily.json")
         experimental = self._read_json("experimental-both.json")
         orderbook = self._read_json("crypto_orderbook_1m.json")
+        qwen_report = self._read_json("qwen_training_report.json")
         if report is not None:
             self.history["report"] = report
             self.history["status"] = "complete"
@@ -253,6 +261,16 @@ class ModelServices:
             self.history["experimental"] = experimental
         if orderbook is not None:
             self.history["orderbook"] = orderbook
+        if qwen_report is not None and self.qwen.get("status") != "running":
+            self.qwen = qwen_report
+        finbert_val = self.output / "finbert-local" / "validation.json"
+        if finbert_val.is_file() and self.sentiment.get("status") == "idle":
+            try:
+                manifest = json.loads(finbert_val.read_text(encoding="utf-8"))
+                if isinstance(manifest, dict):
+                    self.sentiment = {"status": "complete", "mode": "fine_tune", "manifest": manifest}
+            except (OSError, ValueError):
+                pass
         self.history["ledger"] = self._read_ledger(10)
 
     def start(self):
@@ -576,7 +594,9 @@ class ModelServices:
             history = dict(self.history)
             sentiment = dict(self.sentiment)
             sentiment["news"] = self._news_status(time.time())
-        return {"history": history, "live": live, "sentiment": sentiment}
+            qwen = dict(self.qwen)
+            suite = self.suite_snapshot()
+        return {"history": history, "live": live, "sentiment": sentiment, "qwen": qwen, "suite": suite}
 
     def _news_status(self, now):
         paused = self.news_paused.is_set()
@@ -613,9 +633,33 @@ class ModelServices:
             self._maybe_finetune_finbert()
             self.news_wake.wait(NEWS_POLL_SECONDS)
 
-    def _poll_news(self, feeds, pending):
+    def _poll_news(self, feeds, pending, *, include_providers=False):
         stories, sources = feeds.collect(now=time.time(), cancelled=self._news_cancelled)
         now = time.time()
+        should_poll_providers = include_providers or (
+            isinstance(feeds, NewsFeeds)
+            and (self.data_dir / "provider_profiles.json").is_file()
+            and (now - self._last_provider_news_poll >= 300.0)
+        )
+        if should_poll_providers and not self._news_cancelled():
+            self._last_provider_news_poll = now
+            try:
+                from finbert_provider_sync import collect_provider_headlines
+
+                with self.lock:
+                    prices_snap = dict(self.last_prices)
+                provider_stories, provider_sources = collect_provider_headlines(
+                    self.data_dir,
+                    now=now,
+                    last_prices=prices_snap,
+                    recent_titles=tuple(item.text for item in stories),
+                )
+                if provider_stories:
+                    stories = tuple(stories) + tuple(provider_stories)
+                if provider_sources:
+                    sources = {**sources, **provider_sources}
+            except Exception:
+                pass
         self._resolve_reactions(now)
         with self.lock:
             self.news_view.update(sources=sources, checked_at=now)
@@ -810,6 +854,208 @@ class ModelServices:
             with self.lock:
                 self.sentiment_proc = None
 
+    def request_qwen_training(self, *, role="fast_decision", base_model="", run_probe=False, blocking=False):
+        """Train and bind the local Ollama Qwen model offline from Spreadwerk's local data."""
+        with self.lock:
+            if self.stopped.is_set() or self.qwen.get("status") == "running":
+                return False
+            self.qwen = {
+                "status": "running",
+                "offline_mode": True,
+                "assigned_role": role,
+                "message": "Lokales Qwen-Modell wird offline auf Spreadwerk-Daten trainiert…",
+            }
+        if blocking:
+            self._run_qwen_training(role=role, base_model=base_model, run_probe=run_probe)
+            return True
+        with self.lock:
+            self.qwen_thread = Thread(
+                target=self._run_qwen_training,
+                kwargs={"role": role, "base_model": base_model, "run_probe": run_probe},
+                daemon=True,
+                name="ml-qwen-offline",
+            )
+            self.qwen_thread.start()
+        return True
+
+    def _run_qwen_training(self, *, role="fast_decision", base_model="", run_probe=False):
+        try:
+            from qwen_trainer import train_local_qwen
+
+            report = train_local_qwen(
+                self.data_dir,
+                role=role,
+                base_model=base_model,
+                run_probe=run_probe,
+            )
+            with self.lock:
+                self.qwen = report
+                self.history["ledger"] = self._read_ledger(10)
+        except Exception as exc:
+            with self.lock:
+                self.qwen = {
+                    "status": "error",
+                    "offline_mode": True,
+                    "message": f"Offline-Qwen-Training fehlgeschlagen: {str(exc)[:240]}",
+                }
+
+    def request_suite_training(self, *, scope="core"):
+        """Starts the full model suite (FinBERT, LightGBM, LSTM, PPO, orderbook, Qwen, review)."""
+        if scope not in VALID_SCOPES:
+            return False
+        with self.lock:
+            if self.stopped.is_set():
+                return False
+            if self.suite_proc is not None and self.suite_proc.poll() is None:
+                return False
+            self.output.mkdir(parents=True, exist_ok=True)
+            labels = (
+                ("finbert", "FinBERT · RSS + KI-News + CPU-Fine-Tuning"),
+                ("lightgbm", "LightGBM · Walk-Forward"),
+                ("lstm", "PyTorch LSTM + scikit-learn"),
+                ("ppo", "FinRL / PPO"),
+                ("orderbook", "Orderbuch-Mikrostruktur 1m"),
+                ("qwen", "Qwen Lokal · Ollama-Adaption"),
+                ("review", "KI-Trainer-Review"),
+            )
+            initial = {
+                "status": "running",
+                "percent": 0,
+                "step": "",
+                "step_index": 0,
+                "steps_total": len(labels),
+                "message": "Trainings-Suite wird gestartet.",
+                "models": [
+                    {"key": key, "label": label, "status": "pending", "detail": ""}
+                    for key, label in labels
+                ],
+                "mode": "PAPER_ONLY",
+            }
+            try:
+                self.suite_state_path.write_text(json.dumps(initial), encoding="utf-8")
+            except OSError:
+                pass
+            self.suite = initial
+            log_path = self.output / "train_all.log"
+            cmd = [
+                ml_python(), "-X", "utf8", "-u", str(ROOT / "tools" / "train_all_models.py"),
+                "--data-dir", str(self.data_dir), "--scope", scope,
+                "--state-file", str(self.suite_state_path),
+            ]
+            try:
+                log = log_path.open("ab")
+                log.write(f"\n=== Suite {datetime.now(UTC).isoformat()} scope={scope} ===\n".encode("utf-8"))
+                creation = 0x00000200 if os.name == "nt" else 0
+                self.suite_proc = subprocess.Popen(
+                    cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, creationflags=creation,
+                )
+            except OSError as exc:
+                self.suite = {"status": "error", "percent": 0, "message": f"Suite konnte nicht starten: {exc}"}
+                return False
+            finally:
+                with suppress(Exception):
+                    log.close()
+            self.suite_thread = Thread(target=self._wait_suite, daemon=True, name="ml-suite")
+            self.suite_thread.start()
+        return True
+
+    def _wait_suite(self):
+        process = self.suite_proc
+        if process is None:
+            return
+        code = process.poll()
+        while code is None and not self.stopped.is_set():
+            time.sleep(1.0)
+            code = process.poll()
+        if process.poll() is None:
+            self._terminate(process)
+            code = process.poll()
+        state = self._read_suite_state()
+        status = str(state.get("status") or "")
+        if self.stopped.is_set():
+            state = {**state, "status": "stopped", "message": "Trainings-Suite gestoppt."}
+        elif code == 0 and status == "complete":
+            state = {**state, "status": "complete", "percent": 100}
+        else:
+            state = {**state, "status": "error", "message": state.get("message") or f"Suite beendet (Code {code})."}
+        with self.lock:
+            self.suite = state
+            self.suite_proc = None
+
+    def stop_suite(self):
+        process = self.suite_proc
+        if process is None or process.poll() is not None:
+            return False
+        if os.name == "nt":
+            with suppress(OSError, subprocess.SubprocessError):
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                               capture_output=True, timeout=20)
+        else:
+            self._terminate(process)
+        with self.lock:
+            state = self._read_json(self.suite_state_path) or {}
+            self.suite = {**state, "status": "stopped", "message": "Trainings-Suite gestoppt."}
+        return True
+
+    def _read_suite_state(self):
+        for _ in range(3):
+            try:
+                state = json.loads(self.suite_state_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                state = None
+            if isinstance(state, dict) and state:
+                return state
+            time.sleep(0.02)
+        return {}
+
+    def suite_snapshot(self):
+        state = self._read_suite_state()
+        if state:
+            self.suite = state
+        else:
+            state = dict(self.suite or {})
+        process = self.suite_proc
+        if process is not None and process.poll() is None:
+            state = {**state, "status": "running"}
+        return state
+
+    def refresh_news_now(self, *, include_providers=True):
+        """Immediately poll RSS feeds and connected AI providers (e.g. NVIDIA NIM) for fresh headlines."""
+        if self.stopped.is_set():
+            return self._news_status(time.time())
+        pending = {}
+        self._poll_news(NewsFeeds(), pending, include_providers=include_providers)
+        return self._news_status(time.time())
+
+    def request_finbert_provider_training(self, *, use_provider=True, blocking=False):
+        """Fetch latest RSS + provider headlines, enrich causal price-reaction labels, and fine-tune FinBERT."""
+        if self.stopped.is_set():
+            return {"started": False, "reason": "stopped"}
+        try:
+            from finbert_provider_sync import enrich_reaction_corpus_via_provider
+
+            if not self.news_paused.is_set():
+                self._poll_news(NewsFeeds(), {}, include_providers=use_provider)
+            enrichment = enrich_reaction_corpus_via_provider(
+                self.data_dir,
+                min_labels=36,
+                use_provider=use_provider,
+            )
+            with self.lock:
+                self._reaction_labels = self._read_reaction_labels()
+                count = self._reaction_count()
+                labels = list(self._reaction_labels)
+            if blocking:
+                validated, summary = validate_finbert_corpus(labels)
+                with self.lock:
+                    self.sentiment = {"status": "running", "mode": "fine_tune", **summary}
+                self._finbert_finetune(validated, count)
+                return {"started": True, "enrichment": {k: v for k, v in enrichment.items() if k != "items"}}
+            started = self.request_finbert_finetune(labels, reaction_count=count)
+            return {"started": started, "enrichment": {k: v for k, v in enrichment.items() if k != "items"}}
+        except Exception as exc:
+            return {"started": False, "error": str(exc)[:240]}
+
     @staticmethod
     def _terminate(process):
         if process is not None and process.poll() is None:
@@ -823,8 +1069,8 @@ class ModelServices:
         self.stopped.set()
         self.news_wake.set()
         with self.lock:
-            children = self.train_proc, self.live_proc, self.sentiment_proc
-            threads = self.train_thread, self.live_thread, self.sentiment_thread, self.news_thread
+            children = self.train_proc, self.live_proc, self.sentiment_proc, self.suite_proc
+            threads = self.train_thread, self.live_thread, self.sentiment_thread, self.news_thread, self.qwen_thread
             if self._reaction_state_dirty:
                 self._write_reaction_state()
         for child in children:

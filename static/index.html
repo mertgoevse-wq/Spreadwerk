@@ -29,9 +29,15 @@
                 <a href="#overview" aria-current="location">Übersicht</a>
                 <a href="#markets">Märkte</a>
                 <a href="#strategy">Training</a>
-                <a href="#providers">Anbieter</a>
+                <a href="#analysis">Labor</a>
             </nav>
             <div class="header-status">
+                <div class="train-dock" id="train-dock" hidden aria-live="polite">
+                    <span class="train-dock-dot" aria-hidden="true"></span>
+                    <span id="train-dock-phase">Training</span>
+                    <progress id="train-dock-meter" max="100" value="0" aria-label="Gesamtfortschritt des Trainings"></progress>
+                    <b id="train-dock-percent">0 %</b>
+                </div>
                 <span class="feed-status" id="feed-status" data-tone="muted">Verbinde …</span>
                 <time id="clock" aria-label="Lokale Uhrzeit">––:––:––</time>
             </div>
@@ -53,7 +59,7 @@
     </div>
 
     <main class="shell workspace">
-        <section id="overview" class="terminal" aria-labelledby="overview-title">
+        <section id="overview" class="terminal view-active" data-view="overview" aria-labelledby="overview-title">
             <div class="terminal-head">
                 <div class="terminal-title">
                     <span class="mode-label">PAPER ONLY</span>
@@ -139,7 +145,7 @@
             </details>
         </section>
 
-        <section class="top-grid" aria-label="Kurschart und Börsen">
+        <section class="top-grid view-active" data-view="overview" aria-label="Kurschart und Börsen">
             <article class="panel chart-panel" aria-labelledby="chart-title">
                 <div class="panel-head chart-head">
                     <div>
@@ -206,7 +212,7 @@
             </article>
         </section>
 
-        <section id="markets" class="market-section" aria-labelledby="markets-title">
+        <section id="markets" class="market-section" data-view="markets" aria-labelledby="markets-title">
             <div class="section-title">
                 <h2 id="markets-title">Marktvergleich</h2>
                 <span id="market-updated">Warte auf Marktdaten</span>
@@ -282,7 +288,7 @@
             </article>
         </section>
 
-        <section id="analysis" class="analysis-section" aria-labelledby="analysis-title">
+        <section id="analysis" class="analysis-section" data-view="lab" aria-labelledby="analysis-title">
             <div class="section-title"><h2 id="analysis-title">Analyse</h2></div>
             <div class="market-grid">
                 <article class="panel tool-panel" aria-labelledby="research-title">
@@ -334,7 +340,7 @@
                 </article>
             </div>
         </section>
-        <section id="strategy" class="analysis-section" aria-labelledby="strategy-title">
+        <section id="strategy" class="analysis-section" data-view="training" aria-labelledby="strategy-title">
             <div class="section-title">
                 <h2 id="strategy-title">Training</h2>
                 <span>Ein Klick · alle Modelle</span>
@@ -356,6 +362,21 @@
                         <progress id="strategy-meter" max="100" aria-label="Fortschritt des KI-Modelltrainings"></progress>
                         <p id="strategy-progress-detail" class="status-copy"></p>
                     </div>
+                    <section class="suite-panel" id="suite-panel" aria-labelledby="suite-title">
+                        <div class="suite-head">
+                            <div>
+                                <h4 id="suite-title">Trainings-Suite</h4>
+                                <p>FinBERT · LightGBM · LSTM · PPO · Orderbuch · Qwen</p>
+                            </div>
+                            <span class="pill" id="suite-status" data-tone="muted">Bereit</span>
+                        </div>
+                        <div class="suite-meter-row">
+                            <progress id="suite-meter" max="100" value="0" aria-label="Gesamtfortschritt der Trainings-Suite"></progress>
+                            <b id="suite-percent">0 %</b>
+                        </div>
+                        <p id="suite-message" class="status-copy" role="status">Noch kein Lauf in dieser Sitzung.</p>
+                        <ul class="suite-models" id="suite-models" aria-label="Status der einzelnen Modelle"></ul>
+                    </section>
                     <p id="strategy-cleanup" class="cleanup-badge status-copy" data-tone="muted" hidden></p>
 
                     <section class="basket-summary" id="basket-summary" aria-labelledby="basket-title" hidden>
@@ -363,6 +384,19 @@
                         <p class="status-copy" id="basket-period"></p>
                         <dl id="basket-metrics" class="tool-report"></dl>
                     </section>
+
+                    <div class="tool-actions" id="strategy-oneclick-actions">
+                        <button class="button primary" type="button" id="suite-start">Alle Modelle trainieren</button>
+                        <button class="button secondary" type="button" id="suite-stop" hidden>Training stoppen</button>
+                    </div>
+                    <details class="suite-manual">
+                        <summary>Einzelne Schritte</summary>
+                        <div class="tool-actions">
+                            <button class="button secondary" type="button" id="qwen-train-button">Qwen lokal trainieren</button>
+                            <button class="button secondary" type="button" id="finbert-train-button">FinBERT Live-News &amp; Training</button>
+                            <button class="button secondary" type="button" id="strategy-train-all-button">Komplette Suite starten</button>
+                        </div>
+                    </details>
 
                     <details class="training-details" open>
                     <summary>Modelle, Ergebnisse &amp; erweiterte Tests</summary>
@@ -427,9 +461,22 @@
                                 </div>
                                 <span class="pill" id="ml-finbert-pill" data-tone="muted">Bereit</span>
                             </div>
-                            <p class="ml-card-desc"><code>ProsusAI/finbert</code> · 440 MB CPU-Finanztext-KI</p>
+                            <p class="ml-card-desc"><code>ProsusAI/finbert</code> · 440 MB CPU-Finanztext-KI + NVIDIA NIM Live-News</p>
                             <p class="ml-card-metric" id="ml-finbert-metric">Lokal auf der CPU bereit für Schlagzeilen.</p>
                             <p class="ml-card-sub" id="ml-finbert-sub">Zeitgestempeltes Fine-Tuning &amp; 1h-Halbwertszeit</p>
+                        </article>
+
+                        <article class="ml-card" data-model="qwen">
+                            <div class="ml-card-head">
+                                <div>
+                                    <span class="ml-card-tag">Ollama · Offline-LLM</span>
+                                    <h4>Qwen Lokal (Offline)</h4>
+                                </div>
+                                <span class="pill" id="ml-qwen-pill" data-tone="muted">Bereit</span>
+                            </div>
+                            <p class="ml-card-desc"><code>spreadwerk-qwen</code> aus <code>qwen3:4b-instruct</code> · Rolle: Live-Entscheider</p>
+                            <p class="ml-card-metric" id="ml-qwen-metric">Bereit für Offline-Training anhand gesammelter Spreadwerk-Daten.</p>
+                            <p class="ml-card-sub" id="ml-qwen-sub">100 % offline über Ollama trainierbar · 0 € API-Kosten</p>
                         </article>
                     </div>
 
@@ -530,7 +577,7 @@
                 </div>
             </article>
         </section>
-        <section id="qualification" class="analysis-section" aria-labelledby="qualification-title">
+        <section id="qualification" class="analysis-section" data-view="lab" aria-labelledby="qualification-title">
             <div class="section-title"><h2 id="qualification-title">Prüfkonto</h2><span>25 € · getrennt</span></div>
             <article class="panel tool-panel">
                 <div class="panel-head">
@@ -544,7 +591,7 @@
                 </div>
             </article>
         </section>
-        <section id="capital" class="analysis-section" aria-labelledby="capital-title">
+        <section id="capital" class="analysis-section" data-view="lab" aria-labelledby="capital-title">
             <div class="section-title">
                 <h2 id="capital-title">Kapital &amp; Schutz</h2>
                 <span>Strikt PAPER_ONLY</span>
@@ -634,7 +681,7 @@
                 </article>
             </div>
         </section>
-        <section id="providers" class="analysis-section" aria-labelledby="providers-title">
+        <section id="providers" class="analysis-section" data-view="lab" aria-labelledby="providers-title">
             <div class="section-title"><h2 id="providers-title">KI-Anbieter</h2><span id="provider-session">Verbindungen</span></div>
             <div id="provider-roles-bar" class="panel provider-roles-bar" aria-label="Rollenverteilung der KI-Anbieter">
                 <div class="role-slot" data-role="fast_decision">
