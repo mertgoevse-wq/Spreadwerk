@@ -19,7 +19,7 @@ class _Child:
         yield json.dumps({"type": "progress", "phase": "complete", "percent": 100}) + "\n"
         raise AssertionError("stdout was read past the complete event")
 
-    def wait(self):
+    def wait(self, timeout=None):
         return 0
 
     def poll(self):
@@ -30,6 +30,34 @@ class _Child:
 
     def kill(self):
         pass
+
+
+class _EmptyPipe:
+    def __init__(self):
+        self._lines = iter(())
+
+    def __iter__(self):
+        return self._lines
+
+    def close(self):
+        pass
+
+
+class _EmptyChild(_Child):
+    def __init__(self):
+        self.stdout = _EmptyPipe()
+
+
+class HistoryFailureTests(unittest.TestCase):
+    def test_unexpected_reader_error_marks_the_run_as_failed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            services = ModelServices(Path(folder))
+            services.output.mkdir(parents=True, exist_ok=True)
+            with patch.object(services, "_spawn", return_value=_EmptyChild()), \
+                    patch.object(services, "_read_report", side_effect=RuntimeError("kaputt")):
+                services._history(scope="core", all_models=False)
+            self.assertEqual(services.history["status"], "error")
+            self.assertIn("kaputt", services.history["message"])
 
 
 class HistoryCompletionTests(unittest.TestCase):

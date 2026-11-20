@@ -140,3 +140,60 @@ Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\User
   Vorschau-Datenbank, doppelte Backup-Sätze und alle `__pycache__`-Ordner sind
   entfernt. `data` sank von 858 MB auf 223 MB; `data/models` (141 MB) bleibt,
   weil die Trainingsläufe ihre Artefakte selbst bereinigen.
+
+## Hängender Trainingsjob behoben (20. November 2026)
+
+- **Symptom:** Der `everything`-Zyklus `5aa0ce4f15ee4a69afac2c2827ab3329` blieb nach dem
+  Vollhistorie-Lauf (847 Märkte; Bericht und Ledger-Eintrag um 06:57 geschrieben) über
+  sieben Stunden bei `train` auf 95 % mit „cleanup läuft.“ stehen. `GET /api/autopilot`
+  meldete weiter `RUNNING`, `/api/state` lieferte `strategy.history.status = "running"`,
+  obwohl kein `strategy_lab.py`-Prozess mehr existierte (`py-spy dump`: kein
+  `ml-study`-Thread mehr).
+- **Ursache:** Der Lesethread in `ModelServices._history` fing nur `OSError`. Jede andere
+  Ausnahme beendete den Thread, ohne den Status zu setzen — auf Windows genügt dafür ein
+  `UnicodeDecodeError`, weil das Kind seine Pipe in der ANSI-Codepage beschreibt, der
+  Elternprozess aber UTF-8 liest. `Autopilot._wait_models` wartete auf genau diesen Status
+  und lief bis zum `EVERYTHING_TIMEOUT` von 72 h weiter.
+- **Fix:** `_start_child` startet die Kinder mit `-X utf8` und liest ihre Pipes mit
+  `errors="replace"`. Nach dem `complete`-Ereignis wartet `_history` höchstens 90 s und
+  beendet einen hängenden Prozess (Bericht und Ledger sind dann bereits geschrieben).
+  Unerwartete Ausnahmen setzen `status="error"` samt Meldung, statt den Lauf als `running`
+  zurückzulassen. `history_worker_alive()` und die Prüfung in `_wait_models` lassen einen
+  Job sofort fehlschlagen, wenn kein Thread mehr läuft.
+- **Tests:** `test_history_completion` prüft den Abbruch nach `complete` und den
+  Fehlerstatus bei einer Ausnahme, `test_autopilot` den toten Worker. Volle Suite:
+  306 Tests grün (2 übersprungen).
+- **Betrieb nach dem Fix:** Zyklus kontrolliert abgebrochen (`train` `CANCELLED`, übrige
+  Jobs `Zyklus abgebrochen`), Dienst auf Port `8766` mit Datenordner `data` um 13:38 neu
+  gestartet. `/api/providers` liefert jetzt `gateway.reason` („Keine gateway.toml und kein
+  Provider-Schlüssel in der Umgebung.“). Papier-Ticks (`paper_live`, 50 Positionen) und der
+  Haupt-Papierloop laufen wieder; die Pipeline ist bewusst untätig. Der gültige
+  Trainingsbericht (847 Märkte, `qualified=false`) bleibt unter
+  `data/models/crypto_daily.json` und im Ledger erhalten.
+
+## Weiterarbeiten mit Codex (Stand 20. November 2026)
+
+- **Repo:** Branch `main`, Arbeitsbaum nach diesem Commit sauber. Kein Push, kein Deploy;
+  `data/` mit DBs, Ledger, Modellartefakten und Roharchiven bleibt ignoriert und lokal.
+- **Dienst:** `http://127.0.0.1:8766`, Datenordner `data`, gestartet über `Spreadwerk.cmd`.
+  Gesundheitscheck: `GET /api/state` (Modus `PAPER_ONLY`), `GET /api/autopilot` (kein
+  `RUNNING`-Job ohne Fortschritt), `GET /api/providers` (`gateway.reason`).
+- **Aktueller Betrieb:** Haupt-Papierloop und Papier-Ticks (`paper_live`, 100 € Budget,
+  50 geerbte Positionen) laufen; die Pipeline ist untätig. Der letzte gültige
+  Trainingsbericht (847 Märkte, `qualified=false`) liegt in `data/models/crypto_daily.json`;
+  der zugehörige Zyklus wurde kontrolliert abgebrochen (`STOPPED`).
+- **Prüfen:** `./.venv/Scripts/python.exe -m unittest discover -s tests` (306 Tests,
+  2 übersprungen), `node --check static/app.js`, `node --check static/workbench.js`.
+- **Neustart:** Erst `POST /api/strategy/cancel`, dann den Prozess beenden und
+  `Spreadwerk.cmd` starten. Kein zweiter Trainingslauf auf demselben Datenordner;
+  `data/.research-staging/research.lock` gehört zum laufenden Archiv.
+- **Fallstricke:** Provider-Schlüssel und `config.local.toml` bleiben lokal. Das
+  Respan-Gateway bleibt ohne `gateway.toml` und ohne `OPENAI_API_KEY` /
+  `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` aus. Die Vollhistorie über ~1049 Marktschritte
+  dauert rund 10 h; der Autopilot bricht jetzt binnen Sekunden ab, wenn der
+  Trainer-Thread stirbt, statt bis zu 72 h zu warten.
+- **Agenten-Anbindung:** MCP und Agenten-API sind in [OPENCLAW.md](OPENCLAW.md)
+  beschrieben (`openclaw_mcp.py`, `.agents/mcp.json`, `POST /mcp` auf Port 8766).
+- **Nächste Schritte:** [TODO.md](../TODO.md) und [ROADMAP.md](ROADMAP.md). Offen sind
+  u. a. FinBERT-Live-Abnahme (30 Reaktionslabels), Walk-Forward über mehr Märkte und die
+  gebündelte Vorhersage-Schicht (LightGBM + LSTM + PPO + FinBERT), weiterhin nur Papier.

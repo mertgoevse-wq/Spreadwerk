@@ -1,6 +1,7 @@
 """Bounded background workers serving research and live shadow signals."""
 import inspect
 import json
+import logging
 import os
 from collections import deque
 from contextlib import suppress
@@ -23,6 +24,7 @@ from model_features import LIVE_SYMBOLS
 
 
 ROOT = Path(__file__).resolve().parent
+LOG = logging.getLogger("spreadwerk.models")
 VALID_SCOPES = ("core", "all_markets", "orderbook", "full_history")
 VALID_FINBERT_LABELS = frozenset({"positive", "neutral", "negative"})
 FINBERT_TUNE_FILE = "finbert-tune-state.json"
@@ -271,8 +273,13 @@ class ModelServices:
     @staticmethod
     def _start_child(script, *args, **options):
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        return Popen([ml_python(), "-u", str(ROOT / script), *map(str, args)], cwd=ROOT,
-                     text=True, encoding="utf-8", creationflags=flags, **options)
+        # UTF-8 mode makes the child write UTF-8 to the pipes; Windows otherwise uses
+        # the ANSI code page there, so a single umlaut in a progress line aborted the
+        # reading thread with UnicodeDecodeError. ``errors="replace"`` keeps the
+        # reader alive even if a foreign tool writes undecodable bytes.
+        return Popen([ml_python(), "-X", "utf8", "-u", str(ROOT / script), *map(str, args)],
+                     cwd=ROOT, text=True, encoding="utf-8", errors="replace",
+                     creationflags=flags, **options)
 
     def _spawn(self, slot, script, *args, **options):
         with self.lock:
@@ -429,6 +436,11 @@ class ModelServices:
                 self.train_proc = None
         return proc is not None
 
+    def history_worker_alive(self):
+        """True while the training thread can still publish status updates."""
+        thread = self.train_thread
+        return bool(thread is not None and thread.is_alive())
+
     def _history(self, scope="all_markets", all_models=True, live_quotes=(), *, seq=None):
         self.output.mkdir(parents=True, exist_ok=True)
         child = None
@@ -461,6 +473,7 @@ class ModelServices:
                     finally:
                         with suppress(OSError):
                             child.stdin.close()
+                seen_complete = False
                 if child.stdout is not None:
                     for line in child.stdout:
                         log.write(line)
@@ -475,12 +488,23 @@ class ModelServices:
                                 with self.lock:
                                     if self._history_seq == run_seq:
                                         self.history["progress"] = payload
-                                # The complete event is the last progress line. Stop
-                                # reading, but keep the pipe open until the child has
-                                # written its report and exited cleanly.
+                                # The complete event is the last progress line. The
+                                # report and the ledger entry are already written, so
+                                # stop parsing but never block forever on a child that
+                                # keeps the pipe open (or blocks on a full summary).
                                 if payload.get("phase") == "complete":
+                                    seen_complete = True
                                     break
-                result = child.wait()
+                try:
+                    result = child.wait(timeout=90)
+                except TimeoutExpired:
+                    log.write("Modellprozess reagiert nach dem letzten Ereignis nicht; "
+                              "Prozess wird beendet.\n")
+                    log.flush()
+                    self._terminate(child)
+                    with suppress(TimeoutExpired):
+                        child.wait(timeout=10)
+                    result = 0 if seen_complete else -1
                 if child.stdout is not None:
                     with suppress(OSError):
                         child.stdout.close()
@@ -505,6 +529,14 @@ class ModelServices:
             with self.lock:
                 if self._history_seq == run_seq:
                     self.history.update(status="error", message="Python-Modellprozess konnte nicht gestartet werden.")
+        except Exception as exc:
+            # A dying reader thread must never leave the run marked as "running":
+            # the autopilot waits on that status and would spin until its timeout.
+            LOG.exception("Modellprüfung abgebrochen")
+            with self.lock:
+                if self._history_seq == run_seq:
+                    self.history.update(status="error",
+                                        message=f"Modellprüfung abgebrochen: {str(exc)[:300]}")
         finally:
             self._terminate(child)
             with self.lock:

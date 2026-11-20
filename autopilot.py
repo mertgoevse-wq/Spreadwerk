@@ -445,6 +445,12 @@ class Autopilot:
             status = history.get("status")
             if status in (None, "idle", "complete", "error"):
                 return history
+            alive = getattr(self.app.models, "history_worker_alive", None)
+            if callable(alive) and not alive():
+                # Without this the job spins until the (up to 72 h) timeout even
+                # though no thread is left that could ever finish the run.
+                raise RuntimeError("Der Trainingsprozess endete ohne Abschlussstatus; "
+                                   "der Lauf wird als Fehler gewertet.")
             self._check_cancel(job)
             if monotonic() - started > limit:
                 raise RuntimeError("Training hat das Zeitlimit überschritten.")

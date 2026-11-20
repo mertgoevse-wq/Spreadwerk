@@ -93,5 +93,10 @@ Nach größeren Änderungen `python tools/project_graph.py` ausführen und die P
 - [ ] **OmniRoute:** blockiert, weil `STORAGE_ENCRYPTION_KEY` für die vorhandene
       `~/.omniroute/storage.sqlite` fehlt; Schlüssel wiederherstellen, dann Profil
       auf `http://localhost:20128/v1` anlegen.
+- [x] **Hängender Trainingsjob:** `_history` fing nur `OSError`; ein toter Lesethread ließ
+      `history.status` auf `running` und den Autopilot bis zu 72 h warten. Kinder laufen
+      jetzt mit `-X utf8`, Pipes lesen `errors="replace"`, nach `complete` gilt ein 90-s-Limit,
+      unerwartete Fehler setzen `status="error"`, und `_wait_models` bricht bei totem Worker
+      sofort ab. 306 Tests grün.
 - [ ] **Walk-Forward:** 8 Märkte, 0 qualifiziert; nächster Schritt sind mehr
       Märkte und ein Vergleich der Faltungen gegen die Kostenstressstufe.

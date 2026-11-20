@@ -408,9 +408,8 @@ class AutopilotApiTests(unittest.TestCase):
             fake_train.stdout = io.StringIO("")
 
             def fake_wait(timeout=None):
-                if timeout is None:
-                    services3.train_proc = fake_train
-                    services3.cancel_history()
+                services3.train_proc = fake_train
+                services3.cancel_history()
                 return -15
 
             fake_train.wait.side_effect = fake_wait

@@ -46,6 +46,9 @@ class FakeModels:
         self.history.update(status="idle", message="Training abgebrochen.")
         return True
 
+    def history_worker_alive(self):
+        return True
+
 
 class FakeAccount:
     def snapshot(self):
@@ -223,6 +226,12 @@ class AutopilotTests(TestCase):
         self.assertEqual(started, [("full_history", True)])
         self.assertEqual(result["scope"], "full_history")
         self.assertEqual(result["requested_scope"], "everything")
+
+    def test_dead_training_worker_fails_the_job_instead_of_waiting_for_the_timeout(self):
+        self.app.models.history = {"status": "running", "progress": {"percent": 95}}
+        self.app.models.history_worker_alive = lambda: False
+        with self.assertRaises(RuntimeError):
+            self.autopilot._wait_models({"id": "stalled", "cycle_id": "stalled"})
 
     def test_snapshot_strips_job_results_while_keeping_db_and_report(self):
         self.autopilot.enable(scope="core", all_models=False, continuous=False)
