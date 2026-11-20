@@ -720,17 +720,16 @@ function renderAutopilot() {
     button.disabled = busy || !connected;
     setText("autopilot-button-label", training ? "Training stoppen" : "Alles trainieren");
     const statusLabels = { READY: "Abgeschlossen", FAILED: "Fehlgeschlagen", STOPPED: "Gestoppt" };
-    if (suiteRunning) {
-        present("autopilot-status", "Training aktiv", "warn");
-    } else if (["complete", "stopped", "error"].includes(suite.status)) {
-        const suiteLabel = suite.status === "complete" ? "Letzter Lauf abgeschlossen"
-            : suite.status === "stopped" ? "Letzter Lauf gestoppt" : "Letzter Lauf fehlgeschlagen";
-        present("autopilot-status", suiteLabel,
-            suite.status === "complete" ? "good" : suite.status === "stopped" ? "muted" : "bad");
-    }
-    const statusText = autopilot.paused ? "Pausiert" : waitingForData ? "Wartet auf Marktdaten"
+    const suiteStatus = ["complete", "stopped", "error"].includes(suite.status) ? suite.status : "";
+    const suiteStatusText = suiteStatus === "complete" ? "Letzter Lauf abgeschlossen"
+        : suiteStatus === "stopped" ? "Letzter Lauf gestoppt" : "Letzter Lauf fehlgeschlagen";
+    const statusText = suiteRunning ? "Training aktiv" : suiteStatus ? suiteStatusText
+        : autopilot.paused ? "Pausiert" : waitingForData ? "Wartet auf Marktdaten"
         : next && enabled ? "Automatik aktiv" : training ? "Training aktiv" : statusLabels[cycleState] || "Bereit";
-    present("autopilot-status", statusText, toneForAutopilot(cycleState, training));
+    const statusTone = suiteRunning ? "warn" : suiteStatus === "complete" ? "good"
+        : suiteStatus === "stopped" ? "muted" : suiteStatus === "error" ? "bad"
+        : toneForAutopilot(cycleState, training);
+    present("autopilot-status", statusText, statusTone);
     setText("drawdown", Number.isFinite(account.max_drawdown_pct) ? decimal.format(account.max_drawdown_pct) + " %" : "–");
     setText("hero-trades", Number.isFinite(account.trade_count) ? decimal.format(account.trade_count) : "–");
     setText("active-markets", Number.isFinite(universe.active_markets) ? decimal.format(universe.active_markets) : "–");
@@ -765,7 +764,9 @@ function renderAutopilot() {
     };
     const modelProgress = history.progress || {};
     const trainingMessage = historyRunning && historyPhases[modelProgress.phase];
-    const message = (suite.message && ["running", "complete", "stopped", "error"].includes(suite.status))
+    const suiteMessage = suite.message && ["running", "complete", "stopped", "error"].includes(suite.status)
+        ? suite.message : "";
+    const message = suiteMessage
         || (trainingMessage && [trainingMessage, modelProgress.current_market].filter(Boolean).join(" · "))
         || current.message || (historyRunning && history.message)
         || (autopilot.archive_running && state.research?.message)
