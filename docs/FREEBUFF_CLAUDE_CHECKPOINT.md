@@ -1,5 +1,7 @@
 # Speicherstand für Freebuff und Claude – 20.11.2026
 
+> **Nachtrag (20.11.2026, abends):** Der Stand unten ist überholt. Freebuff hat die vier offenen Punkte bearbeitet und in Commit `75152c2` dokumentiert; Details, Messwerte und der nächste Befehl stehen im neuen Abschnitt oben in [AGENT_HANDOFF.md](AGENT_HANDOFF.md). Kurz: Papierbudget getrennt und Neustart verifiziert, ein echter begrenzter Trainingslauf `527dbb15de7b` mit ehrlichen Einzelstatus, gemeinsame Entscheidungsschicht plus Benchmark-Harness (noch `INSUFFICIENT_EVIDENCE`, weil Pro-Bar-Signale fehlen), Nachrichtenhistorie nur teilweise (727 Artikel in 3 von 71 Monaten), Nachtraining abgesichert aber nicht automatisch freigeschaltet.
+
 Codex stoppte am vereinbarten Kontingentlimit. Bei der letzten Messung waren 6 % der Wochenquote frei. Es wurden keine neuen Branches oder Worktrees angelegt. Der beobachtete Papierdienst auf Port 8766 und sein Datenordner `data` wurden nicht verändert. Vor einem Neustart Prozess, Datenordner und Archivjob erneut prüfen. In dieser Sitzung wurden keine Tests oder Trainingsläufe abgeschlossen.
 
 `docs/paper-ensemble-test-wip.py.txt` ist ein gesicherter Testentwurf für eine noch nicht implementierte Schnittstelle, kein ausführbarer Test der aktuellen Version. Den zuletzt dokumentierten Betriebsstand beschreibt `docs/AGENT_HANDOFF.md`.

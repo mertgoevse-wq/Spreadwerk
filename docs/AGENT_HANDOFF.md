@@ -1,5 +1,60 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
+## Autonome Stabilisierung: Papierbudget, Trainingsknopf, Entscheidungsschicht (20. November 2026, abends)
+
+**Implementierungs-Commit:** `75152c2` auf `main` („Make the paper budget auditable and the training suite honest“). Kein Push, kein neuer Branch, kein Worktree.
+
+### Was nachweislich funktioniert
+
+- **Papierbudget an der Quelle getrennt.** `paper_live.snapshot()` liefert jetzt `configured_capital_eur`, `start_capital_eur`, `start_capital_source`, `cash_eur`, `reserved_cash_eur`, `positions_eur`, `unpriced_cost_eur`, `equity_eur`, `equity_priced_eur`, `capital_mismatch_eur`, `unpriced_count` und `valuation_complete`. Die Oberfläche zeigt sie in `#paper-capital-strip` (Startkapital konfiguriert / Startkapital Konto / Cash / Reserviert / Positionen / Equity).
+- **Der gemeldete Widerspruch ist erklärt, nicht weggebucht.** Live-Konto (`data/paper-multi-live.db`): konfiguriert **250,00 €**, tatsächlich eingezahlt **99,5323 €** (aus dem eigenen Handelsjournal rekonstruiert, `note=reconstructed_from_trades`), Cash 0,24 €, 42 Positionen, Equity 97,24 €, davon 13 ohne frischen Kurs zu Einstand bewertet. Es gab **keine** Aufstockung, keinen Reset und keine Umbuchung. `fund()` zahlt nur in ein Ledger ohne jede Einzahlung, jeden Trade und jede Position; ein leergehandeltes Konto wird nicht wieder aufgefüllt.
+- **`PaperArbitrage` stockt nicht mehr automatisch auf.** Ein neues Ledger startet direkt mit dem konfigurierten Betrag; ein bestehendes behält seinen tatsächlichen Saldo. `initial_eur`, `configured_capital_eur`, `capital_mismatch_eur` und `funding` weisen beides getrennt aus. Hauptkonto `data/paper.db`: 250 € gebucht (25 + 225 aus der früheren, dokumentierten Aufstockung), konfiguriert 250, Differenz 0.
+- **Neustart verifiziert.** Dienst dreimal neu gestartet (Port 8766, Datenordner `data`); nach Start der Papier-Ticks und erneutem Neustart blieben `start_capital_eur=99.5323` und **genau eine** `funding`-Zeile. API und Browser zeigen dieselben Werte; der Browser-Smoke-Test las `250,00 € / 99,53 € / 0,24 € / 0,00 € / 81,62 € / 97,35 €` und den Hinweis „7 ohne Kurs · zu Einstand“.
+- **Trainingsknopf mit ehrlichen Einzelstatus.** `tools/train_all_models.py` schreibt je Job `trained` / `reused` / `skipped` / `failed` / `probe_failed`, jeweils mit Grund, `run_id`, `artifact_path` und `artifact_hash` in `data/models/train_all_state.json` und `data/models/suite_ledger.jsonl`. Eine prozessübergreifende Sperre `data/models/train_all.lock` (PID + run_id) verhindert Doppelstarts; tote Sperren werden übernommen, die Sperre wird im `finally` freigegeben. Meldet der Zustand `running`, aber die PID lebt nicht, zeigt die API `aborted`.
+- **Bot-Inventar sichtbar.** `bot_inventory.py` listet 12 Bots mit Anpassungsart: 6 mit Suite-Schritt (LightGBM, LSTM, PPO, FinBERT, Orderbuch, Qwen), Strategie-Schwarm als eigene Parameter-Suche, 4 feste Regelwerke (Papier-Ticks, Arbitrage, Berater-Netzwerk, Allokator) und die 5-Gate-Schleuse. Die Training-Ansicht rendert `#suite-bots`; ein Bot ohne Lernverfahren wird nie als „trainiert“ ausgewiesen.
+- **Echter, begrenzter Trainingslauf.** `run_id 527dbb15de7b`, isolierter Ordner `data/train-check-20261120`, Scope `core`, 2 Märkte, 2021-01-01 bis 2026-11-20, Schritte `lightgbm,lstm,ppo`: LightGBM `trained` (`artifact_hash 7797ac38799c585c`), LSTM und PPO `trained` (`119f8eda25426291`), die übrigen vier `skipped` mit „Nicht angefordert.“, Status `complete`, Sperre freigegeben. Ergebnis: **0 von 2 Märkten qualifiziert**, LSTM 25,00 €, PPO 26,03 € bei 4,52 % Drawdown — Backtest im 25-€-Simulator, **kein** ausgeführter Umlauf. Modellschritt 76,56 s.
+- **Gemeinsame Entscheidungsschicht.** `paper_ensemble.py`: drei technische Stimmen, Zwei-Modell-Konsens, Konfliktschwelle 0,7, Risiko zuerst, Abwärtskonsens = Cash, FinBERT ohne Stimme. Die gesicherte Anforderungsskizze `docs/paper-ensemble-test-wip.py.txt` liegt jetzt als `tests/test_paper_ensemble.py` vor und **besteht** (11 Tests).
+- **Fairer Benchmark-Harness.** `tools/ensemble_benchmark.py` vergleicht Ensemble, jedes Einzelmodell und Cash auf denselben Fenstern und Kosten. Ohne gespeicherte Pro-Bar-Signale schreibt er `data/models/ensemble-benchmark.json` mit `insufficient_evidence`, `evidence_gaps: ["no_samples"]` und `promotion_allowed=false` — es wurde kein Vergleich erfunden.
+- **Nachrichtenhistorie wiederaufnehmbar.** `news_history.py` importiert GDELT DOC 2.0 (frei, ohne Schlüssel) mit kanonischer URL-Deduplizierung, `seen_utc`, Lückenbericht und kausalem Gate `articles_known_at()` (nur `seen_utc <= Entscheidungszeit`). Gemessen: **727 Artikel in 3 von 71 Monaten** (2021-01: 243, 2023-01: 239, 2025-01: 245), 65 Monate fehlen, jeder erfolgreiche Monat ist wegen des 250er-Deckels `truncated`. GDELT drosselt härter als dokumentiert (bei 6 s jede zweite Anfrage HTTP 429); mit 10 s und Backoff 25/50 s liefen einzelne Fenster. Ein vollständiger Backfill 2021–2026 ist **nicht** erfolgt.
+- **Nachtraining abgesichert.** `training_governance.py` friert Daten-, Modell- und Config-Hashes ein (`data/models/reference.json`), beurteilt Kandidaten nur mit echten Messwerten (`net_eur`, `max_drawdown_pct`, `trades`), sonst `inconclusive`, und schaltet nie automatisch um. `tools/nightly_train.py` startet begrenzt nur bei neuer Datenversion, Drift ≥ 15 % oder fehlender Referenz und hält 24 h Mindestabstand. Dry-Run im Live-Ordner: `due=true`, Grund „Keine eingefrorene Referenz; erster begrenzter Lauf.“ — bewusst nicht ausgeführt, weil noch kein gemessener Kandidat vorliegt.
+
+### Ausgeführte Befehle und Ergebnisse
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests        # 381 Tests, 2 übersprungen, OK
+node --check static/app.js; node --check static/workbench.js            # OK
+.\.venv\Scripts\python.exe -X utf8 tools\train_all_models.py --data-dir data\train-check-20261120 `
+  --scope core --max-markets 2 --steps lightgbm,lstm,ppo                # run 527dbb15de7b, complete
+.\.venv\Scripts\python.exe -X utf8 news_history.py --data-dir data --start 2021-01-01 `
+  --end 2026-11-19 --report-only                                        # 727 Artikel, 6/71 Monate besucht
+.\.venv\Scripts\python.exe tools\ensemble_benchmark.py             # insufficient_evidence / no_samples
+.\.venv\Scripts\python.exe tools\nightly_train.py --data-dir data --dry-run   # due: erste Referenz
+```
+
+### Betriebszustand
+
+- Dienst läuft headless auf `http://127.0.0.1:8766`, Datenordner `data`, Papier-Ticks aktiv (42 Positionen). Das native Desktop-Fenster wurde für den Neustart beendet; `Spreadwerk.cmd` erkennt den laufenden Dienst über `/api/health` und öffnet dasselbe Ledger, statt einen zweiten Server zu starten.
+- Der letzte Live-Suite-Zustand stammt aus der Zeit vor dem Inventar. Die API ergänzt das Inventar deshalb mit `not_run` / `not_in_suite`, bis der nächste Knopflauf echte Einzelstatus schreibt.
+- Bekannte Altfehler, nicht Teil dieses Commits: Autopilot-Zustand `FAILED` ohne laufenden Job; eine 0-Byte-Datei `data/.research-staging/research.lock` vom 18.11.; einige Papierpositionen ohne frischen Quote (werden jetzt als `unpriced`/`stale` ausgewiesen statt die Equity still zu senken).
+
+### Zwei Wege, und was als Nächstes billig zu validieren ist
+
+- **Eigenhandel (Papier):** Nächstes günstiges Experiment ist ein 30-Tage-Shadow-Replay mit echten Börsenquotes, identischen Kosten und mindestens 30 Trades je Politik, gegen Cash und Passiv. Erfolgskriterium vorab: positiver Nettoertrag nach Gebühren, Spread und Slippage bei nicht höherem Drawdown. Kosten: lokale Rechenzeit, keine Echtgeldorder. Erst danach ist die Frage „Eigenhandel“ überhaupt entscheidbar.
+- **Research-/Monitoring-Produkt:** Nächstes günstiges Experiment sind fünf halbstrukturierte Gespräche mit Zahlungsbereitschaftstest und ein wöchentlicher, aus den vorhandenen Daten erzeugter Bericht (Abdeckung, Modellstatus, Kostenannahmen, keine Signale). Kosten: wenige Stunden, kein neuer Code. Damit lässt sich prüfen, ob jemand für Transparenz statt für Renditeversprechen zahlt.
+- **Keine Gewinnversprechen.** Nach Kosten auf neuen Daten ist Profitabilität weiterhin nicht nachgewiesen.
+
+### Exakter nächster Befehl
+
+Den Knopf einmal vollständig und begrenzt über dieselbe API auslösen, die auch die Oberfläche nutzt (schreibt Live-Artefakte in `data/models` und braucht ~10–20 min):
+
+```powershell
+curl.exe -X POST -H "X-Bot-Request: 1" -H "Content-Type: application/json" `
+  -d '{"action":"start","scope":"core","max_markets":5}' http://127.0.0.1:8766/api/training/suite
+curl.exe http://127.0.0.1:8766/api/training/suite
+```
+
+Danach im Handoff prüfen: je Job Status/Grund/Hash, `data/models/suite_ledger.jsonl`, und ob FinBERT/Qwen/Orderbuch wirklich `trained`/`reused` oder ehrlich `skipped`/`failed` melden.
+
 ## Trainings-Suite, fokussierte Oberfläche und ein Arbeitsbaum (20. November 2026)
 
 - **Ein Arbeitsbaum:** Die vier Antigravity-Worktrees (`swarm-backend-wiring`, `swarm-frontend-ux`, `swarm-quant-ml`, `swarm-quant-swarm`) enthielten keine eigenen Commits mehr (alle `ahead=0` gegenüber `main`) und wurden entfernt. Es bleibt ausschließlich `main` im Projektordner.
