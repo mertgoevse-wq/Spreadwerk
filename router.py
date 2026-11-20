@@ -138,7 +138,8 @@ class TaskRouter:
             found.append((label, config, role))
         if task in ("diagnostics", "fast_analysis"):
             model = os.environ.get("SPREADWERK_LOCAL_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
-            local = ("Ollama · lokal", ProviderConfig.ollama(model, timeout=60), "local")
+            # A cold 4B start on a 15 W CPU needs more than 60 s.
+            local = ("Ollama · lokal", ProviderConfig.ollama(model, timeout=120), "local")
             if (local[1].base_url, local[1].model) not in seen:
                 found.append(local)
         return found

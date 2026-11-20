@@ -11,6 +11,22 @@ Nach größeren Änderungen `python tools/project_graph.py` ausführen und die P
 - [x] Regime-Gate gegen Long-Einstiege im Abwärtstrend + Volatilitäts-Sizing.
 - [x] Projektkarte `docs/PROJECT_GRAPH.json` und `docs/PROJECT_GRAPH.md` erzeugt.
 - [x] Roadmap mit Nutzen/Aufwand-Rangliste: `docs/ROADMAP.md`.
+- [x] **Lokaler Koordinator**: `local_ai.py` steuert Ollama (`qwen3:4b-instruct-2507-q4_K_M`,
+      Q4_K_M), validiert den Plan gegen ein geschlossenes JSON-Schema und hängt die
+      Rollenaufträge an den Rat. Echt verifiziert: gültiger Plan in Deutsch.
+- [x] **OpenClaw-Runtime**: `openclaw_runtime.py` meldet CLI 2026.11.1, Config und
+      Brückenmodelle; echter Prompt über `openclaw/fast` beantwortet. Gateway bleibt
+      bewusst Sache von `openclaw gateway install` (State-Lock).
+- [x] **Multi-Quote live**: `multi_quote_live.py` + `tools/multi_quote_live.py` führen
+      kleine Papier-Tickets aus dem laufenden `/api/state`-Stream in getrennten
+      EUR/USDT/USDC-Beständen aus; FX-Gebühr wird korrekt vorfinanziert.
+- [x] **CUSUM/Dollar-Bars**: `strategy_bars.py` (kausal, getestet).
+- [x] **Kointegration**: `pairs.py` mit Engle-Granger-Näherung **plus** Half-Life-Gate;
+      zwei glatte, unabhängige Trends werden nicht mehr als Paar akzeptiert.
+- [x] **Walk-Forward**: `walk_forward.py` + `tools/walk_forward_all.py` über alle Märkte,
+      identische Kosten, Kill-Linie, Triple-Barrier-Pflichtsample und Korrelationsgate.
+- [x] **YouTube-Fallback**: `tools/transcript_fallback.py` lädt Untertitel per yt-dlp
+      (anderer Request-Pfad als die blockierte Transcript-API).
 
 ## Jetzt / als Nächstes
 - [x] **FinBERT live**: Reuters-/Markt-Feeds über Google News, 60-s-Abruf, Auto-Fine-Tuning ab 30
