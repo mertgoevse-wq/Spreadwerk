@@ -97,6 +97,15 @@ class AutopilotApiTests(unittest.TestCase):
         rejected, _, _ = self._request("POST", "/api/pipeline", {"scope": "core"})
         self.assertEqual(rejected, 400)
 
+    def test_one_click_pipeline_can_enable_persistent_training(self):
+        with patch.object(self.application.autopilot, "enable",
+                          return_value={"enabled": True}) as enable:
+            status, _, raw = self._request("POST", "/api/pipeline", {"continuous": True})
+        self.assertEqual(status, 202, raw)
+        enable.assert_called_once_with(scope="everything", all_models=True, continuous=True)
+        rejected, _, _ = self._request("POST", "/api/pipeline", {"continuous": "true"})
+        self.assertEqual(rejected, 400)
+
     def test_provider_prepare_wires_connected_ai_to_training(self):
         profile = self.application.providers.save({
             "preset": "openrouter", "model": "openrouter/free",
@@ -288,20 +297,19 @@ class AutopilotApiTests(unittest.TestCase):
         self.assertEqual(review["status"], "complete")
         self.assertEqual(review["provider"], "FreeLLMAPI")
 
-        # Automatic _on_training_complete skips paid trainer and uses allowed local analyst
+        # Automatic review skips paid and unverified gateway profiles.
         paid_prof = self.application.providers.save({
-            "preset": "nvidia",
-            "model": "nvidia/nemotron-3.5-bolt-e4b",
-            "api_key": "nvapi-paid-key",
+            "preset": "openai",
+            "model": "gpt-4.1",
+            "api_key": "unit-test-key",
             "role": "trainer",
         })
-        openclaw_prof = self.application.providers.save({
-            "preset": "custom",
-            "base_url": "http://127.0.0.1:18790/v1",
-            "model": "openclaw/analyst",
+        local_prof = self.application.providers.save({
+            "preset": "ollama",
+            "model": "qwen3:4b",
             "role": "analyst",
         })
-        self.assertTrue(paid_prof["id"] and openclaw_prof["id"])
+        self.assertTrue(paid_prof["id"] and local_prof["id"])
 
         auto_calls = []
 
@@ -309,7 +317,7 @@ class AutopilotApiTests(unittest.TestCase):
             auto_calls.append((config.base_url, config.model))
             return {
                 "verdict": "TUNE_FEATURES",
-                "summary": "Automatischer lokaler OpenClaw-Fallback.",
+                "summary": "Automatischer lokaler Ollama-Fallback.",
                 "actions": ["Features prüfen"],
             }
 
@@ -320,8 +328,8 @@ class AutopilotApiTests(unittest.TestCase):
                     break
                 time.sleep(0.05)
 
-        self.assertEqual(auto_calls, [("http://127.0.0.1:18790/v1", "openclaw/analyst")])
-        self.assertEqual(self.application.snapshot()["ai"]["trainer_review"]["model"], "openclaw/analyst")
+        self.assertEqual(auto_calls, [(local_prof["base_url"], "qwen3:4b")])
+        self.assertEqual(self.application.snapshot()["ai"]["trainer_review"]["model"], "qwen3:4b")
 
     def test_model_services_snapshot_no_disk_write_and_live_recovery_and_cancel(self):
         with TemporaryDirectory() as folder:

@@ -9,14 +9,18 @@ import sys
 import time
 
 from model_features import Sentiment
+from news_labels import HORIZON_SECONDS, SETTLEMENT_GRACE_SECONDS
 
 
 MODEL = "ProsusAI/finbert"
 REVISION = "0bc2ac1"
 MAX_TEXT = 2048
+VALID_FINBERT_LABELS = frozenset({"positive", "neutral", "negative"})
 
 
 def timestamp(value):
+    if not isinstance(value, str):
+        raise ValueError("Zeitstempel als ISO-8601-String erforderlich.")
     instant = datetime.fromisoformat(value)
     if instant.tzinfo is None:
         raise ValueError("Zeitstempel ohne Zeitzone.")
@@ -42,6 +46,58 @@ def parse_text(item):
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
         raise ValueError("Nachricht fehlt oder überschreitet 2048 Zeichen.")
     return text.strip()
+
+
+def _corpus_windows(items):
+    if isinstance(items, (str, bytes)) or not hasattr(items, "__iter__"):
+        raise ValueError("Korpus muss eine Liste von JSON-Objekten sein.")
+    parsed = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Jeder Korpus-Eintrag muss ein JSON-Objekt sein.")
+        label = item.get("label")
+        if not isinstance(label, str) or label.strip().lower() not in VALID_FINBERT_LABELS:
+            raise ValueError("Label muss positive, neutral oder negative sein.")
+        published = timestamp(item.get("published_at"))
+        available = timestamp(item.get("available_at"))
+        usable = max(published, available)
+        normalized = {key: item[key] for key in ("published_at", "available_at")}
+        normalized.update(text=parse_text(item), label=label.strip().lower())
+        if "labeled_at" in item:
+            mature = timestamp(item["labeled_at"])
+        elif item.get("label_source") == "price_reaction":
+            # Older reaction rows lack an observation timestamp. Apply the
+            # full horizon and settlement allowance before using the label.
+            mature = usable + HORIZON_SECONDS + SETTLEMENT_GRACE_SECONDS
+        else:
+            mature = usable
+        if mature < usable:
+            raise ValueError("Labelzeit liegt vor der verfügbaren Schlagzeile.")
+        if mature != usable or "labeled_at" in item:
+            normalized["labeled_at"] = datetime.fromtimestamp(mature, UTC).isoformat()
+        parsed.append((available, usable, mature, normalized))
+    seen = set()
+    points = []
+    for _, usable, mature, item in sorted(parsed, key=lambda row: row[0]):
+        signature = " ".join(item["text"].casefold().split())
+        if signature not in seen:
+            seen.add(signature)
+            points.append((usable, mature, item))
+    points.sort(key=lambda row: row[0])
+    if len(points) < 30:
+        raise ValueError("Mindestens 30 eigene, unterschiedlich formulierte, zeitgestempelte Labels erforderlich.")
+    start = points[len(points) * 4 // 5][0]
+    train = [row for row in points if row[0] < start and row[1] < start]
+    test = [row for row in points if row[0] >= start]
+    if len(train) < 20 or len(test) < 6 or len({row[2]["label"] for row in train}) < 2:
+        raise ValueError("Trainings- und Prüfgruppe brauchen getrennte Zeiten und mehrere Trainingsklassen.")
+    return points, train, test
+
+
+def validate_finbert_corpus(items):
+    """Normalize a corpus with the same causal split used by the CPU worker."""
+    points, train, test = _corpus_windows(items)
+    return [row[2] for row in points], {"total": len(points), "train": len(train), "test": len(test)}
 
 
 def load(path=None, *, frozen=True, local_only=False):
@@ -98,27 +154,12 @@ def batch_score(engine, items):
 
 
 def fine_tune(source, output, incumbent=None):
+    _, training, testing = _corpus_windows(read_jsonl(source))
     torch, tokenizer, model = load(frozen=False)
-    seen = set()
     label_ids = {name.lower(): int(idx) for idx, name in model.config.id2label.items()}
-    points = []
-    for item in sorted(read_jsonl(source), key=lambda item: timestamp(item["available_at"])):
-        text = parse_text(item)
-        signature = " ".join(text.casefold().split())
-        if signature in seen:
-            continue
-        seen.add(signature)
-        available = max(timestamp(item["available_at"]), timestamp(item["published_at"]))
-        points.append((available, text, label_ids[item["label"].lower()]))
-    points.sort(key=lambda point: point[0])
-    cut = len(points) * 4 // 5
-    if len(points) < 30:
-        raise ValueError("Mindestens 30 eigene, unterschiedlich formulierte, zeitgestempelte Labels erforderlich.")
-    start = points[cut][0]
-    train = [row for row in points if row[0] < start]
-    test = [row for row in points if row[0] >= start]
-    if len(train) < 20 or len(test) < 6 or len(set(row[2] for row in train)) < 2:
-        raise ValueError("Trainings- und Prüfgruppe brauchen getrennte Zeiten und mehrere Trainingsklassen.")
+    train = [(available, item["text"], label_ids[item["label"]]) for available, _, item in training]
+    test = [(available, item["text"], label_ids[item["label"]]) for available, _, item in testing]
+    start = test[0][0]
     held_out = [{"text": row[1]} for row in test]
     model.eval()
     baseline = list(batch_score((torch, tokenizer, model), held_out))
@@ -129,8 +170,10 @@ def fine_tune(source, output, incumbent=None):
     prior_test_end = None
     if incumbent is not None:
         existing = json.loads((incumbent / "validation.json").read_text(encoding="utf-8"))
-        if existing.get("test_through"):
-            prior_test_end = timestamp(existing["test_through"])
+        if existing.get("test_labels_through"):
+            prior_test_end = timestamp(existing["test_labels_through"])
+        elif existing.get("test_through"):
+            prior_test_end = timestamp(existing["test_through"]) + HORIZON_SECONDS + SETTLEMENT_GRACE_SECONDS
         engine = load(incumbent, local_only=True)
         incumbent_predictions = list(batch_score(engine, held_out))
         incumbent_correct = sum(label_ids[item["label"]] == row[2]
@@ -158,6 +201,7 @@ def fine_tune(source, output, incumbent=None):
     tokenizer.save_pretrained(output)
     manifest = {"train": len(train), "test": len(test), "test_from": datetime.fromtimestamp(start, UTC).isoformat(),
                 "test_through": datetime.fromtimestamp(test[-1][0], UTC).isoformat(),
+                "test_labels_through": datetime.fromtimestamp(max(row[1] for row in testing), UTC).isoformat(),
                 "time_split_accuracy": correct / len(test), "base": MODEL, "revision": REVISION,
                 "base_accuracy": base_correct / len(test), "majority_accuracy": majority_correct / len(test),
                 "incumbent_accuracy": incumbent_correct / len(test) if incumbent_correct is not None else None,

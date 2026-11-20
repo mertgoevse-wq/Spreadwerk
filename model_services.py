@@ -17,16 +17,17 @@ import tempfile
 from threading import Event, Lock, Thread
 import time
 
+from market import MAX_AGE_SECONDS
 from news_feed import (MAX_BATCH, MAX_NEWS_AGE, MAX_PENDING, MAX_SCORE_ROWS, NEWS_POLL_SECONDS, SCORE_FILE,
                        NewsFeeds, NewsScore, market_sentiment, read_news_scores, write_news_scores)
 from news_labels import resolve as resolve_reactions, schedule as schedule_reactions
 from model_features import LIVE_SYMBOLS
+from sentiment_worker import VALID_FINBERT_LABELS, validate_finbert_corpus
 
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger("spreadwerk.models")
 VALID_SCOPES = ("core", "all_markets", "orderbook", "full_history")
-VALID_FINBERT_LABELS = frozenset({"positive", "neutral", "negative"})
 FINBERT_TUNE_FILE = "finbert-tune-state.json"
 FINBERT_TUNE_MIN_NEW = 30
 FINBERT_TUNE_INTERVAL = 6 * 3600
@@ -39,58 +40,6 @@ MAX_PENDING_REACTIONS = 240
 def ml_python():
     local = ROOT / ".venv-ml" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     return str(local if local.is_file() else sys.executable)
-
-
-def _parse_iso_ts(value):
-    if not isinstance(value, str):
-        raise ValueError("Zeitstempel als ISO-8601-String erforderlich.")
-    instant = datetime.fromisoformat(value)
-    if instant.tzinfo is None:
-        raise ValueError("Zeitstempel ohne Zeitzone.")
-    return instant.timestamp()
-
-
-def validate_finbert_corpus(items):
-    """Validate and chronologically order labeled texts for FinBERT fine-tuning."""
-    if isinstance(items, (str, bytes)) or not hasattr(items, "__iter__"):
-        raise ValueError("Korpus muss eine Liste von JSON-Objekten sein.")
-    parsed = []
-    for item in items:
-        if not isinstance(item, dict):
-            raise ValueError("Jeder Korpus-Eintrag muss ein JSON-Objekt sein.")
-        text = item.get("text")
-        if not isinstance(text, str) or not text.strip() or len(text) > 2048:
-            raise ValueError("Nachricht fehlt oder überschreitet 2048 Zeichen.")
-        label = item.get("label")
-        if not isinstance(label, str) or label.strip().lower() not in VALID_FINBERT_LABELS:
-            raise ValueError("Label muss positive, neutral oder negative sein.")
-        published_ts = _parse_iso_ts(item.get("published_at"))
-        available_ts = _parse_iso_ts(item.get("available_at"))
-        parsed.append((available_ts, max(published_ts, available_ts), {
-            "text": text.strip(),
-            "published_at": item["published_at"],
-            "available_at": item["available_at"],
-            "label": label.strip().lower(),
-        }))
-    parsed.sort(key=lambda row: row[0])
-    seen = set()
-    points = []
-    for _, effective_ts, normalized in parsed:
-        signature = " ".join(normalized["text"].casefold().split())
-        if signature in seen:
-            continue
-        seen.add(signature)
-        points.append((effective_ts, normalized))
-    points.sort(key=lambda row: row[0])
-    if len(points) < 30:
-        raise ValueError("Mindestens 30 eigene, unterschiedlich formulierte, zeitgestempelte Labels erforderlich.")
-    cut = len(points) * 4 // 5
-    start = points[cut][0]
-    train = [row for row in points if row[0] < start]
-    test = [row for row in points if row[0] >= start]
-    if len(train) < 20 or len(test) < 6 or len({row[1]["label"] for row in train}) < 2:
-        raise ValueError("Trainings- und Prüfgruppe brauchen getrennte Zeiten und mehrere Trainingsklassen.")
-    return [row[1] for row in points], {"total": len(points), "train": len(train), "test": len(test)}
 
 
 class ModelServices:
@@ -125,6 +74,7 @@ class ModelServices:
         self.news_view = {"status": "idle", "sources": {}, "scored": 0, "checked_at": None}
         self._reaction_labels = self._read_reaction_labels()
         self._pending_reactions = self._read_pending_reactions()
+        self._reaction_state_dirty = False
         self._finbert_tune = self._read_finbert_tune_state()
         self._invalid_reaction_count = None
         self.last_prices = {}
@@ -149,7 +99,24 @@ class ModelServices:
     def _read_pending_reactions(self):
         try:
             rows = json.loads((self.output / FINBERT_PENDING_FILE).read_text(encoding="utf-8"))
-            return [row for row in rows if isinstance(row, dict)][-MAX_PENDING_REACTIONS:]
+            if not isinstance(rows, list):
+                return []
+            resolved = {(row["digest"], row["symbol"]) for row in self._reaction_labels
+                        if isinstance(row.get("digest"), str) and isinstance(row.get("symbol"), str)}
+            pending = []
+            for row in rows[-MAX_PENDING_REACTIONS:]:
+                if not isinstance(row, dict) or not all(
+                    isinstance(row.get(key), str) and row[key] for key in ("digest", "symbol", "text")
+                ):
+                    continue
+                if (row["digest"], row["symbol"]) in resolved or not all(
+                    type(row.get(key)) in (int, float) and isfinite(row[key])
+                    for key in ("entry", "due", "published_at", "available_at")
+                ):
+                    continue
+                if row["entry"] > 0 and 0 < row["published_at"] <= row["available_at"] <= row["due"]:
+                    pending.append(row)
+            return pending
         except (OSError, TypeError, ValueError):
             return []
 
@@ -163,28 +130,36 @@ class ModelServices:
             pending = self.output / (FINBERT_PENDING_FILE + ".tmp")
             pending.write_text(json.dumps(self._pending_reactions), encoding="utf-8")
             pending.replace(self.output / FINBERT_PENDING_FILE)
+            self._reaction_state_dirty = False
         except OSError:
             pass
 
-    def _fresh_prices(self, now):
-        return {symbol: price for symbol, price in self.last_prices.items()
-                if now - self.price_seen.get(symbol, 0) <= 120}
-
     def _schedule_reactions(self, stories, fresh, now):
         with self.lock:
-            rows = schedule_reactions(stories, fresh, self._fresh_prices(now), now=now)
-            self._pending_reactions = (self._pending_reactions + rows)[-MAX_PENDING_REACTIONS:]
-            self._write_reaction_state()
+            rows = schedule_reactions(stories, fresh, self.last_prices, now=now, price_times=self.price_seen)
+            if rows:
+                self._pending_reactions = (self._pending_reactions + rows)[-MAX_PENDING_REACTIONS:]
+                self._reaction_state_dirty = True
+                self._write_reaction_state()
+
+    def _settle_reactions(self, now):
+        pending, labels = resolve_reactions(
+            self._pending_reactions, self.last_prices, now=now, price_times=self.price_seen)
+        if len(pending) == len(self._pending_reactions):
+            return
+        self._pending_reactions = pending
+        if labels:
+            start = self._reaction_count()
+            batch = [{**row, "reaction_seq": start + index} for index, row in enumerate(labels, 1)]
+            self._reaction_labels = (self._reaction_labels + batch)[-MAX_FINBERT_LABELS:]
+        self._reaction_state_dirty = True
 
     def _resolve_reactions(self, now):
         with self.lock:
-            self._pending_reactions, labels = resolve_reactions(
-                self._pending_reactions, self._fresh_prices(now), now=now)
-            if labels:
-                start = self._reaction_count()
-                batch = [{**row, "reaction_seq": start + index} for index, row in enumerate(labels, 1)]
-                self._reaction_labels = (self._reaction_labels + batch)[-MAX_FINBERT_LABELS:]
-            self._write_reaction_state()
+            if not self._news_cancelled():
+                self._settle_reactions(now)
+            if self._reaction_state_dirty:
+                self._write_reaction_state()
 
     def _reaction_count(self):
         if not self._reaction_labels:
@@ -380,22 +355,31 @@ class ModelServices:
 
     def offer(self, frame, now):
         second = int(now)
-        if self.live_proc is None or second == self.last_sec or self.stopped.is_set():
+        if second == self.last_sec or self.stopped.is_set():
             return
         self.last_sec = second
         quotes = list(frame)
         by_symbol = {row.get("symbol"): row for row in quotes if row.get("venue") == "Binance"}
         with self.lock:
-            for row in quotes:
-                if row.get("venue") != "Binance" or not row.get("symbol"):
+            for symbol, row in by_symbol.items():
+                if not symbol:
                     continue
                 try:
                     bid, ask = float(row["bid"]), float(row["ask"])
+                    observed = float(row["ts"])
                 except (KeyError, TypeError, ValueError):
                     continue
-                if isfinite(bid) and isfinite(ask) and bid > 0 and ask >= bid:
-                    self.last_prices[row["symbol"]] = (bid + ask) / 2
-                    self.price_seen[row["symbol"]] = time.time()
+                if (isfinite(bid) and isfinite(ask) and 0 < bid <= ask
+                        and 0 <= now - observed <= MAX_AGE_SECONDS
+                        and observed >= self.price_seen.get(symbol, 0)):
+                    self.last_prices[symbol] = bid + (ask - bid) / 2
+                    self.price_seen[symbol] = observed
+            # Capture the first suitable quote while the news worker may be
+            # blocked on RSS or inference. Persist outside the market loop.
+            if self._pending_reactions and not self.news_paused.is_set():
+                self._settle_reactions(now)
+            if self.live_proc is None:
+                return
             manual = tuple(self.news)
             automatic = self.news_scores if not self.news_paused.is_set() else ()
         markets = {}
@@ -841,6 +825,8 @@ class ModelServices:
         with self.lock:
             children = self.train_proc, self.live_proc, self.sentiment_proc
             threads = self.train_thread, self.live_thread, self.sentiment_thread, self.news_thread
+            if self._reaction_state_dirty:
+                self._write_reaction_state()
         for child in children:
             self._terminate(child)
         for thread in threads:

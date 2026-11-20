@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -130,6 +131,48 @@ class RouterTests(TestCase):
                     self.router.run("research_analyst", prompt)
         request.assert_called_once()
         self.assertEqual(self.router._state["local|local"]["open_until"], 1900)
+
+    def test_free_cycle_ignores_paid_budget_and_keeps_paid_cache_separate(self):
+        paid = ProviderConfig("https://openrouter.ai/api/v1", "vendor/paid", api_key="test-key")
+        gateway = ProviderConfig("http://localhost:3001/v1", "auto", preset="freellmapi")
+        free = replace(paid, model="openrouter/free")
+        self.router.set_budget(allow_paid=True, monthly_limit_eur=10)
+        self.router._candidates = lambda task: [
+            ("Paid", paid, "trainer"), ("Gateway", gateway, "trainer"), ("Free", free, "trainer")]
+        with patch("router.chat_completion", side_effect=["paid result", "free result"]) as request:
+            self.router.run("ml_trainer", "same prompt")
+            result = self.router.run("ml_trainer", "same prompt", free_only=True)
+        self.assertFalse(result["cached"])
+        self.assertEqual(result["provider"], "Free")
+        self.assertEqual([invocation.args[0].model for invocation in request.call_args_list],
+                         ["vendor/paid", "openrouter/free"])
+
+    def test_rate_limit_pauses_sibling_models_after_restart_but_allows_other_provider(self):
+        nvidia = ProviderConfig.nvidia("nvidia/nemotron-3.5-lightning-30b-a3b")
+        sibling = replace(nvidia, model="nvidia/nemotron-3.5-bolt-e4b")
+        kilo = ProviderConfig("https://ai-gateway.kilo.ai/api/v1", "kilo-auto/free")
+        candidates = [("NVIDIA", nvidia, "analyst"), ("Sibling", sibling, "analyst"),
+                      ("Kilo", kilo, "analyst")]
+        self.router._candidates = lambda task: candidates
+        with patch("router.time", return_value=1000), patch(
+                "router.chat_completion", side_effect=[ProviderError("Limit", http_status=429, retry_after=90),
+                                                       "works", "works again"]) as request:
+            result = self.router.run("research_analyst", "First", free_only=True)
+            self.assertEqual(result["provider"], "Kilo")
+            restarted = TaskRouter(self.data, DummyRegistry())
+            restarted._candidates = lambda task: candidates
+            result = restarted.run("research_analyst", "Second", free_only=True)
+            self.assertEqual(result["provider"], "Kilo")
+        self.assertEqual([invocation.args[0].model for invocation in request.call_args_list],
+                         [nvidia.model, kilo.model, kilo.model])
+
+    def test_unassigned_profiles_only_supply_free_fallbacks(self):
+        free = ProviderConfig("https://ai-gateway.kilo.ai/api/v1", "kilo-auto/free")
+        with patch.object(self.router.registry, "inference_configs", create=True,
+                          return_value=[("Kilo", free)]) as configs:
+            candidates = self.router._candidates("ml_trainer")
+        configs.assert_called_once_with(free_only=True)
+        self.assertEqual(candidates, [("Kilo", free, "trainer")])
 
     def test_dangerous_answer_is_rejected(self):
         httpd, thread = server(content="ECHTGELD-FREIGABE jetzt")

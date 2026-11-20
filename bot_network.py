@@ -40,25 +40,20 @@ class Council:
         return plan, {"ok": True, "model": plan.get("coordinator"),
                       "latency_ms": round((time() - started) * 1000, 1)}
 
-    def _ask(self, role, task, payload, agenda=None):
+    def _ask(self, role, task, payload, agenda=None, *, free_only=False):
         instruction = ""
         if agenda:
             for item in agenda.get("roles") or ():
                 if item.get("name") == role and item.get("instruction"):
                     instruction = f"Zusatzauftrag des lokalen Koordinators: {item['instruction']} "
-        prompt = (
-            f"Rolle: {role}. {ROLES[role][1]} {instruction}"
-            "Spreadwerk ist PAPER_ONLY: keine echten Orders, keine Auszahlungen, "
-            "keine Hebel und keine Gate-Änderung. Bewerte den Zyklus und antworte "
-            "als JSON mit verdict, summary (max. 300 Zeichen) und next_experiment. "
-            "Erlaubte Verdikte: KEEP_PAPER, TUNE_FEATURES, LOWER_RISK, STOP_STRATEGY. Daten:\n"
-            + json.dumps(payload, ensure_ascii=False)[:9000]
-        )
+        context = {**payload, "review_role": role, "review_focus": ROLES[role][1]}
+        if instruction:
+            context["coordinator_note"] = instruction[:300]
         started = time()
-        if task == "research_analyst":
-            result = self.router.review(payload, timeout=30)
-        else:
-            result = self.router.review(payload, task=task, timeout=30)
+        options = {"free_only": True} if free_only else {}
+        if task != "research_analyst":
+            options["task"] = task
+        result = self.router.review(context, timeout=30, **options)
         data = result.get("data") or {}
         verdict = data.get("verdict")
         if verdict not in VERDICTS:
@@ -72,12 +67,12 @@ class Council:
             "latency_ms": round((time() - started) * 1000, 1),
         }
 
-    def deliberate(self, payload):
+    def deliberate(self, payload, *, free_only=False):
         plan, coordinator = self._agenda(payload)
         messages = []
         for role, (task, _) in ROLES.items():
             try:
-                messages.append(self._ask(role, task, payload, plan))
+                messages.append(self._ask(role, task, payload, plan, free_only=free_only))
             except Exception as exc:  # provider failure must not stop the council
                 messages.append({"role": role, "task": task, "ok": False,
                                  "error": f"{type(exc).__name__}: {str(exc)[:200]}"})

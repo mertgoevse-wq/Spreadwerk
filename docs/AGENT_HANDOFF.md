@@ -1,5 +1,13 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
+## Automatisches Modelltraining und Gratis-Routen (20. November 2026)
+
+- **Alles trainieren** startet jetzt `POST /api/pipeline` mit `{"continuous":true}`. Der Dienst speichert den Zeitplan in seiner lokalen Job-Datenbank und wartet vor dem Start auf frische Börsenkurse. Der nächste erfolgreiche Zyklus beginnt frühestens am nächsten UTC-Tagesrand und frühestens 24 Stunden nach Beginn des vorherigen. Nach Fehlern wartet die Automatik sechs Stunden. **Training stoppen** beendet auch das Warten auf den nächsten Zyklus. `POST /api/pipeline` mit leerem Objekt bleibt ein einmaliger Lauf.
+- Vollhistorie mit allen Modellen schließt das historische BTC/EUR-Orderbuch aus der öffentlichen Tardis-Monatsprobe ein. Ein geprüfter Bericht für denselben Probetag lässt sich wiederverwenden. Ein isolierter Lauf verarbeitete für den 1. November 2026 126.385 Quotes über 1.440 lückenlose Minuten. Das Modell verfehlte die Freigabekriterien. Der Folgelauf nutzte das geprüfte Modell erneut.
+- FinBERT sammelt Kursreaktionen unabhängig vom LightGBM-Live-Worker. Die erste gültige Beobachtung nach dem 30-Minuten-Horizont muss innerhalb von zwei Minuten liegen. Der chronologische Test verwirft Trainingslabels, die erst im Prüfzeitraum verfügbar werden. CPU-Fine-Tuning, erneutes Laden und Scoring wurden isoliert geprüft.
+- Automatische Anbieterbereitung verwendet gespeicherte Profile für nachweislich kostenlose Inferenz oder lokale Laufzeiten, darunter passende NVIDIA-Entwicklermodelle und die offiziellen Gratis-Router von OpenRouter und Kilo. Zugewiesene Rollen bleiben erhalten. HTTP 429/503 sperrt die betroffene API-Adresse vorübergehend über ihre Modellvarianten hinweg. Ein echter Review über NVIDIA NIM Lightning lieferte `KEEP_PAPER`. Die Provider bewerten abgeleitete Kennzahlen. Modellgewichte werden lokal trainiert.
+- Port `8766` mit `data` verarbeitet weiterhin den bereits gestarteten Vollhistorie-Zyklus. Die neue Python-Orchestrierung wird beim nächsten regulären Neustart geladen. Der browserseitige Start bleibt mit dem älteren laufenden Dienst kompatibel. Prüfe vor einem Neustart Archivstatus und Arbeitsverzeichnis. Roharchive, SQLite-Dateien, Schlüssel und Modelle bleiben lokal.
+
 ## Live-Chart und Portfolio-Backtest (20. November 2026)
 
 - Dashboard und Desktop teilen Port `8766` und den Datenordner `data`. `/api/health` dient der Wiedererkennung beim Start. Das Dashboard fragt `/api/dashboard` mit kompakten Modell- und Registerdaten ab. Der vollständige Modellbericht ist unter `/api/strategy/report` verfügbar. Die bisherige `/api/state`-Schnittstelle liefert weiter den vollständigen Status.

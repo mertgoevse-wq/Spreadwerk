@@ -7,7 +7,8 @@ from io import BytesIO
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from providers import ProviderConfig, ProviderError, automatic_inference_policy, chat_completion
+from providers import (ProviderConfig, ProviderError, automatic_inference_policy, chat_completion,
+                       verified_free_inference)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -130,6 +131,20 @@ class ProviderTests(unittest.TestCase):
             chat_completion(bolt, messages, max_tokens=1024)
             self.assertEqual(json.loads(send.call_args.kwargs["payload"])["chat_template_kwargs"],
                              {"enable_thinking": False})
+
+    def test_verified_free_inference_requires_an_official_free_router_or_known_runtime(self):
+        self.assertTrue(verified_free_inference(ProviderConfig.ollama("qwen3.5:2b")))
+        self.assertFalse(verified_free_inference(ProviderConfig.ollama("qwen3:cloud")))
+        self.assertFalse(verified_free_inference(
+            ProviderConfig("http://localhost:3001/v1", "auto", preset="freellmapi")))
+        self.assertTrue(verified_free_inference(
+            ProviderConfig("https://ai-gateway.kilo.ai/api/v1", "kilo-auto/free")))
+        self.assertFalse(verified_free_inference(
+            ProviderConfig("https://openrouter.ai/api/v1", "vendor/unverified:free")))
+        self.assertFalse(verified_free_inference(
+            ProviderConfig("https://other.example/v1", "openrouter/free")))
+        self.assertTrue(verified_free_inference(
+            ProviderConfig.nvidia("nvidia/nemotron-3.5-lightning-30b-a3b")))
 
     def test_automatic_policy_distinguishes_local_inference_from_gateways(self):
         self.assertEqual(automatic_inference_policy(ProviderConfig.ollama("qwen3.5:2b")), "local")

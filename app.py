@@ -34,7 +34,7 @@ from model_advisor import advice, select_paper_route, training_review
 from model_services import ModelServices
 from paper_live import PaperLive
 from provider_registry import VALID_ROLES, ProviderRegistry
-from providers import ProviderConfig, ProviderError, automatic_inference_policy
+from providers import ProviderConfig, ProviderError, automatic_inference_policy, verified_free_inference
 from qualification import Qualification
 from research import recover_research_staging, run_research
 
@@ -456,9 +456,7 @@ class Application:
                name="ai-advisor", daemon=True).start()
 
     def _automatic_provider_allowed(self, provider):
-        budget = self.autopilot.router.budget()
-        return (automatic_inference_policy(provider) in {"local", "free_model"}
-                or budget["allow_paid"] and budget["spent_eur"] < budget["monthly_limit_eur"])
+        return verified_free_inference(provider)
 
     @staticmethod
     def _has_route(rows, route):
@@ -711,11 +709,17 @@ class Application:
         label, config = self.providers.role_config("trainer", assigned_only=True)
         if config is not None:
             candidates.append((label, config))
-        candidates.extend(self.providers.trainer_configs())
+        if automatic:
+            candidates.append(self.providers.role_config("analyst", assigned_only=True))
+            candidates.extend(self.providers.inference_configs(free_only=True))
+        else:
+            candidates.extend(self.providers.trainer_configs())
         configs = []
         seen = set()
         for cand_label, cand_cfg in candidates:
             if cand_cfg is None:
+                continue
+            if automatic and not self._automatic_provider_allowed(cand_cfg):
                 continue
             key = (
                 cand_cfg.base_url,
@@ -726,17 +730,40 @@ class Application:
             )
             if key in seen:
                 continue
-            if automatic and not self._automatic_provider_allowed(cand_cfg):
-                continue
             seen.add(key)
             configs.append((cand_label, cand_cfg))
         return configs
 
     def _on_training_complete(self, report=None, **_kwargs):
         with self.lock:
+            if (self.autopilot.enabled
+                    and self.autopilot.queue.get_meta("scope", "core") == "everything"):
+                # The complete pipeline runs its own free-only advisory round.
+                return
             configs = self._trainer_review_configs(automatic=True)
             if configs:
                 self._start_trainer_review(configs)
+
+    def _prepare_free_training_providers(self):
+        summary = self.providers.prepare(free_only=True)
+        with self.lock:
+            self._sync_provider()
+        return summary
+
+    def _record_pipeline_review(self, result):
+        data = result.get("data") or {}
+        review = {
+            "status": "complete", "provider": result.get("provider"), "model": result.get("model"),
+            "verdict": data.get("verdict"), "summary": data.get("summary"),
+            "actions": [], "ts": time.time(),
+        }
+        with self.lock:
+            try:
+                self._save_trainer_review(review)
+            except OSError:
+                LOG.warning("Beratungsergebnis konnte nicht gespeichert werden.")
+            self.ai["trainer_review"] = review
+            self._snapshot_at = 0.0
 
     def _start_trainer_review(self, configs=None):
         with self.lock:
@@ -1009,10 +1036,12 @@ class Application:
         if path == "/api/swarm":
             return self.swarm_command(data)
         if path == "/api/pipeline":
-            if data not in ({}, None):
+            if data is not None and (not isinstance(data, dict) or set(data) - {"continuous"}
+                                     or type(data.get("continuous", False)) is not bool):
                 return 400, {"message": "Ungültige Aktion."}
             return self.autopilot_command("/api/autopilot", {
-                "action": "start", "scope": "everything", "all_models": True, "continuous": False,
+                "action": "start", "scope": "everything", "all_models": True,
+                "continuous": (data or {}).get("continuous", False),
             })
         if path == "/api/strategy/cancel":
             if data != {}:
@@ -1133,8 +1162,7 @@ class Application:
         except (TypeError, ValueError):
             params = {}
         if any(param.kind == inspect.Parameter.VAR_KEYWORD for param in params.values()):
-            request_fn(scope=scope, all_models=all_models, live_quotes=live_quotes)
-            return
+            return request_fn(scope=scope, all_models=all_models, live_quotes=live_quotes)
         kwargs = {}
         if "scope" in params:
             kwargs["scope"] = scope
@@ -1143,9 +1171,8 @@ class Application:
         if "live_quotes" in params:
             kwargs["live_quotes"] = live_quotes
         if kwargs:
-            request_fn(**kwargs)
-        else:
-            request_fn()
+            return request_fn(**kwargs)
+        return request_fn()
 
     def _safe_agent_metrics(self, snap, action_info=None):
         account = snap.get("account") or {}
@@ -1409,7 +1436,7 @@ class Application:
             universe_frame = {**frame, "catalog": list(self.frame.get("catalog", ()))}
             result = dict(
                 **frame, app="spreadwerk", mode="PAPER_ONLY", running=self.running,
-                capabilities={"full_history": True, "ambient_news": True},
+                capabilities={"full_history": True, "ambient_news": True, "recurring_pipeline": True},
                 account=account_snap, opportunities=self.account.opportunities[:30],
                 observations=list(self.account.observations), optimizer=dict(self.optimizer),
                 qualification=qualification,

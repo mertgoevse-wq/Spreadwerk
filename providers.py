@@ -84,6 +84,7 @@ def contains_api_key(text: str, key: str | None) -> bool:
 # endpoints).  Verified against the live catalog; reasoning models are included
 # because their answers arrive in ``reasoning_content``.
 NVIDIA_FREE_MODELS = frozenset({
+    "deepseek-ai/deepseek-v4.1-flash",
     "nvidia/nemotron-3.5-lightning-30b-a3b",
     "nvidia/nemotron-3.5-bolt-e4b",
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
@@ -96,6 +97,8 @@ NVIDIA_FREE_MODELS = frozenset({
     "stepfun-ai/step-5-preview",
     "z-ai/glm-5.3-flash",
 })
+
+AUTOMATIC_FREE_POLICIES = frozenset({"local", "free_model", "free_tier"})
 
 
 def automatic_inference_policy(config: ProviderConfig) -> str:
@@ -123,6 +126,23 @@ def automatic_inference_policy(config: ProviderConfig) -> str:
             if config.model in NVIDIA_FREE_MODELS:
                 return "free_tier"
     return "unknown"
+
+
+def verified_free_inference(config: ProviderConfig) -> bool:
+    """Gate unattended inference on a known free endpoint or local model runtime."""
+    if not config.model.strip():
+        return False
+    policy = automatic_inference_policy(config)
+    if policy == "free_model":
+        # These documented routers select the currently available free models.
+        # An arbitrary configured suffix is insufficient for unattended use.
+        return config.model in {"openrouter/free", "kilo-auto/free"}
+    if policy != "local":
+        return policy in AUTOMATIC_FREE_POLICIES
+    endpoint = urlsplit(config.base_url.rstrip("/"))
+    # A loopback gateway may pass the request through to a paid remote service.
+    return (config.preset in {"ollama", "bionic", "lmstudio"}
+            or endpoint.port == 11434 and endpoint.path == "/v1")
 
 
 def _request_json(base_url: str, endpoint: str, *, api_key: str | None, timeout: float,

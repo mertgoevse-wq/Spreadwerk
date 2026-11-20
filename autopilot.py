@@ -21,6 +21,7 @@ from champions import ChampionStore
 from jobs import (CANCELLED, COMPLETED, FAILED, PAUSED, QUEUED, RUNNING,
                   JobQueue)
 from lifecycle import Lifecycle
+from research import _sample_days
 from router import RouterError, TaskRouter
 from swarm_lab import SwarmLab
 from universe import Universe
@@ -65,6 +66,8 @@ RESEARCH_FRESH_HOURS = 18
 TRAIN_TIMEOUT = 3 * 3600
 RESEARCH_TIMEOUT = 3 * 3600
 EVERYTHING_TIMEOUT = 72 * 3600
+DAY_SECONDS = 86_400
+FULL_RETRY_SECONDS = 6 * 3600
 
 
 _JOB_SNAPSHOT_FIELDS = (
@@ -180,6 +183,10 @@ class Autopilot:
             return self.snapshot()
 
     def disable(self, *, cancel=True):
+        with self.enable_lock:
+            return self._disable(cancel=cancel)
+
+    def _disable(self, *, cancel):
         self.queue.set_meta("enabled", False)
         self.queue.event(None, None, "warn", "Autopilot gestoppt.")
         if cancel:
@@ -246,7 +253,12 @@ class Autopilot:
                 continue
             if self.queue.cycle_complete(cycle["id"]):
                 state = self.queue.cycle_state(cycle["id"])
-                self.queue.update_cycle(cycle["id"], state)
+                if self._recurring_full(cycle):
+                    self._repeat_full(cycle, state)
+                    self.stop_event.wait(5)
+                    continue
+                if cycle["state"] != state:
+                    self.queue.update_cycle(cycle["id"], state)
                 if state == "FAILED":
                     self.queue.set_meta("continuous", False)
                     self.queue.event(None, cycle["id"], "error",
@@ -268,11 +280,49 @@ class Autopilot:
                 else:
                     self.queue.set_meta("enabled", False)
                 continue
+            if self._recurring_full(cycle):
+                jobs = self.queue.jobs(cycle_id=cycle["id"], limit=200)
+                if jobs and all(job["started_at"] is None for job in jobs) and not self._market_data_ready():
+                    self.stop_event.wait(5)
+                    continue
             job = self.queue.claim()
             if job is None:
                 self.stop_event.wait(2)
                 continue
             self._execute(job)
+
+    def _recurring_full(self, cycle):
+        return (cycle.get("scope") == "everything" and cycle.get("state") != "STOPPED"
+                and bool(self.queue.get_meta("continuous", True)))
+
+    @staticmethod
+    def _full_due_at(cycle, jobs, state):
+        finished = max((job.get("finished_at") or 0 for job in jobs), default=0)
+        finished = finished or cycle["created_at"]
+        if state == "FAILED":
+            return finished + FULL_RETRY_SECONDS
+        return max(cycle["created_at"] + DAY_SECONDS, (int(finished) // DAY_SECONDS + 1) * DAY_SECONDS)
+
+    def _market_data_ready(self):
+        quotes = (getattr(self.app, "frame", {}) or {}).get("quotes") or ()
+        now = time()
+        return any(type(quote.get("ts")) in (int, float) and -1 <= now - quote["ts"] <= 8
+                   for quote in quotes if isinstance(quote, dict))
+
+    def _repeat_full(self, cycle, state):
+        with self.enable_lock:
+            latest = self.queue.latest_cycle()
+            if (self.stop_event.is_set() or not self.enabled or self.queue.paused()
+                    or not latest or latest["id"] != cycle["id"] or not self._recurring_full(latest)):
+                return
+            if latest["state"] != state:
+                self.queue.update_cycle(cycle["id"], state)
+            jobs = self.queue.jobs(cycle_id=cycle["id"], limit=200)
+            if (time() >= self._full_due_at(cycle, jobs, state)
+                    and self._research_state().get("status") != "running"
+                    and (self._models().get("history") or {}).get("status") != "running"
+                    and self._market_data_ready()):
+                self.start_cycle(scope="everything", all_models=True, continuous=True)
 
     def _run_swarm_if_idle(self):
         lock = getattr(self.app, "lock", None)
@@ -395,6 +445,14 @@ class Autopilot:
             "universe": universe["summary"],
             "disk": disk,
         }
+        if (job.get("payload") or {}).get("scope") == "everything":
+            prepare = getattr(self.app, "_prepare_free_training_providers", None)
+            if callable(prepare):
+                try:
+                    result["training_providers"] = prepare()
+                except (ValueError, OSError) as exc:
+                    self.queue.event(job["id"], job["cycle_id"], "warn",
+                                     f"Provider-Vorbereitung übersprungen: {str(exc)[:180]}")
         self._progress(job, 100, "Datenquellen geprüft.")
         return result
 
@@ -442,6 +500,7 @@ class Autopilot:
     def _wait_models(self, job, *, limit=TRAIN_TIMEOUT):
         started = monotonic()
         while True:
+            self._check_cancel(job)
             history = self._models().get("history") or {}
             status = history.get("status")
             if status in (None, "idle", "complete", "error"):
@@ -452,7 +511,6 @@ class Autopilot:
                 # though no thread is left that could ever finish the run.
                 raise RuntimeError("Der Trainingsprozess endete ohne Abschlussstatus; "
                                    "der Lauf wird als Fehler gewertet.")
-            self._check_cancel(job)
             if monotonic() - started > limit:
                 raise RuntimeError("Training hat das Zeitlimit überschritten.")
             progress = (history.get("progress") or {}).get("percent", 0)
@@ -474,7 +532,8 @@ class Autopilot:
         scope = "full_history" if raw_scope == "everything" else raw_scope
         all_models = bool(payload.get("all_models"))
         self._progress(job, 5, f"Training startet ({scope}).")
-        self.app._start_strategy(scope, all_models)
+        if self.app._start_strategy(scope, all_models) is False:
+            raise RuntimeError("Der lokale Trainer hat den Auftrag nicht angenommen.")
         history = self._wait_models(job, limit=limit)
         if history.get("status") == "error":
             log_tail = ""
@@ -484,6 +543,8 @@ class Autopilot:
             except OSError:
                 pass
             raise RuntimeError((history.get("message") or "Training fehlgeschlagen.") + " " + log_tail)
+        if history.get("status") != "complete":
+            raise RuntimeError("Der lokale Trainer lieferte keinen abgeschlossenen Bericht.")
         report = history.get("report") or {}
         result = {
             "scope": scope,
@@ -570,6 +631,15 @@ class Autopilot:
 
     def _archive_tail(self, job):
         """Start the deep all-archive pass after the cycle, without blocking it."""
+        self._check_cancel(job)
+        if self.queue.get_meta("continuous", False):
+            report = _read_json(self.data_dir / "research_report.json") or {}
+            latest = _sample_days(datetime.now(timezone.utc), 1)[0].isoformat()
+            if ((report.get("scope") or {}).get("mode") == "all"
+                    and (report.get("cleanup") or {}).get("verified")
+                    and latest in (report.get("holdout_dates") or ())):
+                self._progress(job, 100, "Das öffentliche Monatsarchiv ist bereits geprüft.")
+                return {"started": False, "reused": True, "sample_day": latest}
         with (getattr(self.app, "lock", None) or nullcontext()):
             self._check_cancel(job)
             started = self._research_state().get("status") != "running"
@@ -595,7 +665,7 @@ class Autopilot:
         jobs = self.queue.jobs(cycle_id=cycle["id"], limit=200)
         active = [job for job in jobs if job["state"] in (QUEUED, RUNNING)]
         owns_archive = self._owned_archive_active()
-        if not active and not owns_archive:
+        if not active and not owns_archive and not (self.enabled and self._recurring_full(cycle)):
             return False
         owns_swarm = any(job["kind"] == "swarm" and job["state"] in (QUEUED, RUNNING) for job in active)
         owns_research = self.owned_research_job is not None
@@ -654,28 +724,36 @@ class Autopilot:
     def _ai_review(self, job):
         history = self._models().get("history") or {}
         report = history.get("report") or {}
+        scope = (job.get("payload") or {}).get("scope")
+        free_only = scope == "everything"
+        cleanup = report.get("cleanup") or {}
         payload = {
             "report": {
                 "qualified": report.get("qualified"),
                 "markets": [{"symbol": m.get("symbol"), "qualified": m.get("qualified")}
                             for m in (report.get("markets") or ()) if isinstance(m, dict)][:8],
-                "cleanup": report.get("cleanup"),
+                "cleanup_verified": bool(cleanup.get("verified")),
+                "models": report.get("models_trained"),
             },
             "live_model": self.champions.summary().get("not_discriminative"),
-            "champions": self.champions.summary().get("best"),
-            "paper": self._paper_summary(),
+            "champions": {key: best.get(key) for key in ("symbol", "source", "qualified", "score_eur")}
+            if (best := self.champions.summary().get("best")) else None,
             "rules": "PAPER_ONLY; keine echten Orders, keine Auszahlungen, keine Gate-Änderung.",
         }
+        options = {"free_only": True} if free_only else {}
         try:
-            result = self.router.review(payload)
+            result = self.router.review(payload, **options)
         except (RouterError, ValueError, OSError) as exc:
             self.queue.event(job["id"], job["cycle_id"], "warn", f"KI-Review übersprungen: {exc}")
             return {"skipped": True, "reason": str(exc)[:400]}
         try:
-            council = self.council.deliberate(payload)
+            council = self.council.deliberate(payload, **options)
         except (OSError, ValueError, TypeError) as exc:
             council = {"consensus": None, "error": str(exc)[:300], "order_permission": False}
         verdict = result["data"]
+        record = getattr(self.app, "_record_pipeline_review", None)
+        if free_only and callable(record):
+            record(result)
         target = self.data_dir / "autopilot" / "ai_review.json"
         try:
             target.write_text(json.dumps({"provider": result.get("provider"),
@@ -784,14 +862,24 @@ class Autopilot:
             {key: item.get(key) for key in _JOB_SNAPSHOT_FIELDS}
             for item in (payload.get("jobs") or ())
         ]
-        total = len(self.queue.jobs(cycle_id=cycle.get("id"), limit=200)) if cycle else 0
-        done = sum(1 for item in self.queue.jobs(cycle_id=cycle.get("id"), limit=200)
-                   if item["state"] in (COMPLETED, FAILED, CANCELLED)) if cycle else 0
+        cycle_jobs = self.queue.jobs(cycle_id=cycle["id"], limit=200) if cycle else []
+        total = len(cycle_jobs)
+        done = sum(1 for item in cycle_jobs if item["state"] in (COMPLETED, FAILED, CANCELLED))
+        waiting_for_data = False
+        next_cycle_at = None
+        if cycle and payload["enabled"] and not payload["paused"] and self._recurring_full(cycle):
+            if total and total == done:
+                next_cycle_at = self._full_due_at(cycle, cycle_jobs, payload["state"])
+                waiting_for_data = now >= next_cycle_at and not self._market_data_ready()
+            elif cycle_jobs and all(job["started_at"] is None for job in cycle_jobs):
+                waiting_for_data = not self._market_data_ready()
         finished = payload["state"] == "READY" and not payload["continuous"]
         result = {
             "enabled": payload["enabled"] and not finished,
             "paused": payload["paused"],
             "archive_running": self._owned_archive_active(),
+            "waiting_for_data": waiting_for_data,
+            "next_cycle_at": next_cycle_at,
             "continuous": payload["continuous"],
             "state": payload["state"],
             "cycle": cycle,
@@ -805,7 +893,7 @@ class Autopilot:
             "jobs": jobs,
             "events": payload.get("events"),
             "candidate": self.champions.summary().get("best"),
-            "next_cycle_in": max(0, round(self._cooldown_until - now)) if self._cooldown_until else 0,
+            "next_cycle_in": max(0, round((next_cycle_at or self._cooldown_until) - now)),
         }
         self._cache = result
         self._last_snapshot = now

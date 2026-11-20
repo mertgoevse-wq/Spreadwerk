@@ -806,7 +806,20 @@ class ModelLabTests(unittest.TestCase):
                 patch("strategy_lab.model_predict", side_effect=lambda _m, r: [[0.1, 0.8, 0.1] for _ in r]),
                 patch("model_experiments.run_experiments", side_effect=spy_run_experiments),
             ):
-                strategy_lab.run(models_dir, scope="full_history", train_all=True, data_dir=data_dir)
+                for status, reused, trained in (
+                    ("complete", False, True), ("complete", True, False), ("unavailable", False, False)
+                ):
+                    with self.subTest(status=status, reused=reused), patch(
+                        "orderbook_lab.run_latest", return_value={
+                            "status": status, "reused": reused, "coverage": {"selected_minutes": 1440},
+                        },
+                    ) as orderbook:
+                        report = strategy_lab.run(models_dir, scope="full_history", train_all=True, data_dir=data_dir)
+                        orderbook.assert_called_once_with(data_dir, output=models_dir)
+                        self.assertEqual(report["status"], "complete")
+                        self.assertEqual(report["orderbook"]["status"], status)
+                        self.assertEqual(report["orderbook"]["reused"], reused)
+                        self.assertEqual("LightGBM Orderbook 1m" in report["models_trained"], trained)
         self.assertEqual(captured_run_exp["risk"], Risk(fee_bps=80, slippage_bps=5))
 
 

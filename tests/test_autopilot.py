@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
-from autopilot import Autopilot
+from autopilot import Autopilot, DAY_SECONDS, FULL_RETRY_SECONDS
 from champions import ChampionStore
 from lifecycle import Lifecycle
 
@@ -60,7 +60,7 @@ class FakeRouter:
     def __init__(self):
         self.calls = 0
 
-    def review(self, payload):
+    def review(self, payload, **options):
         self.calls += 1
         return {"provider": "fake", "model": "fake-model",
                 "data": {"verdict": "KEEP_PAPER", "summary": "ok", "next_experiment": "none"}}
@@ -206,6 +206,33 @@ class AutopilotTests(TestCase):
         self.autopilot.queue.set_meta("enabled", True)
         self.assertTrue(self.autopilot.cancel_owned())
         self.assertFalse(self.app.research_cancel.is_set())
+
+    def test_automatic_full_cycle_waits_for_fresh_quotes_and_can_stop_while_waiting(self):
+        snapshot = self.autopilot.enable(scope="everything", all_models=True, continuous=True)
+        self.assertTrue(snapshot["waiting_for_data"])
+        self.assertEqual(self.app.started_scopes, [])
+        self.assertIsNone(self.autopilot.snapshot()["current"])
+        self.assertTrue(self.autopilot.cancel_owned())
+        self.assertFalse(self.autopilot.snapshot()["waiting_for_data"])
+        self.assertEqual(self.autopilot.snapshot()["cycle"]["state"], "STOPPED")
+
+    def test_recurring_full_retries_after_delay_then_repeats_on_new_data(self):
+        scheduler = self.autopilot
+        cycle = {"id": "completed", "scope": "everything", "state": "READY", "created_at": DAY_SECONDS}
+        jobs = [{"finished_at": 2 * DAY_SECONDS + 50}]
+        self.assertEqual(scheduler._full_due_at(cycle, jobs, "READY"), 3 * DAY_SECONDS)
+        self.assertEqual(scheduler._full_due_at(cycle, jobs, "FAILED"), 2 * DAY_SECONDS + 50 + FULL_RETRY_SECONDS)
+        scheduler.queue.set_meta("enabled", True)
+        scheduler.queue.set_meta("continuous", True)
+        with (patch.object(scheduler.queue, "latest_cycle", return_value=cycle),
+              patch.object(scheduler.queue, "jobs", return_value=jobs),
+              patch.object(scheduler, "start_cycle") as start,
+              patch("autopilot.time", return_value=3 * DAY_SECONDS)):
+            scheduler._repeat_full(cycle, "READY")
+            start.assert_not_called()
+            self.app.frame["quotes"] = [{"ts": 3 * DAY_SECONDS}]
+            scheduler._repeat_full(cycle, "READY")
+            start.assert_called_once_with(scope="everything", all_models=True, continuous=True)
 
     def test_cancel_owned_stops_pipeline_research_and_swarm(self):
         self.app.research = {"status": "running"}

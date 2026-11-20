@@ -70,6 +70,26 @@ class RegistryTests(unittest.TestCase):
             reloaded.discover({"id": profile["id"]})
             self.assertEqual(ModelCatalog.requests, [("/v1/models", f"Bearer {key}")])
 
+    def test_free_preparation_keeps_roles_and_adds_ephemeral_canonical_routers(self):
+        paid = self.registry.save({"preset": "openrouter", "model": "vendor/paid",
+                                   "api_key": "test-key-with-secret-material", "role": "trainer"})
+        self.registry.save({"preset": "kilo", "model": "vendor/unchecked:free", "role": "none"})
+        local = self.registry.save({"preset": "ollama", "model": "local-chat", "role": "none"})
+        self.registry.save({"preset": "omniroute", "model": "auto", "role": "none"})
+
+        with patch("provider_registry.fetch_models") as fetch:
+            status = self.registry.prepare(free_only=True)
+        fetch.assert_not_called()
+        profiles = self.registry.snapshot()
+        self.assertEqual(profiles["roles"]["trainer"], paid["id"])
+        self.assertEqual(profiles["roles"]["analyst"], local["id"])
+        self.assertEqual(profiles["roles"]["fast_decision"], local["id"])
+        self.assertEqual({row["model"] for row in status["free_routes"]},
+                         {"local-chat", "openrouter/free", "kilo-auto/free"})
+        self.assertEqual([p["model"] for p in profiles["profiles"]],
+                         ["vendor/paid", "vendor/unchecked:free", "local-chat", "auto"])
+        self.assertNotIn("test-key-with-secret-material", json.dumps(status))
+
     def test_try_models_with_saved_key_and_clear_it(self):
         profile = self.registry.save({"preset": "custom", "base_url": self.base,
                                       "api_key": "test-token"})

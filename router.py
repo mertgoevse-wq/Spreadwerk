@@ -13,10 +13,12 @@ import json
 import os
 from pathlib import Path
 import re
+from threading import RLock
 from time import time
 from urllib.parse import urlsplit
 
-from providers import ProviderConfig, ProviderError, automatic_inference_policy, chat_completion
+from providers import (AUTOMATIC_FREE_POLICIES, ProviderConfig, ProviderError,
+                       automatic_inference_policy, chat_completion, verified_free_inference)
 from provider_registry import VALID_ROLES
 
 TASKS = {
@@ -64,6 +66,7 @@ class TaskRouter:
         self.state_path = self.data_dir / "router_state.json"
         self.usage_path = self.data_dir / "router_usage.jsonl"
         self.cache_dir = self.data_dir / "cache" / "router"
+        self._lock = RLock()
         self._state = self._load(self.state_path, {})
 
     @staticmethod
@@ -75,10 +78,11 @@ class TaskRouter:
             return default
 
     def _save(self, path, payload):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        pending = path.with_suffix(".tmp")
-        pending.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        pending.replace(path)
+        with self._lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            pending = path.with_suffix(".tmp")
+            pending.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            pending.replace(path)
 
     def budget(self):
         payload = self._load(self.budget_path, {})
@@ -106,19 +110,29 @@ class TaskRouter:
             return entry, True
         return entry, False
 
-    def _record(self, key, *, ok, latency, delay=0):
-        entry = dict(self._state.get(key) or {})
-        if ok:
-            entry.update(failures=0, open_until=0, latency_ms=round(latency, 1))
-        else:
-            failures = int(entry.get("failures", 0)) + 1
-            entry["failures"] = failures
-            entry["last_error"] = "Provider-Aufruf fehlgeschlagen."
-            delay = max(delay, 300 if failures >= 3 else 0)
-            if delay:
-                entry["open_until"] = max(time() + delay, float(entry.get("open_until", 0)))
-        self._state[key] = entry
-        self._save(self.state_path, self._state)
+    @staticmethod
+    def _endpoint_key(config):
+        url = urlsplit(config.base_url)
+        return f"endpoint|{url.scheme}|{url.hostname}|{url.port or (443 if url.scheme == 'https' else 80)}"
+
+    def _record(self, key, *, ok, latency, delay=0, endpoint_key=None):
+        with self._lock:
+            entry = dict(self._state.get(key) or {})
+            if ok:
+                entry.update(failures=0, open_until=0, latency_ms=round(latency, 1))
+            else:
+                failures = int(entry.get("failures", 0)) + 1
+                entry["failures"] = failures
+                entry["last_error"] = "Provider-Aufruf fehlgeschlagen."
+                now = time()
+                if endpoint_key and delay:
+                    previous = float((self._state.get(endpoint_key) or {}).get("open_until", 0))
+                    self._state[endpoint_key] = {"open_until": max(previous, now + delay)}
+                delay = max(delay, 300 if failures >= 3 else 0)
+                if delay:
+                    entry["open_until"] = max(now + delay, float(entry.get("open_until", 0)))
+            self._state[key] = entry
+            self._save(self.state_path, self._state)
 
     def _candidates(self, task):
         spec = TASKS[task]
@@ -139,6 +153,13 @@ class TaskRouter:
                 continue
             seen.add(key)
             found.append((label, config, role))
+        configured = getattr(self.registry, "inference_configs", None)
+        if configured is not None:
+            for label, config in configured(free_only=True):
+                key = (config.base_url, config.model)
+                if key not in seen:
+                    seen.add(key)
+                    found.append((label, config, spec["role"]))
         if task in ("diagnostics", "fast_analysis"):
             model = os.environ.get("SPREADWERK_LOCAL_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
             # A cold 4B start on a 15 W CPU needs more than 60 s.
@@ -179,16 +200,22 @@ class TaskRouter:
                 expected = _TYPES.get(kind)
                 if expected is None or not isinstance(data[key], expected) or isinstance(data[key], bool) and kind != "bool":
                     raise ValueError(f"Feld {key} hat den falschen Typ.")
+        for key, choices in (schema.get("choices") or {}).items():
+            if data.get(key) not in choices:
+                raise ValueError(f"Feld {key} enthält einen unzulässigen Wert.")
         return data
 
-    def run(self, task, prompt, *, schema=None, timeout=None):
+    def run(self, task, prompt, *, schema=None, timeout=None, free_only=False):
         if task not in TASKS:
             raise ValueError("Unbekannte Router-Aufgabe.")
         if not isinstance(prompt, str) or not 0 < len(prompt.strip()) <= 12000:
             raise ValueError("Prompt muss zwischen 1 und 12.000 Zeichen lang sein.")
         schema = schema or {}
+        cache_fields = [task, prompt, schema]
+        if free_only:
+            cache_fields.append("verified_free")
         signature = hashlib.sha256(
-            json.dumps([task, prompt, schema], ensure_ascii=False, sort_keys=True).encode("utf-8")
+            json.dumps(cache_fields, ensure_ascii=False, sort_keys=True).encode("utf-8")
         ).hexdigest()[:32]
         cached = self._cached(signature)
         if cached:
@@ -201,15 +228,18 @@ class TaskRouter:
         deadline = time() + limit
         errors = []
         for label, config, role in self._candidates(task):
+            if free_only and not verified_free_inference(config):
+                errors.append(f"{label}: Für diese Route ist kein kostenloser Betrieb verifiziert.")
+                continue
             policy = automatic_inference_policy(config)
-            paid = not (_is_local(config.base_url) or policy in {"local", "free_model", "free_tier"})
+            paid = not (_is_local(config.base_url) or policy in AUTOMATIC_FREE_POLICIES)
             if paid and (not budget["allow_paid"] or (
                     budget["monthly_limit_eur"] > 0 and budget["spent_eur"] >= budget["monthly_limit_eur"])):
                 errors.append(f"{label}: kostenpflichtig und kein Budget freigegeben.")
                 continue
             key = f"{label}|{config.model}"
-            breaker, open_ = self._breaker(key)
-            if open_:
+            endpoint_key = self._endpoint_key(config)
+            if self._breaker(key)[1] or self._breaker(endpoint_key)[1]:
                 errors.append(f"{label}: Circuit Breaker offen.")
                 continue
             remaining = deadline - time()
@@ -254,10 +284,14 @@ class TaskRouter:
                         "usage": usage}
             except (ProviderError, ValueError, TimeoutError) as exc:
                 delay = 0
+                retry_scope = None
                 if isinstance(exc, ProviderError):
                     floor = {401: 900, 403: 900, 429: 60, 503: 60}.get(exc.http_status, 0)
                     delay = max(floor, exc.retry_after or 0)
-                self._record(key, ok=False, latency=(time() - started) * 1000, delay=delay)
+                    if exc.http_status in (429, 503):
+                        retry_scope = endpoint_key
+                self._record(key, ok=False, latency=(time() - started) * 1000,
+                             delay=delay, endpoint_key=retry_scope)
                 errors.append(f"{label}: {str(exc)[:160]}")
         raise RouterError("; ".join(errors[-4:]) or "Kein geeigneter Provider konfiguriert.")
 
@@ -271,7 +305,9 @@ class TaskRouter:
                 breaker, open_ = self._breaker(key)
                 candidates.append({
                     "provider": label, "model": config.model, "local": _is_local(config.base_url),
-                    "circuit_open": open_, "failures": int(breaker.get("failures", 0)),
+                    "free_eligible": verified_free_inference(config),
+                    "circuit_open": open_ or self._breaker(self._endpoint_key(config))[1],
+                    "failures": int(breaker.get("failures", 0)),
                     "last_latency_ms": breaker.get("latency_ms"),
                 })
             items.append({"task": task, "purpose": spec["purpose"], "candidates": candidates})
@@ -282,11 +318,12 @@ class TaskRouter:
         return {"tasks": items, "budget": budget, "cache_entries": cache_count,
                 "paid_enabled": budget["allow_paid"], "mode": "PAPER_ONLY"}
 
-    def review(self, payload, *, task="research_analyst", timeout=120):
+    def review(self, payload, *, task="research_analyst", timeout=120, free_only=False):
         """Structured review used by the autopilot. Never blocks a cycle indefinitely."""
         schema = {
             "required": ["verdict", "summary", "next_experiment"],
             "types": {"verdict": "str", "summary": "str", "next_experiment": "str"},
+            "choices": {"verdict": ["KEEP_PAPER", "TUNE_FEATURES", "LOWER_RISK", "STOP_STRATEGY"]},
         }
         prompt = (
             "Bewerte den folgenden Spreadwerk-Autopilot-Zyklus. Erlaubte Verdikte: "
@@ -294,8 +331,4 @@ class TaskRouter:
             "Gib JSON mit verdict, summary (max 300 Zeichen) und next_experiment. Daten:\n"
             + json.dumps(payload, ensure_ascii=False)[:9000]
         )
-        result = self.run(task, prompt, schema=schema, timeout=timeout)
-        verdict = result["data"].get("verdict")
-        if verdict not in {"KEEP_PAPER", "TUNE_FEATURES", "LOWER_RISK", "STOP_STRATEGY"}:
-            raise ValueError("Unzulässiges Verdikt.")
-        return result
+        return self.run(task, prompt, schema=schema, timeout=timeout, free_only=free_only)

@@ -2,11 +2,12 @@
 import tempfile
 import json
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from model_services import ModelServices
+from model_services import ModelServices, validate_finbert_corpus
 from news_feed import Headline, NewsScore
 
 from tests.test_news_labels import Score, Story
@@ -40,6 +41,51 @@ class FinBertAutoTests(unittest.TestCase):
         self.assertEqual(len(self.service._reaction_labels), 1)
         self.assertEqual(self.service._reaction_labels[0]["label"], "positive")
 
+    def test_price_labels_continue_when_shadow_worker_is_unavailable(self):
+        self.service.offer([{"venue": "Binance", "symbol": "BTC", "bid": 99, "ask": 101,
+                             "ts": 1009.0, "source_ts": 1009.0}], 1010.0)
+        self.assertIsNone(self.service.live_proc)
+        self.assertTrue(self.service.live_queue.empty())
+        self.assertEqual(self.service.last_prices, {"BTC": 100.0})
+        self.assertEqual(self.service.price_seen, {"BTC": 1009.0})
+        self.service.offer([{"venue": "Binance", "symbol": "BTC", "bid": 89, "ask": 91,
+                             "ts": 1000.0, "source_ts": 1000.0}], 1011.0)
+        self.assertEqual(self.service.last_prices, {"BTC": 100.0})
+        self.assertEqual(self.service.price_seen, {"BTC": 1009.0})
+
+    def test_market_quote_settles_reaction_even_when_news_poll_is_delayed(self):
+        scores = [NewsScore("a" * 64, "Reuters", 1000.0, 1010.0, ("BTC",), 0.8, 0.95)]
+        self.service.last_prices = {"BTC": 100.0}
+        self.service.price_seen = {"BTC": 1010.0}
+        self.service._schedule_reactions([Story()], scores, 1010.0)
+        due = 1010 + 30 * 60
+        self.service.offer([{"venue": "Binance", "symbol": "BTC", "bid": 100, "ask": 101,
+                             "ts": due + 1, "source_ts": due + 1}], due + 2)
+        self.service.offer([{"venue": "Binance", "symbol": "BTC", "bid": 89, "ask": 91,
+                             "ts": due + 179, "source_ts": due + 179}], due + 180)
+        self.service._resolve_reactions(due + 180)
+        reopened = ModelServices(Path(self.temp.name))
+        self.assertEqual(len(reopened._reaction_labels), 1)
+        self.assertEqual(reopened._reaction_labels[0]["label"], "positive")
+        self.assertFalse(reopened._pending_reactions)
+
+    def test_restart_skips_corrupt_and_already_settled_reactions(self):
+        score = NewsScore(Story.digest, "Reuters", 1000.0, 1010.0, ("BTC",), 0.8, 0.95)
+        self.service.last_prices = {"BTC": 100.0}
+        self.service.price_seen = {"BTC": 1010.0}
+        self.service._schedule_reactions([Story()], [score], 1010.0)
+        pending = self.service._pending_reactions.copy()
+        due = 1010 + 30 * 60
+        self.service.last_prices = {"BTC": 100.5}
+        self.service.price_seen = {"BTC": float(due)}
+        self.service._resolve_reactions(due)
+        # Recreate a partially committed snapshot from before pending state was replaced.
+        (self.service.output / "finbert-pending-reactions.json").write_text(
+            json.dumps(pending + [{"symbol": "BTC"}]), encoding="utf-8")
+        reopened = ModelServices(Path(self.temp.name))
+        self.assertEqual(len(reopened._reaction_labels), 1)
+        self.assertEqual(reopened._pending_reactions, [])
+
     def test_thirty_reaction_labels_start_one_finetune_even_while_training(self):
         self.service._reaction_labels = self.labels(30)
         self.service.train_proc = object()
@@ -60,6 +106,20 @@ class FinBertAutoTests(unittest.TestCase):
         self.assertFalse(self.service._maybe_finetune_finbert())
         self.assertEqual(self.service._finbert_tune["attempt"], 0)
         self.assertIn("Trainingsklassen", self.service.news_view["tune_waiting_reason"])
+
+    def test_corpus_purges_training_labels_that_mature_during_holdout(self):
+        start = datetime(2026, 11, 20, tzinfo=UTC)
+        corpus = []
+        for index in range(40):
+            available = start + timedelta(minutes=index)
+            labeled = available + timedelta(minutes=2 if index >= 30 else 0)
+            corpus.append({"text": f"Distinct Bitcoin headline {index}", "label": ("positive", "negative")[index % 2],
+                           "published_at": available.isoformat(), "available_at": available.isoformat(),
+                           "labeled_at": labeled.isoformat()})
+
+        normalized, summary = validate_finbert_corpus(corpus)
+        self.assertEqual(summary, {"total": 40, "train": 30, "test": 8})
+        self.assertEqual(normalized[31]["labeled_at"], corpus[31]["labeled_at"])
 
     def test_rejected_automatic_candidate_preserves_active_model(self):
         current = self.service.output / "finbert-local"

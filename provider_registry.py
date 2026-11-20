@@ -7,15 +7,16 @@ import tempfile
 import threading
 from contextlib import suppress
 from ctypes import wintypes
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from time import sleep
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from providers import (ProviderConfig, ProviderError, contains_api_key, fetch_models, validate_base_url,
-                       NVIDIA_FREE_MODELS)
+from providers import (ProviderConfig, ProviderError, automatic_inference_policy,
+                       contains_api_key, fetch_models, validate_base_url,
+                       verified_free_inference, NVIDIA_FREE_MODELS)
 import respan_bridge
 
 
@@ -78,6 +79,7 @@ _TRAINER_PRESETS = frozenset({
     "respan",
 })
 _CLOUD_GATEWAY_PRESETS = _TRAINER_PRESETS | {"bluesminds", "custom", "anthropic_custom"}
+_FREE_ROUTERS = {"openrouter": "openrouter/free", "kilo": "kilo-auto/free"}
 _MAX_PROFILES = 64
 _MAX_FILE_BYTES = 1_048_576
 
@@ -465,7 +467,7 @@ class ProviderRegistry:
             self._roles = roles
             return dict(self._roles)
 
-    def prepare(self) -> dict:
+    def prepare(self, *, free_only=False) -> dict:
         """Audit stored profiles and wire the connected AI into the training roles."""
         with self._lock:
             ready, missing = [], []
@@ -477,13 +479,22 @@ class ProviderRegistry:
                                     "reason": "Modell oder API-Schlüssel fehlt."})
             roles = dict(self._roles)
             assigned = []
+            eligible = ready
+            if free_only:
+                eligible = [profile for profile in ready
+                            if verified_free_inference(self._profile_config(profile["id"])[1])]
+                if roles.get("fast_decision") is None:
+                    local = next((p for p in eligible if p["preset"] in _FAST_PRESETS), None)
+                    if local:
+                        roles["fast_decision"] = local["id"]
+                        assigned.append("fast_decision")
             if roles.get("trainer") is None:
-                candidates = [p for p in ready if p["preset"] in _TRAINER_PRESETS] or ready
+                candidates = [p for p in eligible if p["preset"] in _TRAINER_PRESETS] or eligible
                 if candidates:
                     roles["trainer"] = candidates[0]["id"]
                     assigned.append("trainer")
             if roles.get("analyst") is None:
-                candidates = [p for p in ready if p["preset"] in _CLOUD_GATEWAY_PRESETS] or ready
+                candidates = [p for p in eligible if p["preset"] in _CLOUD_GATEWAY_PRESETS] or eligible
                 if candidates:
                     roles["analyst"] = candidates[0]["id"]
                     assigned.append("analyst")
@@ -498,6 +509,11 @@ class ProviderRegistry:
                 "trainer": {"label": trainer["label"], "model": trainer["model"],
                             "preset": trainer["preset"]} if trainer else None,
                 "missing": missing,
+                "free_routes": [
+                    {"label": label, "model": config.model, "policy": automatic_inference_policy(config)}
+                    for label, config in self.inference_configs(free_only=True)
+                ],
+                "provider_capability": "inference_only",
             }
 
     def _profile_config(self, profile_id: str | None) -> tuple[str, ProviderConfig | None]:
@@ -524,6 +540,33 @@ class ProviderRegistry:
     def active_config(self) -> tuple[str, ProviderConfig | None]:
         with self._lock:
             return self._profile_config(self._active)
+
+    def inference_configs(self, *, free_only=False) -> list[tuple[str, ProviderConfig]]:
+        """Enumerate configured models and canonical free aliases without probing providers."""
+        with self._lock:
+            configured, aliases, seen = [], [], set()
+            for profile_id, profile in self._profiles.items():
+                label, config = self._profile_config(profile_id)
+                free_model = _FREE_ROUTERS.get(profile["preset"])
+                if config is None:
+                    # A key-only profile can still use the official free router.
+                    key = self._keys.get(profile_id)
+                    if free_model and (key or not PRESETS[profile["preset"]].key_required):
+                        aliases.append((label, ProviderConfig(profile["base_url"], free_model,
+                                                             api_key=key, preset=profile["preset"])))
+                    continue
+                if not free_only or verified_free_inference(config):
+                    configured.append((label, config))
+                if free_model and config.model != free_model:
+                    aliases.append((label, replace(config, model=free_model)))
+
+            result = []
+            for label, config in (*configured, *aliases):
+                signature = (config.base_url, config.model, config.protocol)
+                if signature not in seen:
+                    result.append((label, config))
+                    seen.add(signature)
+            return result
 
     def role_config(self, role: str, *, assigned_only=False) -> tuple[str, ProviderConfig | None]:
         if role not in VALID_ROLES:

@@ -1,9 +1,9 @@
 {
- "generated_at": "2026-11-20T13:29:40+00:00",
+ "generated_at": "2026-11-20T13:44:33+00:00",
  "root": "Tradingbot",
  "stats": {
   "modules": 126,
-  "imports": 199,
+  "imports": 205,
   "endpoints": 37,
   "tests": 49,
   "docs": 17
@@ -105,7 +105,7 @@
   {
    "id": "app.py",
    "kind": "module",
-   "lines": 1777,
+   "lines": 1804,
    "functions": [
     "numeric",
     "ai_config",
@@ -216,7 +216,7 @@
   {
    "id": "autopilot.py",
    "kind": "module",
-   "lines": 813,
+   "lines": 901,
    "functions": [
     "_read_json",
     "_report_fresh"
@@ -239,6 +239,7 @@
     "champions",
     "jobs",
     "lifecycle",
+    "research",
     "router",
     "swarm_lab",
     "universe"
@@ -265,7 +266,7 @@
   {
    "id": "bot_network.py",
    "kind": "module",
-   "lines": 132,
+   "lines": 127,
    "functions": [],
    "classes": [
     "Council"
@@ -768,11 +769,9 @@
   {
    "id": "model_services.py",
    "kind": "module",
-   "lines": 849,
+   "lines": 835,
    "functions": [
-    "ml_python",
-    "_parse_iso_ts",
-    "validate_finbert_corpus"
+    "ml_python"
    ],
    "classes": [
     "ModelServices"
@@ -795,9 +794,11 @@
     "tempfile",
     "threading",
     "time",
+    "market",
     "news_feed",
     "news_labels",
-    "model_features"
+    "model_features",
+    "sentiment_worker"
    ]
   },
   {
@@ -881,7 +882,7 @@
   {
    "id": "news_labels.py",
    "kind": "module",
-   "lines": 79,
+   "lines": 95,
    "functions": [
     "reaction_label",
     "schedule",
@@ -891,7 +892,8 @@
    "classes": [],
    "imports": [
     "__future__",
-    "math"
+    "math",
+    "market"
    ]
   },
   {
@@ -985,21 +987,30 @@
   {
    "id": "orderbook_lab.py",
    "kind": "module",
-   "lines": 130,
+   "lines": 194,
    "functions": [
     "minute_bars",
     "contiguous_bars",
+    "_source",
+    "_cached_report",
+    "run_latest",
     "run",
     "main"
    ],
-   "classes": [],
+   "classes": [
+    "InsufficientOrderbookData"
+   ],
    "imports": [
     "argparse",
     "json",
     "dataclasses",
     "datetime",
+    "hashlib",
+    "http.client",
     "itertools",
     "pathlib",
+    "re",
+    "urllib.error",
     "model_data",
     "model_features",
     "model_portfolio",
@@ -1073,7 +1084,7 @@
   {
    "id": "provider_registry.py",
    "kind": "module",
-   "lines": 569,
+   "lines": 612,
    "functions": [
     "_dpapi",
     "_profile_entropy",
@@ -1107,12 +1118,13 @@
   {
    "id": "providers.py",
    "kind": "module",
-   "lines": 282,
+   "lines": 302,
    "functions": [
     "_loopback",
     "validate_base_url",
     "contains_api_key",
     "automatic_inference_policy",
+    "verified_free_inference",
     "_request_json",
     "fetch_models",
     "chat_completion"
@@ -1295,7 +1307,7 @@
   {
    "id": "router.py",
    "kind": "module",
-   "lines": 302,
+   "lines": 335,
    "functions": [
     "_is_local",
     "_extract_json"
@@ -1313,6 +1325,7 @@
     "os",
     "pathlib",
     "re",
+    "threading",
     "time",
     "urllib.parse",
     "providers",
@@ -1322,11 +1335,13 @@
   {
    "id": "sentiment_worker.py",
    "kind": "module",
-   "lines": 224,
+   "lines": 268,
    "functions": [
     "timestamp",
     "read_scores",
     "parse_text",
+    "_corpus_windows",
+    "validate_finbert_corpus",
     "load",
     "scores",
     "read_jsonl",
@@ -1344,7 +1359,8 @@
     "pathlib",
     "sys",
     "time",
-    "model_features"
+    "model_features",
+    "news_labels"
    ]
   },
   {
@@ -1398,7 +1414,7 @@
   {
    "id": "strategy_lab.py",
    "kind": "module",
-   "lines": 741,
+   "lines": 743,
    "functions": [
     "iso",
     "folds",
@@ -1552,7 +1568,7 @@
   {
    "id": "tests/test_api_autopilot.py",
    "kind": "module",
-   "lines": 422,
+   "lines": 430,
    "functions": [],
    "classes": [
     "AutopilotApiTests"
@@ -1630,7 +1646,7 @@
   {
    "id": "tests/test_autopilot.py",
    "kind": "module",
-   "lines": 290,
+   "lines": 317,
    "functions": [],
    "classes": [
     "FakeModels",
@@ -1804,7 +1820,7 @@
   {
    "id": "tests/test_finbert_auto.py",
    "kind": "module",
-   "lines": 100,
+   "lines": 160,
    "functions": [],
    "classes": [
     "FinBertAutoTests",
@@ -1814,6 +1830,7 @@
     "tempfile",
     "json",
     "unittest",
+    "datetime",
     "pathlib",
     "types",
     "unittest.mock",
@@ -1980,7 +1997,7 @@
   {
    "id": "tests/test_model_lab.py",
    "kind": "module",
-   "lines": 813,
+   "lines": 826,
    "functions": [
     "series",
     "daily_bars"
@@ -2075,7 +2092,7 @@
   {
    "id": "tests/test_news_labels.py",
    "kind": "module",
-   "lines": 45,
+   "lines": 69,
    "functions": [],
    "classes": [
     "Story",
@@ -2148,14 +2165,22 @@
   {
    "id": "tests/test_orderbook_lab.py",
    "kind": "module",
-   "lines": 36,
+   "lines": 81,
    "functions": [],
    "classes": [
     "OrderBookLabTests"
    ],
    "imports": [
     "unittest",
+    "datetime",
+    "hashlib",
     "io",
+    "json",
+    "pathlib",
+    "tempfile",
+    "unittest.mock",
+    "urllib.error",
+    "orderbook_lab",
     "orderbook_lab",
     "research"
    ]
@@ -2212,7 +2237,7 @@
   {
    "id": "tests/test_provider_registry.py",
    "kind": "module",
-   "lines": 360,
+   "lines": 380,
    "functions": [],
    "classes": [
     "ModelCatalog",
@@ -2235,7 +2260,7 @@
   {
    "id": "tests/test_providers.py",
    "kind": "module",
-   "lines": 159,
+   "lines": 174,
    "functions": [],
    "classes": [
     "Handler",
@@ -2343,7 +2368,7 @@
   {
    "id": "tests/test_router.py",
    "kind": "module",
-   "lines": 172,
+   "lines": 215,
    "functions": [
     "server"
    ],
@@ -2354,6 +2379,7 @@
    ],
    "imports": [
     "json",
+    "dataclasses",
     "threading",
     "http.server",
     "pathlib",
@@ -2950,6 +2976,11 @@
   },
   {
    "from": "autopilot",
+   "to": "research",
+   "kind": "import"
+  },
+  {
+   "from": "autopilot",
    "to": "router",
    "kind": "import"
   },
@@ -3080,6 +3111,11 @@
   },
   {
    "from": "model_services",
+   "to": "market",
+   "kind": "import"
+  },
+  {
+   "from": "model_services",
    "to": "news_feed",
    "kind": "import"
   },
@@ -3091,6 +3127,11 @@
   {
    "from": "model_services",
    "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "model_services",
+   "to": "sentiment_worker",
    "kind": "import"
   },
   {
@@ -3106,6 +3147,11 @@
   {
    "from": "news_feed",
    "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "news_labels",
+   "to": "market",
    "kind": "import"
   },
   {
@@ -3211,6 +3257,11 @@
   {
    "from": "sentiment_worker",
    "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "sentiment_worker",
+   "to": "news_labels",
    "kind": "import"
   },
   {
@@ -3551,6 +3602,11 @@
   {
    "from": "tests/test_optimizer",
    "to": "research",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_orderbook_lab",
+   "to": "orderbook_lab",
    "kind": "import"
   },
   {

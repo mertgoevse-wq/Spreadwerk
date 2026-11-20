@@ -709,13 +709,17 @@ function renderAutopilot() {
     const current = autopilot.current || {};
     const progress = autopilot.progress || {};
     const training = enabled || historyRunning || autopilot.archive_running;
+    const waitingForData = autopilot.waiting_for_data === true;
+    const next = Number.isFinite(autopilot.next_cycle_at) && !current.kind && !historyRunning
+        ? new Date(autopilot.next_cycle_at * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "";
     const cycleState = autopilot.cycle?.state === "STOPPED" ? "STOPPED" : autopilot.state;
     const button = byId("autopilot-button");
     button.dataset.running = String(training);
     button.disabled = busy || !connected;
     setText("autopilot-button-label", training ? "Training stoppen" : "Alles trainieren");
     const statusLabels = { READY: "Abgeschlossen", FAILED: "Fehlgeschlagen", STOPPED: "Gestoppt" };
-    const statusText = autopilot.paused ? "Pausiert" : training ? "Training aktiv" : statusLabels[cycleState] || "Bereit";
+    const statusText = autopilot.paused ? "Pausiert" : waitingForData ? "Wartet auf Marktdaten"
+        : next && enabled ? "Automatik aktiv" : training ? "Training aktiv" : statusLabels[cycleState] || "Bereit";
     present("autopilot-status", statusText, toneForAutopilot(cycleState, training));
     setText("drawdown", Number.isFinite(account.max_drawdown_pct) ? decimal.format(account.max_drawdown_pct) + " %" : "–");
     setText("hero-trades", Number.isFinite(account.trade_count) ? decimal.format(account.trade_count) : "–");
@@ -731,17 +735,21 @@ function renderAutopilot() {
         archive_tail: "Archiv vorbereiten", report: "Bericht erstellen",
     };
     const phase = current.kind ? phases[current.kind] || current.kind
-        : historyRunning ? "Modelle trainieren" : autopilot.archive_running ? "Marktarchive" : enabled ? "Warte auf Job" : "";
-    const stagePercent = current.progress ?? (autopilot.archive_running ? state.research?.progress?.percent : history.progress?.percent);
+        : historyRunning ? "Modelle trainieren" : autopilot.archive_running ? "Marktarchive"
+            : next && !waitingForData ? "Nächster Lauf ab " + next : enabled && !waitingForData ? "Warte auf Job" : "";
+    const stagePercent = current.progress ?? (autopilot.archive_running ? state.research?.progress?.percent
+        : historyRunning ? history.progress?.percent : null);
     const stage = training && Number.isFinite(stagePercent) ? `${decimal.format(stagePercent)} % in dieser Phase` : "";
     setText("autopilot-phase", phase);
-    setText("autopilot-counts", [stage, progress.total && training ? `${progress.done}/${progress.total} Phasen beendet` : ""].filter(Boolean).join(" · "));
+    setText("autopilot-counts", [stage, progress.total && training && !next && !waitingForData
+        ? `${progress.done}/${progress.total} Phasen beendet` : ""].filter(Boolean).join(" · "));
     const failed = (autopilot.jobs || []).find((job) => job.state === "FAILED");
     const historyPhases = {
         starting: "Modelltraining wird vorbereitet.", discovering: "Börsen und Markthistorie werden ermittelt.",
         fetching: "Historische Kurse werden geladen.", archive: "Öffentliche Markthistorie wird geladen.",
         lightgbm: "LightGBM wird auf späteren Zeitfenstern geprüft.", lstm: "PyTorch LSTM wird trainiert.",
         ppo: "PPO wird trainiert und simuliert.", basket: "Das gemeinsame Budget wird im Backtest geprüft.",
+        orderbook: "Das historische Orderbuch wird geprüft.",
         cleanup: "Temporäre Trainingsdateien werden aufgeräumt.",
     };
     const modelProgress = history.progress || {};
@@ -749,12 +757,13 @@ function renderAutopilot() {
     const message = (trainingMessage && [trainingMessage, modelProgress.current_market].filter(Boolean).join(" · "))
         || current.message || (historyRunning && history.message)
         || (autopilot.archive_running && state.research?.message)
+        || (waitingForData && "Automatischer Start, sobald frische Börsenkurse eintreffen.")
         || (cycleState === "FAILED" && (failed?.error || failed?.message))
         || (cycleState === "READY" ? "Trainingszyklus abgeschlossen." : cycleState === "STOPPED"
             ? "Trainingszyklus gestoppt." : enabled ? "Training eingeplant." : "Bereit für den nächsten Lauf.");
     setText("activity-message", message);
     const meter = byId("autopilot-meter");
-    meter.hidden = !training;
+    meter.hidden = !Number.isFinite(stagePercent);
     meter.value = training && Number.isFinite(stagePercent) ? Math.max(0, Math.min(100, stagePercent)) : 0;
     const candidate = autopilot.candidate;
     setText("candidate", candidate && candidate.symbol
@@ -1073,7 +1082,9 @@ byId("autopilot-button").addEventListener("click", () => {
     const training = state?.autopilot?.enabled || state?.autopilot?.archive_running
         || state?.strategy?.history?.status === "running";
     if (training) act("/api/strategy/cancel", {}, "Training wird abgebrochen.");
-    else act("/api/pipeline", {}, "Gesamttraining eingeplant.");
+    else if (state?.capabilities?.recurring_pipeline) {
+        act("/api/pipeline", { continuous: true }, "Automatisches Gesamttraining aktiviert.");
+    } else act("/api/pipeline", {}, "Gesamttraining eingeplant.");
 });
 byId("swarm-run")?.addEventListener("click", () => {
     const stopping = ["QUEUED", "RUNNING"].includes(state?.swarm?.status);

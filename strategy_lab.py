@@ -501,6 +501,7 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
     deep_models = None
     orderbook_status = None
     archives = csv_path is None and scope == "full_history"
+    orderbook_step = int(csv_path is None and (scope == "orderbook" or (archives and train_all)))
     archive_coverage = {}
     archive_markets = []
     basket_markets = {}
@@ -535,7 +536,6 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
             venues_covered = []
             market_count = len(dataset)
 
-        orderbook_step = 1 if (scope == "orderbook" and csv_path is None) else 0
         total_steps = market_count + (2 if train_all else 0) + orderbook_step
         evaluated = []
         primary = None
@@ -608,7 +608,7 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
     if basket_markets:
         from walk_forward import evaluate_basket
 
-        emit("basket", 83, total_steps, total_steps)
+        emit("basket", 83, total_steps - orderbook_step, total_steps)
         basket = evaluate_basket(basket_markets, budget=basket_budget,
                                  cutoff=basket_end - 60 * 86_400, end=basket_end)
         basket["universe"] = "Bitvavo EUR · heute gelistet"
@@ -617,16 +617,17 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
     if not staging_audit["verified"] or staging_audit["remaining"] != 0:
         raise RuntimeError(f"Die Löschung der temporären Forschungsdateien wurde nicht bestätigt: {staging_audit}")
 
-    if scope == "orderbook" and csv_path is None:
-        emit("orderbook", 88, max(0, total_steps - 1), max(1, total_steps), "BTCEUR")
+    if orderbook_step:
+        emit("orderbook", 88, total_steps - 1, total_steps, "BTCEUR")
         try:
             import orderbook_lab
 
-            ob_report = orderbook_lab.run(base_dir)
+            train_orderbook = orderbook_lab.run_latest if archives else orderbook_lab.run
+            ob_report = train_orderbook(base_dir, output=directory)
             orderbook_status = {
-                "status": ob_report.get("status", "complete"),
-                "qualified": ob_report.get("qualified"),
-                "coverage": ob_report.get("coverage"),
+                key: ob_report[key] for key in
+                ("status", "qualified", "coverage", "source", "error", "reused")
+                if key in ob_report
             }
         except Exception as exc:
             orderbook_status = {"status": "error", "error": str(exc)}
@@ -637,7 +638,8 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
         ppo_engine = (deep_models.get("ppo") or {}).get("engine")
         if ppo_engine:
             models_trained.append(ppo_engine)
-    if orderbook_status is not None and orderbook_status.get("status") == "complete":
+    if (orderbook_status is not None and orderbook_status.get("status") == "complete"
+            and not orderbook_status.get("reused")):
         models_trained.append("LightGBM Orderbook 1m")
 
     data_from = min((item["data_from"] for item in evaluated if item.get("data_from")), default=None)

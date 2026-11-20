@@ -1,6 +1,14 @@
 import unittest
+from datetime import date
+from hashlib import sha256
 from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from urllib.error import HTTPError
 
+import orderbook_lab
 from orderbook_lab import contiguous_bars, minute_bars
 from research import SECOND, _quote_events
 
@@ -33,3 +41,40 @@ class OrderBookLabTests(unittest.TestCase):
         bars = list(minute_bars(quotes))
         self.assertEqual(contiguous_bars(bars), bars[:1])
         self.assertEqual(contiguous_bars([]), [])
+
+    def test_latest_sample_reuses_only_a_valid_same_day_artifact(self):
+        day = date(2026, 8, 1)
+        with TemporaryDirectory() as folder:
+            base = Path(folder)
+            output = base / "models"
+            output.mkdir()
+            artifact = b"local model"
+            digest = sha256(artifact).hexdigest()
+            model = output / f"{digest[:24]}.lightgbm.txt"
+            model.write_bytes(artifact)
+            report = {
+                "status": "complete", "profile": "crypto_orderbook_1m", "recipe_version": 1,
+                "source": {"archive_date_utc": day.isoformat()},
+                "coverage": {"selected_minutes": 1440},
+                "cleanup": {"verified": True, "remaining": 0},
+                "markets": [{"symbol": "BTCEUR", "artifact": model.name, "model_sha256": digest}],
+            }
+            (output / "crypto_orderbook_1m.json").write_text(json.dumps(report), encoding="utf-8")
+            with patch("orderbook_lab._sample_days", return_value=(day,)), patch(
+                "orderbook_lab.run", return_value={"status": "complete"}
+            ) as train:
+                self.assertTrue(orderbook_lab.run_latest(base)["reused"])
+                train.assert_not_called()
+                model.write_bytes(b"broken")
+                self.assertFalse(orderbook_lab.run_latest(base)["reused"])
+                train.assert_called_once_with(base, day, output=output)
+
+    def test_latest_archive_http_failure_is_explicit(self):
+        day = date(2026, 8, 1)
+        with TemporaryDirectory() as folder, patch(
+            "orderbook_lab._sample_days", return_value=(day,)
+        ), patch("orderbook_lab._archive", side_effect=HTTPError("", 503, "busy", {}, None)):
+            status = orderbook_lab.run_latest(Path(folder))
+        self.assertEqual(status["status"], "unavailable")
+        self.assertEqual(status["source"]["archive_date_utc"], day.isoformat())
+        self.assertIn("503", status["error"])

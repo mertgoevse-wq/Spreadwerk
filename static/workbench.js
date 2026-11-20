@@ -408,6 +408,7 @@ function showStrategy(work) {
     const marketCount = report?.markets_count ?? report?.markets?.length ?? 0;
     byId("strategy-full-report").hidden = !report;
     const deep = report?.deep_models || history.experimental;
+    const obAttempt = report?.orderbook;
     const obReport = history.orderbook || report?.orderbook;
     const isRunning = history.status === "running";
     const isQueued = state?.autopilot?.enabled && !isRunning;
@@ -687,7 +688,8 @@ function showStrategy(work) {
         tone: obTone,
         metric: [
             Number.isFinite(live.samples) ? "1s: " + decimal.format(live.samples) + " s (" + (live.action || "HOLD") + ")" : "1s: " + liveLabel,
-            Number.isFinite(obEnd) ? "1m: " + formatNumber(obEnd, money)
+            obAttempt?.status === "unavailable" ? "1m: Aktueller Archivabruf nicht erfolgreich"
+                : Number.isFinite(obEnd) ? "1m: " + formatNumber(obEnd, money)
                 : (obReport?.status === "error" || obReport?.status === "unavailable" || obReport?.error) ? "1m: Archiv nicht erreichbar" : null,
         ].filter(Boolean).join(" · "),
         sub: [
@@ -695,6 +697,7 @@ function showStrategy(work) {
             Number.isFinite(live.labeled) ? decimal.format(live.labeled) + " Labels" : null,
             Number.isFinite(live.multi_venue_quotes) ? decimal.format(live.multi_venue_quotes) + " Multi-Börsen-Quotes" : null,
             Number.isFinite(obReport?.coverage?.valid_quote_updates) ? decimal.format(obReport.coverage.valid_quote_updates) + " Tardis-Quotes" : null,
+            obAttempt?.reused ? "Archivprüfung übernommen" : null,
         ].filter(Boolean).join(" · ") || "Schattenmodus · keine automatische Order",
     });
 
