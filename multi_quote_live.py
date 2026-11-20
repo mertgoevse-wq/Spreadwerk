@@ -11,9 +11,27 @@ import math
 from time import time
 
 from multi_quote_paper import QUOTES
+from universe import STABLES
 
 DEFAULT_TAKE_PROFIT_BPS = 250
 DEFAULT_STOP_BPS = 150
+
+
+def is_cash_like(symbol):
+    """Stablecoins and fiat tokens are cash, not assets for a new ticket.
+
+    A round trip in a pegged token only pays fees: it cannot reach the take
+    profit, occupies a position slot and its mark often goes stale. Exits stay
+    allowed, entries are skipped.
+    """
+    if not isinstance(symbol, str) or not symbol:
+        return False
+    base = symbol.upper()
+    for suffix in QUOTES:
+        if base.endswith(suffix) and len(base) > len(suffix):
+            base = base[:-len(suffix)]
+            break
+    return base in STABLES
 
 
 def _price(value):
@@ -136,7 +154,8 @@ class LiveMultiQuote:
         if not cooling and len(open_markets) < self.max_positions:
             candidates = sorted(
                 (row for market, row in self.watch.items()
-                 if market not in open_markets and market in marks and market in offers),
+                 if market not in open_markets and market in marks and market in offers
+                 and not is_cash_like(row["symbol"])),
                 key=lambda row: (-row["score"], row["market"]),
             )
             ticket_eur = self._ticket()

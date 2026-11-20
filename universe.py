@@ -12,7 +12,7 @@ from time import time
 
 STABLES = frozenset({
     "USDT", "USDC", "DAI", "TUSD", "FDUSD", "EURC", "PYUSD",
-    "USDS", "USDE", "USDG", "USDQ", "RLUSD", "USDP", "GUSD",
+    "USDS", "USDE", "USDG", "USDQ", "RLUSD", "USDP", "GUSD", "EURCV",
     "FRAX", "LUSD", "CRVUSD", "GHO", "EURT", "EURI", "AEUR",
     "EURS", "EUROC", "UST", "USTC",
 })

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from multi_quote_live import LiveMultiQuote
+from multi_quote_live import LiveMultiQuote, is_cash_like
 from multi_quote_paper import MultiQuotePaper
 
 
@@ -46,6 +46,18 @@ class LiveMultiQuoteTest(unittest.TestCase):
         self.assertEqual(len(report["closed"]), 1)
         self.assertEqual(report["closed"][0]["reason"], "take_profit")
         self.assertEqual(report["positions"], 0)
+
+    def test_stablecoin_is_not_opened_but_still_closed(self):
+        self.live.fund(100)
+        self.live.watch_market("Kraken:USDT", "EUR", "USDT", 0.86)
+        self.live.watch_market("Kraken:DAI", "EUR", "DAI", 0.86)
+        self.live.watch_market("Kraken:BTC", "EUR", "BTC", 50_000)
+        report = self.live.tick({"Kraken:USDT": 0.86, "Kraken:DAI": 0.86, "Kraken:BTC": 50_000}, now=1000)
+        self.assertEqual([ticket["market"] for ticket in report["opened"]], ["Kraken:BTC"])
+        self.assertTrue(is_cash_like("USDT"))
+        self.assertFalse(is_cash_like("BTCUSDT"))
+        self.assertTrue(is_cash_like("EURCV"))
+        self.assertFalse(is_cash_like("BTC"))
 
     def test_unpriced_market_is_not_bought(self):
         self.live.fund(100)

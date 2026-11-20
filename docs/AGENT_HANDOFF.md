@@ -1,5 +1,38 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
+## Autonomer Lauf: Suite, Schwarm, Stablecoin-Sperre (20. November 2026, nachts)
+
+**Arbeitsbaum:** `main`, kein Push. Gesamtsuite danach grün (393 Tests, 2 übersprungen).
+
+### Gemessene Trainings-Suite über die echte API
+
+`POST /api/training/suite {"action":"start","scope":"core","max_markets":5}` lief als `complete` in **224,39 s** (7 Schritte, Port `8766`, Datenordner `data`):
+
+- **FinBERT** `trained`: Holdout **40 %**, Basis **40 %**, Mehrheitsklasse **4 %**, 164/48 Labels — `beats_baselines=false`, das fine-tunete Modell wird weiterhin nicht als besser ausgewiesen.
+- **LightGBM / LSTM / PPO** `trained`, **Orderbuch** `trained` mit `qualified=false`.
+- **Qwen** `probe_failed`: Kalibrator **0,4062** bei 386 Beispielen, Abschlussprobe ohne gültiges JSON. Die Adaption bleibt eine Prompt-/Few-Shot-Anpassung.
+- **KI-Trainer** (NVIDIA NIM Lightning): **`TUNE_FEATURES`**.
+- **LightGBM-Walk-Forward, 5 Kernmärkte, 0 qualifiziert.** Endwerte Basis: XRPEUR 24,87 € (Drawdown-Sperre), SOLEUR 25,03 €, ETHEUR/LINKEUR/BTCEUR je 25,00 €. Entscheidend: **0–2 vollständige Umläufe** je Markt — der Vorsprung gegenüber Passiv (18,25–22,15 €) entsteht durch **Cash-Halten in einem fallenden Fenster**, nicht durch Handelsvorteil. Ein positiver Abstand zu Passiv ist hier kein Alpha-Beleg.
+
+### Strategie-Schwarm (Bots ausschwärmen)
+
+`POST /api/swarm {"action":"start","candidate_budget":20000,"symbols":["BTCEUR","ETHEUR","SOLEUR"]}` → `run_id 5ab876edb7b648a7aa387f6b6a423b62`, `COMPLETE` in 3,5 min: **12 Märkte**, 33.062 Tageskerzen, **20.000 Varianten geprüft**, 72 Finalisten, 12 Holdout-Auswertungen, **0 bestanden bei 25 €**. Bester Kandidat `Bitstamp:BTCEUR` (`momentum`, entry 160 bp / exit 120 bp, 3/39): 30,20 € Basis, 29,67 € Stress, **+5,71 € über Passiv**, **−1,40 € gegen 20/80-Trend**, 12,31 % Drawdown, 3 Umläufe, `passed_at_25=false`. Ergebnis deckt sich mit dem breiten Lauf: kein Kandidat für die Vorwärtsschicht.
+
+### Behobene Fehler
+
+- **`FAILED` ohne laufenden Job.** `JobQueue.cycle_state()` stufte einen vom Nutzer gestoppten Zyklus als `FAILED` ein, weil `CANCELLED` mitgezählt wurde. Jetzt: `FAILED` nur bei einem echt fehlgeschlagenen Job, sonst `STOPPED`; `snapshot()` meldet den aus den Jobs abgeleiteten Zustand auch im `cycle`-Objekt. Vorher `state FAILED` / `cycle FAILED`, nachher **`STOPPED` / `STOPPED`** bei identischem Datenbestand. Tests: `tests/test_jobs.py` (gestoppter Zyklus, Fehler schlägt Stopp).
+- **Papier-Bot kaufte Stablecoins.** `LiveMultiQuote.tick()` eröffnete Tickets in jedem beobachteten Markt, auch in `USDT`, `USDC`, `DAI`, `RLUSD`, `USDE`, `EURCV` — ein Umlauf in einem gepggten Token kann den Take-Profit nie erreichen, kostet 10 bp Gebühr, belegt einen Positionsplatz und läuft in einen veralteten Kurs. Neu: `is_cash_like()` filtert Käufe (Verkäufe bleiben erlaubt), `universe.STABLES` enthält jetzt auch `EURCV`. Test: `tests/test_multi_quote_live.py`.
+
+### Aufgeräumt und Betrieb
+
+- Entfernt: `data/train-api-check`, `data/train-check-20261120`, alle `__pycache__`-Ordner außerhalb der venvs, 0-Byte-Logs (`desktop.err.log`, `desktop.out.log`, `models/shadow.log`). `data` 473 → 472 MB. `data/models/finbert-local` (419 MB) bleibt als trainiertes Modell erhalten.
+- `data/.research-staging/research.lock` **nicht** gelöscht: die laufende Suite hielt ihn, der Löschversuch scheiterte erwartungsgemäß. Die Sperre ist kein Datenmüll.
+- Dienst neu gestartet (Port `8766`, Datenordner `data`, headless `app.py`), `/api/health` → `PAPER_ONLY`. Papier-Ticks per `POST /api/paper-live {"action":"start"}` gestartet: 60 Positionen, Equity ≈ 98,37 €, Ticks im 20-s-Rhythmus. Fünf geerbte Stablecoin-Positionen bleiben im Bestand; **neue** Käufe sind gesperrt.
+
+### Was weiterhin nicht belegt ist
+
+Profitabilität nach Kosten auf neuen Daten ist **nicht** nachgewiesen. Suite, Schwarm und Walk-Forward finden in diesem Lauf keinen Kandidaten für die Vorwärtsschicht; der Modus bleibt `PAPER_ONLY`. Das nächste billige Experiment bleibt der 30-Tage-Shadow-Replay mit echten Börsenquotes, identischen Kosten und mindestens 30 Trades je Politik gegen Cash und Passiv.
+
 ## Autonome Stabilisierung: Papierbudget, Trainingsknopf, Entscheidungsschicht (20. November 2026, abends)
 
 **Commits auf `main`:** `75152c2` (Papierbudget, Entscheidungsschicht, Suite-Status, Nachrichten, Governance), `d21ecf1` (Handoff), `9b929eb` (Sperrdatei nach Stopp freigeben), `22293dd` (API-Prüfung im Handoff), `fa9a497` (Neustartzahl korrigiert) und dieser Dokumentations-Nachtrag. Kein Push, kein neuer Branch, kein Worktree.

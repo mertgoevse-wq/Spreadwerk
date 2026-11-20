@@ -66,6 +66,28 @@ class JobQueueTests(TestCase):
         self.assertEqual(self.queue.job(pending["id"])["state"], CANCELLED)
         self.assertTrue(self.queue.cycle_complete(cycle))
 
+    def test_cancelled_cycle_reports_stopped_not_failed(self):
+        cycle, _ = self.queue.create_cycle("core", False, False, [
+            {"key": "a", "kind": "data_check"},
+            {"key": "b", "kind": "train"},
+        ])
+        first = self.queue.claim()
+        self.queue.finish(first["id"], COMPLETED)
+        second = self.queue.claim()
+        self.queue.finish(second["id"], CANCELLED)
+        self.assertEqual(self.queue.cycle_state(cycle), "STOPPED")
+        self.assertTrue(self.queue.cycle_complete(cycle))
+
+    def test_a_failed_job_still_outranks_a_cancelled_one(self):
+        cycle, _ = self.queue.create_cycle("core", False, False, [
+            {"key": "a", "kind": "train"},
+            {"key": "b", "kind": "report", "depends_on": ["a"]},
+        ])
+        first = self.queue.claim()
+        self.queue.finish(first["id"], FAILED, error="boom")
+        self.queue.claim()
+        self.assertEqual(self.queue.cycle_state(cycle), "FAILED")
+
     def test_restart_requeues_running_job(self):
         self.queue.create_cycle("core", False, False, [{"key": "data", "kind": "data_check"}])
         running = self.queue.claim()

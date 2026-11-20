@@ -374,11 +374,15 @@ class JobQueue:
         jobs = self.jobs(cycle_id=cycle_id, limit=500)
         if not jobs:
             return "IDLE"
-        failed = [job for job in jobs if job["state"] in (FAILED, CANCELLED)]
-        if failed:
+        if any(job["state"] == FAILED for job in jobs):
             return "FAILED"
         if all(job["state"] == COMPLETED for job in jobs):
             return "READY"
+        if any(job["state"] == CANCELLED for job in jobs):
+            # A stop the user asked for is not a failure. Reporting it as
+            # FAILED left the panel showing "Fehlgeschlagen" long after the
+            # run had ended, although nothing was running any more.
+            return "STOPPED"
         running = next((job for job in jobs if job["state"] == RUNNING), None)
         if running:
             return "RUNNING"
@@ -408,9 +412,15 @@ class JobQueue:
     def snapshot(self):
         cycle = self.latest_cycle()
         current = None
+        state = "IDLE"
         if cycle:
             jobs = self.jobs(cycle_id=cycle["id"], limit=100)
             current = next((job for job in jobs if job["state"] == RUNNING), None)
+            state = self.cycle_state(cycle["id"])
+            # The stored row can lag behind its jobs (a stop does not rewrite it).
+            # Report both under the state derived from the jobs so the payload
+            # never claims FAILED for work the user simply stopped.
+            cycle = {**cycle, "state": state}
         return {
             "enabled": bool(self.get_meta("enabled", False)),
             "paused": self.paused(),
@@ -419,5 +429,5 @@ class JobQueue:
             "current": current,
             "jobs": self.jobs(limit=12),
             "events": self.events(limit=12),
-            "state": self.cycle_state(cycle["id"]) if cycle else "IDLE",
+            "state": state,
         }
