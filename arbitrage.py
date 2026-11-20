@@ -113,6 +113,7 @@ class PaperArbitrage:
         target = Decimal(str(capital_eur))
         if not target.is_finite() or target < INITIAL:
             raise ValueError("Spielgeld mindestens 25 EUR erforderlich")
+        self.configured_capital = target
         seed_balances = {name: {"cash": str(INITIAL / len(self.fees)), "assets": {}}
                          for name in self.fees}
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -134,17 +135,22 @@ class PaperArbitrage:
                 raise ValueError("Gespeicherte Paper-Börsen stimmen nicht mit der Konfiguration überein")
             self.funding = [(ts, Decimal(amount)) for ts, amount in db.execute(
                 "SELECT ts, amount_eur FROM paper_funding ORDER BY ts, id")]
+            fills = db.execute("SELECT COUNT(*) FROM paper_fills").fetchone()[0]
+            if not self.funding and not seeded and not fills:
+                # A brand-new ledger starts at the configured amount instead of
+                # being opened at 25 EUR and topped up on the next start.
+                if target > INITIAL:
+                    for row in self.balances.values():
+                        row["cash"] += (target - INITIAL) / len(self.fees)
+                    ts = time()
+                    db.execute("UPDATE paper_state SET balances=? WHERE id=1",
+                               (json.dumps(self.balances, default=str),))
+                    db.execute("INSERT INTO paper_funding(ts, amount_eur) VALUES (?, ?)",
+                               (ts, str(target - INITIAL)))
+                    self.funding.append((ts, target - INITIAL))
+            # Existing accounts keep their actual balance: no automatic top-up,
+            # no reset and no rebooking of old positions.
             self.capital = INITIAL + sum(amount for _, amount in self.funding)
-            if target > self.capital:
-                for row in self.balances.values():
-                    row["cash"] += (target - self.capital) / len(self.fees)
-                ts = time()
-                db.execute("UPDATE paper_state SET balances=? WHERE id=1",
-                           (json.dumps(self.balances, default=str),))
-                db.execute("INSERT INTO paper_funding(ts, amount_eur) VALUES (?, ?)",
-                           (ts, str(target - self.capital)))
-                self.funding.append((ts, target - self.capital))
-                self.capital = target
         self.seeded = bool(seeded)
 
     @staticmethod
@@ -414,6 +420,9 @@ class PaperArbitrage:
         blocked_by_cost_count = sum(1 for item in self.opportunities
                                     if item.get("reason") == "Gebühren und Puffer")
         return dict(initial_eur=float(self.capital), equity_eur=equity, realized_eur=realized,
+                    configured_capital_eur=float(self.configured_capital),
+                    capital_mismatch_eur=float(self.configured_capital - self.capital),
+                    funding=[{"ts": float(ts), "amount_eur": float(amount)} for ts, amount in self.funding],
                     pnl_eur=equity - float(self.capital) if equity is not None else None,
                     cash_eur=float(sum(row["cash"] for row in self.balances.values())),
                     trade_count=count, seeded=self.seeded, seed_symbol=self.seed_symbol,

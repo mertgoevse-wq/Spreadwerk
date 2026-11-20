@@ -17,6 +17,7 @@ import tempfile
 from threading import Event, Lock, Thread
 import time
 
+from bot_inventory import apply_training_status, inventory
 from market import MAX_AGE_SECONDS
 from news_feed import (MAX_BATCH, MAX_NEWS_AGE, MAX_PENDING, MAX_SCORE_ROWS, NEWS_POLL_SECONDS, SCORE_FILE,
                        NewsFeeds, NewsScore, market_sentiment, read_news_scores, write_news_scores)
@@ -1037,9 +1038,34 @@ class ModelServices:
             self.suite = state
         else:
             state = dict(self.suite or {})
+        if "bots" not in state:
+            # Older state files predate the inventory; show it without claiming
+            # that any bot was trained.
+            state = {**state, "bots": apply_training_status(
+                {"bots": inventory(self.data_dir)["bots"]}, {})}
         process = self.suite_proc
         if process is not None and process.poll() is None:
             state = {**state, "status": "running"}
+        elif state.get("status") == "running" and state.get("run_id"):
+            # The worker may have died without writing a final status (crash or
+            # restart). Only report that when its recorded PID is really gone.
+            alive = False
+            try:
+                info = json.loads((self.output / "train_all.lock").read_text(encoding="utf-8"))
+                pid = info.get("pid")
+                if os.name == "nt":
+                    check = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                                           capture_output=True, text=True, encoding="utf-8",
+                                           errors="replace", timeout=10)
+                    alive = str(pid) in (check.stdout or "")
+                else:
+                    os.kill(int(pid), 0)
+                    alive = True
+            except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+                alive = False
+            if not alive:
+                state = {**state, "status": "aborted",
+                         "message": "Lauf ohne aktiven Prozess beendet (Neustart oder Absturz)."}
         return state
 
     def refresh_news_now(self, *, include_providers=True):

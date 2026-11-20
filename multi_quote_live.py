@@ -43,8 +43,9 @@ class LiveMultiQuote:
         self.stop_bps = float(stop_bps)
         self.cooldown = max(0.0, float(cooldown_seconds))
         self.convert_min_eur = max(1.0, float(convert_min_eur))
+        self.exposure_share = max(0.1, min(float(max_exposure_share), 1.0))
         # Keep a cash reserve so the loop can still act after a full first tick.
-        self.max_exposure_eur = self.budget_eur * max(0.1, min(float(max_exposure_share), 1.0))
+        self.max_exposure_eur = self.budget_eur * self.exposure_share
         self.watch = {}
         self.last_entry = 0.0
         self.opened = 0
@@ -60,8 +61,13 @@ class LiveMultiQuote:
                               "price": value, "score": max(1.0, float(score or 1.0))}
         return True
 
+    def capital_eur(self):
+        """Actual start capital of the ledger; the configured target is only a default."""
+        deposited = self.account.deposited_eur()
+        return deposited if deposited > 0 else self.budget_eur
+
     def _ticket(self):
-        return max(self.min_ticket, round(self.budget_eur * self.max_share, 2))
+        return max(self.min_ticket, round(self.capital_eur() * self.max_share, 2))
 
     def _ensure_cash(self, quote, needed_quote):
         balances = self.account.balances()
@@ -80,12 +86,19 @@ class LiveMultiQuote:
         return self.account.balances().get(quote, 0.0) + 1e-9 >= needed_quote
 
     def fund(self, amount_eur):
-        """Deposit starting capital once; existing cash or inventory is kept."""
+        """Deposit starting capital exactly once, recorded in the ledger.
+
+        Existing accounts keep their actual balance. An account that lost all
+        cash and inventory is not refilled: only a ledger without any deposit,
+        trade or position receives the configured starting capital.
+        """
         balances = self.account.balances()
-        if any(value > 0 for value in balances.values()) or self.account.position_count():
-            return {"funded": False, "balances": balances}
+        if self.account.has_activity():
+            return {"funded": False, "balances": balances, "deposited_eur": self.account.deposited_eur()}
         self.account.deposit("EUR", float(amount_eur))
-        return {"funded": True, "balances": self.account.balances()}
+        self.max_exposure_eur = self.capital_eur() * self.exposure_share
+        return {"funded": True, "balances": self.account.balances(),
+                "deposited_eur": self.account.deposited_eur()}
 
     def _exits(self, prices, now):
         closed = []

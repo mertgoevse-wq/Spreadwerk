@@ -21,15 +21,30 @@ class ArbitrageTests(unittest.TestCase):
         self.path = Path(folder.name) / "paper.db"
         self.bot = PaperArbitrage(self.path, {"Kraken": 80, "Coinbase": 60})
 
-    def test_capital_topup_is_persistent_and_kept_out_of_profit(self):
+    def test_new_ledger_uses_the_configured_capital_once(self):
+        fresh = TemporaryDirectory()
+        self.addCleanup(fresh.cleanup)
+        path = Path(fresh.name) / "fresh.db"
+        account = PaperArbitrage(path, {"Kraken": 80, "Coinbase": 60}, capital_eur=250)
+        snapshot = account.snapshot()
+        self.assertEqual(snapshot["initial_eur"], 250)
+        self.assertAlmostEqual(snapshot["cash_eur"], 250)
+        self.assertEqual(len(snapshot["funding"]), 1)
+        self.assertAlmostEqual(snapshot["funding"][0]["amount_eur"], 225.0)
+
+    def test_existing_ledger_is_never_topped_up(self):
         self.bot.update(frame(100), 100, running=True)
         before = self.bot.snapshot()
         for target in (250, 250, 25):
             reopened = PaperArbitrage(self.path, {"Kraken": 80, "Coinbase": 60}, capital_eur=target)
             reopened.update(frame(101), 101, running=True)
             after = reopened.snapshot()
-            self.assertEqual(after["initial_eur"], 250)
-            self.assertAlmostEqual(after["cash_eur"] - before["cash_eur"], 225)
+            # The account keeps its actual 25 EUR start; the target is only shown.
+            self.assertEqual(after["initial_eur"], 25)
+            self.assertEqual(after["configured_capital_eur"], float(target))
+            self.assertEqual(after["capital_mismatch_eur"], float(target - 25))
+            self.assertAlmostEqual(after["cash_eur"], before["cash_eur"])
+            self.assertEqual(after["funding"], before["funding"])
             self.assertAlmostEqual(after["pnl_eur"], before["pnl_eur"])
             self.assertEqual(after["trade_count"], before["trade_count"])
 

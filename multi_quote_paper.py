@@ -11,6 +11,7 @@ import math
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from time import time
 
 QUOTES = ("EUR", "USDT", "USDC")
 DEFAULT_FX = {"EUR": 1.0, "USDT": 0.91, "USDC": 0.91}
@@ -39,6 +40,11 @@ class MultiQuotePaper:
             db.execute("CREATE TABLE IF NOT EXISTS trades (side TEXT, market TEXT, quote TEXT, symbol TEXT, "
                        "quantity REAL, price_quote REAL, amount_quote REAL, fee_quote REAL, fx_eur REAL, "
                        "created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+            db.execute("CREATE TABLE IF NOT EXISTS funding (id INTEGER PRIMARY KEY, ts REAL NOT NULL, "
+                       "quote TEXT NOT NULL, amount_quote REAL NOT NULL, amount_eur REAL NOT NULL)")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(funding)")}
+            if "note" not in columns:
+                db.execute("ALTER TABLE funding ADD COLUMN note TEXT NOT NULL DEFAULT 'deposit'")
             for quote in QUOTES:
                 db.execute("INSERT OR IGNORE INTO balances VALUES (?, 0)", (quote,))
 
@@ -56,6 +62,58 @@ class MultiQuotePaper:
         with closing(sqlite3.connect(self.path, timeout=10, isolation_level=None)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("UPDATE balances SET cash=cash+? WHERE quote=?", (amount, quote))
+            db.execute("INSERT INTO funding(ts, quote, amount_quote, amount_eur, note) "
+                       "VALUES (?,?,?,?,?)", (time(), quote, amount, amount * self.fx[quote], "deposit"))
+
+    def funding_rows(self):
+        """Every deposit with its EUR value; the paper account's audited start capital."""
+        with closing(sqlite3.connect(self.path)) as db, db:
+            rows = db.execute("SELECT id, ts, quote, amount_quote, amount_eur, note "
+                              "FROM funding ORDER BY id").fetchall()
+        return [dict(id=row[0], ts=row[1], quote=row[2], amount_quote=row[3],
+                     amount_eur=row[4], note=row[5]) for row in rows]
+
+    def reconstruct_funding(self):
+        """Write one audit row for a legacy ledger created before funding records.
+
+        The amount follows from cash plus buys minus sells; balances and
+        positions are not touched. It is marked so a report never presents the
+        reconstruction as a booked deposit.
+        """
+        with closing(sqlite3.connect(self.path, timeout=10, isolation_level=None)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute("SELECT COUNT(*) FROM funding").fetchone()[0]
+            if existing:
+                return {"reconstructed": False, "reason": "funding_record_exists"}
+            buy = db.execute("SELECT COALESCE(SUM(amount_quote), 0) FROM trades WHERE side='BUY'").fetchone()[0]
+            sell = db.execute("SELECT COALESCE(SUM(amount_quote), 0) FROM trades WHERE side='SELL'").fetchone()[0]
+            balances = {quote: cash for quote, cash in db.execute("SELECT quote, cash FROM balances")}
+            cash_eur = sum(balances.get(quote, 0.0) * self.fx[quote] for quote in balances)
+            deposited = round(cash_eur + float(buy) - float(sell), 6)
+            if deposited <= 0:
+                return {"reconstructed": False, "reason": "no_deposit_evidence"}
+            db.execute("INSERT INTO funding(ts, quote, amount_quote, amount_eur, note) "
+                       "VALUES (?,?,?,?,?)", (time(), "EUR", deposited, deposited,
+                                              "reconstructed_from_trades"))
+        return {"reconstructed": True, "deposited_eur": deposited}
+
+    def funding_source(self):
+        rows = self.funding_rows()
+        if not rows:
+            return "none"
+        if any(row["note"] == "reconstructed_from_trades" for row in rows):
+            return "reconstructed"
+        return "ledger"
+
+    def deposited_eur(self):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            return float(db.execute("SELECT COALESCE(SUM(amount_eur), 0) FROM funding").fetchone()[0])
+
+    def has_activity(self):
+        """True once capital was deposited or a ticket was ever written."""
+        with closing(sqlite3.connect(self.path)) as db, db:
+            return bool(db.execute("SELECT (SELECT COUNT(*) FROM funding) + (SELECT COUNT(*) FROM trades) "
+                                   "+ (SELECT COUNT(*) FROM positions)").fetchone()[0])
 
     def balances(self):
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -148,11 +206,14 @@ class MultiQuotePaper:
             trades = db.execute("SELECT side, market, quote, quantity, price_quote, fee_quote, created_at "
                                 "FROM trades ORDER BY rowid DESC LIMIT 50").fetchall()
         positions, unpriced = [], []
-        value = sum(balances.get(quote, 0.0) * rates.get(quote, 1.0) for quote in balances)
+        unpriced_cost_eur = 0.0
+        cash_eur = sum(balances.get(quote, 0.0) * rates.get(quote, 1.0) for quote in balances)
+        value = cash_eur
         for market, quote, symbol, quantity, average in rows:
             price = prices.get(market)
             if price is None or not math.isfinite(float(price)):
                 unpriced.append(market)
+                unpriced_cost_eur += quantity * average * rates[quote]
                 continue
             value_quote = quantity * float(price)
             positions.append({"market": market, "quote": quote, "symbol": symbol,
@@ -161,7 +222,10 @@ class MultiQuotePaper:
                               "value_eur": value_quote * rates[quote]})
             value += value_quote * rates[quote]
         return {"cash_by_quote": balances, "fx": rates, "positions": positions,
-                "unpriced": unpriced, "equity_eur": value,
+                "unpriced": unpriced, "unpriced_count": len(unpriced),
+                "unpriced_cost_eur": unpriced_cost_eur,
+                "cash_eur": cash_eur, "positions_eur": value - cash_eur,
+                "start_capital_eur": self.deposited_eur(), "equity_eur": value,
                 "trades": [dict(zip(("side", "market", "quote", "quantity", "price_quote",
                                      "fee_quote", "created_at"), trade)) for trade in trades],
                 "paper_only": True}

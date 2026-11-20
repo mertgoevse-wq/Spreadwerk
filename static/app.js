@@ -799,12 +799,22 @@ function renderSuite() {
     const running = status === "running";
     const percent = Math.max(0, Math.min(100, Number(suite.percent) || 0));
     const labels = {
-        pending: "Wartet", running: "Läuft", complete: "Fertig",
-        error: "Fehler", skipped: "Übersprungen",
+        pending: "Wartet", running: "Läuft", trained: "Trainiert", reused: "Wiederverwendet",
+        complete: "Fertig", error: "Fehler", failed: "Fehlgeschlagen",
+        skipped: "Übersprungen", aborted: "Abgebrochen",
         probe_failed: "Adaption · Probe fehlgeschlagen",
     };
-    const tones = { pending: "muted", running: "warn", complete: "good", error: "bad",
-        skipped: "muted", probe_failed: "warn" };
+    const tones = { pending: "muted", running: "warn", trained: "good", reused: "good",
+        complete: "good", error: "bad", failed: "bad", skipped: "muted",
+        aborted: "muted", probe_failed: "warn" };
+    const botKinds = {
+        weights: "Gewichte", prompt_adapter: "Prompt-Adaption", parameter_search: "Parameter-Suche",
+        online_calibration: "Online-Kalibrierung", fixed_rules: "Feste Regeln",
+    };
+    const botStatuses = {
+        trained: "Trainiert", reused: "Wiederverwendet", skipped: "Übersprungen",
+        failed: "Fehlgeschlagen", not_run: "Nicht gelaufen", not_in_suite: "Nicht in der Suite",
+    };
 
     const dock = byId("train-dock");
     if (dock) {
@@ -824,7 +834,8 @@ function renderSuite() {
     const meter = byId("suite-meter");
     if (meter) meter.value = percent;
     setText("suite-percent", `${Math.round(percent)} %`);
-    setText("suite-message", suite.message || (running ? "Training läuft." : "Noch kein Lauf in dieser Sitzung."));
+    const runLabel = suite.run_id ? " · Lauf " + suite.run_id : "";
+    setText("suite-message", (suite.message || (running ? "Training läuft." : "Noch kein Lauf in dieser Sitzung.")) + runLabel);
 
     const start = byId("suite-start");
     if (start) start.disabled = busy || !connected || running;
@@ -842,9 +853,33 @@ function renderSuite() {
                 const li = node("li", undefined, "suite-model");
                 li.dataset.state = stateName;
                 const text = node("span", undefined, "suite-model-text");
-                text.append(node("strong", item.label || item.key), node("small", item.detail || labels[stateName]));
+                const detail = [item.detail || item.reason || labels[stateName],
+                    item.artifact_hash ? "#" + item.artifact_hash : ""].filter(Boolean).join(" · ");
+                text.append(node("strong", item.label || item.key), node("small", detail));
                 const pill = node("span", labels[stateName], "pill suite-model-pill");
                 pill.dataset.tone = tones[stateName];
+                li.append(text, pill);
+                return li;
+            }));
+        }
+    }
+
+    const botList = byId("suite-bots");
+    if (botList) {
+        const bots = Array.isArray(suite.bots) ? suite.bots : [];
+        if (!bots.length) {
+            botList.replaceChildren(node("li", "Noch kein Bot-Inventar in diesem Lauf.", "suite-empty"));
+        } else {
+            botList.replaceChildren(...bots.map((bot) => {
+                const li = node("li", undefined, "suite-model");
+                const status = botStatuses[bot.training_status] ? bot.training_status : "not_run";
+                li.dataset.state = status === "failed" ? "failed" : status === "trained" || status === "reused" ? "trained" : "pending";
+                const text = node("span", undefined, "suite-model-text");
+                text.append(node("strong", bot.label || bot.key),
+                    node("small", [botKinds[bot.kind] || bot.kind, bot.reason || bot.training_kind].filter(Boolean).join(" · ")));
+                const pill = node("span", botStatuses[status] || "Nicht gelaufen", "pill suite-model-pill");
+                pill.dataset.tone = status === "failed" ? "bad" : status === "trained" || status === "reused"
+                    ? "good" : "muted";
                 li.append(text, pill);
                 return li;
             }));
@@ -1134,6 +1169,28 @@ function renderPaperLive() {
     setText("paper-live-note", running
         ? `${Number.isFinite(equity) ? money.format(equity) : "–"} · EUR ${decimal.format(cash.EUR || 0)}`
         : "Ein-Klick-Start");
+    // Configured target, audited start capital, cash, inventory and equity are
+    // separate figures: a legacy account keeps its real balance.
+    const configured = Number(live.configured_capital_eur ?? live.budget_eur);
+    const start = Number(live.start_capital_eur);
+    const available = Number(live.cash_eur);
+    const reserved = Number(live.reserved_cash_eur);
+    const positions = Number(live.positions_eur);
+    setText("paper-config-capital", Number.isFinite(configured) ? money.format(configured) : "–");
+    const reconstructed = live.start_capital_source === "reconstructed";
+    setText("paper-start-capital", Number.isFinite(start) ? money.format(start) : "–");
+    const startEl = byId("paper-start-capital");
+    if (startEl) startEl.title = reconstructed
+        ? "Kein gebuchter Einzahlungseintrag; Betrag aus dem eigenen Handelsjournal rekonstruiert."
+        : "Gebuchtes Startkapital des Papierkontos.";
+    setText("paper-cash", Number.isFinite(available) ? money.format(available) : "–");
+    setText("paper-reserved", Number.isFinite(reserved) ? money.format(reserved) : "–");
+    setText("paper-positions", Number.isFinite(positions) ? money.format(positions) : "–");
+    setText("paper-equity", Number.isFinite(equity) ? money.format(equity) : "–");
+    const unpriced = Number(live.unpriced_count || 0);
+    setText("paper-equity-note", unpriced > 0
+        ? unpriced + " ohne Kurs · zu Einstand"
+        : "Vollständig bewertet");
 }
 
 function updateMotion() {

@@ -70,6 +70,9 @@ class PaperLive:
     def __init__(self, data_dir, *, budget_eur=DEFAULT_BUDGET_EUR, interval=DEFAULT_INTERVAL,
                  max_positions=50, max_share=0.02, coordinator=None, quotes=None):
         self.account = MultiQuotePaper(data_dir / "paper-multi-live.db", fee_bps=10)
+        # Legacy ledgers predate the funding table; derive one audit row from
+        # their own trades without changing a single balance or position.
+        self.account.reconstruct_funding()
         self.engine = LiveMultiQuote(self.account, budget_eur=budget_eur,
                                      max_positions=max_positions, max_share=max_share,
                                      min_ticket=1.0)
@@ -101,7 +104,7 @@ class PaperLive:
                 return self.snapshot()
             self.engine.fund(self.engine.budget_eur)
             self.halted, self.halt_reason, self.peak_equity = False, None, 0.0
-            self.engine.max_exposure_eur = self.exposure_eur
+            self.exposure_eur = self.engine.max_exposure_eur
             self.started_at = time()
             self._quotes = quotes
             self._stop = threading.Event()
@@ -137,8 +140,10 @@ class PaperLive:
         self.last_tick = now
         if not prices:
             return self.last_report
-        # Fresh account, or fully wiped: the paper budget is unlimited.
+        # Fresh ledger, or fully wiped: funding is recorded once and never re-applied.
         self.engine.fund(self.engine.budget_eur)
+        if not self.halted:
+            self.engine.max_exposure_eur = self.engine.capital_eur() * self.engine.exposure_share
         for market, (bid, ask) in sides.items():
             _, symbol = split_market(market)
             quote = quote_of(symbol)
@@ -185,15 +190,40 @@ class PaperLive:
             self.plan_error = f"{type(exc).__name__}: {exc}"[:200]
 
     def snapshot(self):
-        # Mark the inventory even while stopped; watched prices fill the gaps.
-        account = self.engine.snapshot({market: bid for market, (bid, _) in
-                                        sides_from_quotes(self._quotes(), now=time()).items()})
+        # Mark the inventory even while stopped; remembered prices are flagged
+        # as stale so a valuation is never presented as fresh when it is not.
+        fresh = {market: bid for market, (bid, _) in
+                 sides_from_quotes(self._quotes(), now=time()).items()}
+        account = self.engine.snapshot(fresh)
+        stale = [position["market"] for position in account["positions"]
+                 if position["market"] not in fresh]
         coordinator = self.plan or ({"error": self.plan_error} if self.plan_error else None)
+        start_capital = round(self.account.deposited_eur(), 4)
+        # Positions without any mark are valued at their cost basis so the
+        # headline equity cannot collapse just because a quote is missing.
+        unpriced_cost = round(account["unpriced_cost_eur"], 4)
+        equity_priced = round(account["equity_eur"], 4)
+        equity = round(equity_priced + unpriced_cost, 4)
         return {
             "running": self.running,
             "paper_only": True,
             "order_permission": False,
+            # The configured target is a default for a new ledger, not a balance.
             "budget_eur": self.engine.budget_eur,
+            "configured_capital_eur": round(self.engine.budget_eur, 4),
+            "start_capital_eur": start_capital,
+            "start_capital_source": self.account.funding_source(),
+            "capital_mismatch_eur": round(self.engine.budget_eur - start_capital, 4),
+            "cash_eur": round(account["cash_eur"], 4),
+            "reserved_cash_eur": 0.0,
+            "positions_eur": round(account["positions_eur"], 4),
+            "unpriced_cost_eur": unpriced_cost,
+            "equity_eur": equity,
+            "equity_priced_eur": equity_priced,
+            "pnl_eur": round(equity - start_capital, 4) if start_capital else None,
+            "valuation_complete": account["unpriced_count"] == 0 and not stale,
+            "unpriced_count": account["unpriced_count"] + len(stale),
+            "stale_marks": stale[:50],
             "interval_s": self.interval,
             "started_at": self.started_at,
             "last_tick": self.last_tick,
@@ -206,8 +236,8 @@ class PaperLive:
             "positions": account["positions"][:50],
             "unpriced": account["unpriced"][:50],
             "position_count": self.account.position_count(),
-            "equity_eur": round(account["equity_eur"], 4),
             "cash_by_quote": account["cash_by_quote"],
+            "funding": self.account.funding_rows(),
             "tickets": self.tickets[-MAX_TICKETS:],
             "coordinator": coordinator,
             "last_error": self.engine.last_error,

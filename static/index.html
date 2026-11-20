@@ -104,6 +104,15 @@
                 </div>
             </div>
 
+            <div class="terminal-strip" id="paper-capital-strip" aria-label="Papierkonto getrennt nach Startkapital, Cash und Positionen">
+                <span>Startkapital konfiguriert <b id="paper-config-capital">–</b></span>
+                <span>Startkapital Konto <b id="paper-start-capital">–</b></span>
+                <span>Verfügbares Cash <b id="paper-cash">–</b></span>
+                <span>Reserviert <b id="paper-reserved">–</b></span>
+                <span>Offene Positionen <b id="paper-positions">–</b></span>
+                <span>Equity <b id="paper-equity">–</b><small id="paper-equity-note">Bewertet</small></span>
+            </div>
+
             <div class="terminal-strip" aria-label="Systemstatus">
                 <span>Aktive Märkte <b id="active-markets">–</b></span>
                 <span>Datenqualität <b id="data-quality">–</b></span>
@@ -376,6 +385,8 @@
                         </div>
                         <p id="suite-message" class="status-copy" role="status">Noch kein Lauf in dieser Sitzung.</p>
                         <ul class="suite-models" id="suite-models" aria-label="Status der einzelnen Modelle"></ul>
+                        <h4 class="suite-bots-title">Bots und ihre Trainierbarkeit</h4>
+                        <ul class="suite-models" id="suite-bots" aria-label="Bot-Inventar mit Trainierbarkeit"></ul>
                     </section>
                     <p id="strategy-cleanup" class="cleanup-badge status-copy" data-tone="muted" hidden></p>
 
