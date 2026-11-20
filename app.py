@@ -136,7 +136,7 @@ def load_settings(path):
 
 def open_running_dashboard(url):
     try:
-        with urlopen(url + "/api/state", timeout=0.5) as response:
+        with urlopen(url + "/api/health", timeout=0.5) as response:
             state = json.load(response)
         if state.get("app") == "spreadwerk" and state.get("mode") == "PAPER_ONLY":
             webbrowser.open(url)
@@ -226,6 +226,8 @@ class Application:
         self._snapshot_cache = None
         self._snapshot_at = 0.0
         self._snapshot_rev = -1
+        self._dashboard_report = (None, None)
+        self._basket_report = (None, None)
         self.error = None
         self.last_complete_feed = time.monotonic()
         paper = settings.get("paper", {})
@@ -240,9 +242,11 @@ class Application:
             raise ValueError("seed_symbol muss BTC, ETH, SOL, XRP oder LINK sein")
         self.account = PaperArbitrage(
             data_dir / "paper.db", fees, seed_symbol=seed, seed_venue=paper.get("seed_venue", "Coinbase"),
+            capital_eur=numeric(paper.get("capital_eur", 25), 25, 1_000_000, "Spielgeld"),
             slippage_bps=numeric(paper.get("slippage_bps", 5), 0, 500, "Slippage"),
             min_net_bps=numeric(paper.get("min_net_bps", 10), 1, 1000, "Nettopuffer"),
         )
+        self.models.basket_budget = float(self.account.capital)
         self.qualification_error = None
         try:
             self.qualification = Qualification(data_dir / "qualification-v1.db")
@@ -1426,6 +1430,65 @@ class Application:
             self._snapshot_rev = self.revision
             return result
 
+    def dashboard_snapshot(self):
+        frame = self.snapshot()
+        strategy = frame["strategy"]
+        history = strategy["history"]
+        report = history.get("report")
+        basket = (report or {}).get("basket")
+        if basket is None:
+            path = self.data_dir / "basket_backtest.json"
+            try:
+                modified = path.stat().st_mtime_ns
+                if self._basket_report[0] != modified:
+                    self._basket_report = modified, json.loads(path.read_text(encoding="utf-8"))
+                basket = self._basket_report[1]
+            except (OSError, ValueError):
+                pass
+        ledger_keys = ("finished_at", "duration_s", "scope", "data_from", "data_until",
+                       "realtime_quotes_count", "realtime_from", "realtime_until", "venues_covered",
+                       "models_trained", "di_blocked_signals", "qualified", "cleanup")
+        compact_ledger = [
+            {**{key: entry[key] for key in ledger_keys if key in entry},
+             "markets_count": entry.get("markets_count", len(entry.get("markets") or []))}
+            for entry in history.get("ledger", ())
+        ]
+        previous, summary = self._dashboard_report
+        if report is not None and report is not previous:
+            markets = report.get("markets") or []
+
+            def rank(market):
+                folds = market.get("folds") or []
+                results = (folds[-1].get("results") or []) if folds else []
+                ending = (results[0].get("strategy") or {}).get("ending_eur") if results else None
+                return bool(market.get("qualified")), ending if isinstance(ending, (int, float)) else float("-inf")
+
+            summary = {key: report[key] for key in
+                       ("ts", "scope", "qualified", "venues_covered", "cleanup", "deep_models", "orderbook")
+                       if key in report}
+            summary["markets_count"] = len(markets)
+            summary["markets"] = []
+            for market in sorted(markets, key=rank, reverse=True)[:16]:
+                folds = market.get("folds") or []
+                cases = []
+                for case in (folds[-1].get("results") or []) if folds else []:
+                    metrics = {}
+                    for kind in ("strategy", "passive", "fixed_trend"):
+                        detail = case.get(kind) or {}
+                        metrics[kind] = {key: detail[key] for key in ("ending_eur", "drawdown_locked")
+                                         if key in detail}
+                    cases.append({"case": case.get("case"), **metrics})
+                summary["markets"].append({
+                    "symbol": market["symbol"], "qualified": market.get("qualified"),
+                    "fold_count": len(folds), "folds": [{"results": cases}] if folds else [],
+                })
+            realtime = report.get("realtime_context") or {}
+            summary["realtime_context"] = {row["symbol"]: realtime[row["symbol"]]
+                                           for row in summary["markets"] if row.get("symbol") in realtime}
+            self._dashboard_report = report, summary
+        display_history = {**history, "report": summary if report is not None else None, "ledger": compact_ledger}
+        return {**frame, "basket": basket, "strategy": {**strategy, "history": display_history}}
+
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
@@ -1518,11 +1581,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("Host") != self._own_host():
             self._json(403, {"message": "Nur lokaler Zugriff."})
-        elif self.path == "/api/state":
+        elif self.path == "/api/health":
+            self._json(200, {"app": "spreadwerk", "mode": "PAPER_ONLY"})
+        elif self.path in ("/api/state", "/api/dashboard"):
             try:
-                self._json(200, self.server.application.snapshot())
+                app = self.server.application
+                self._json(200, app.dashboard_snapshot() if self.path == "/api/dashboard" else app.snapshot())
             except sqlite3.Error:
                 self._json(503, {"message": "Paper-Konto momentan nicht erreichbar."})
+        elif self.path == "/api/strategy/report":
+            report = self.server.application.models.snapshot()["history"].get("report")
+            if report is None:
+                self._json(404, {"message": "Noch kein abgeschlossener Modellbericht vorhanden."})
+            else:
+                self._json(200, report)
         elif self.path == "/api/providers":
             snapshot = self.server.application.providers.snapshot()
             gateway = self.server.application.gateway

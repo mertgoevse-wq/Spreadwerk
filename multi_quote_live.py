@@ -106,11 +106,12 @@ class LiveMultiQuote:
                                "change_bps": round(change_bps, 2), **result})
         return closed
 
-    def tick(self, prices, now=None):
+    def tick(self, prices, now=None, *, asks=None):
         """Mark, exit and enter once per call. Returns a compact report."""
         now = float(now if now is not None else time())
         marks = {market: _price(price) for market, price in (prices or {}).items()}
         marks = {market: price for market, price in marks.items() if price is not None}
+        offers = marks if asks is None else asks
         for market, row in self.watch.items():
             if market in marks:
                 row["price"] = marks[market]
@@ -122,7 +123,7 @@ class LiveMultiQuote:
         if not cooling and len(open_markets) < self.max_positions:
             candidates = sorted(
                 (row for market, row in self.watch.items()
-                 if market not in open_markets and market in marks),
+                 if market not in open_markets and market in marks and market in offers),
                 key=lambda row: (-row["score"], row["market"]),
             )
             ticket_eur = self._ticket()
@@ -136,7 +137,7 @@ class LiveMultiQuote:
                     continue
                 try:
                     result = self.account.buy(row["market"], quote, row["symbol"],
-                                              ticket_eur, row["price"])
+                                              ticket_eur, offers[row["market"]])
                 except ValueError as exc:
                     self.last_error = f"{type(exc).__name__}: {exc}"[:200]
                     continue

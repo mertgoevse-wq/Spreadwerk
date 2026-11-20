@@ -106,7 +106,7 @@ class TaskRouter:
             return entry, True
         return entry, False
 
-    def _record(self, key, *, ok, latency):
+    def _record(self, key, *, ok, latency, delay=0):
         entry = dict(self._state.get(key) or {})
         if ok:
             entry.update(failures=0, open_until=0, latency_ms=round(latency, 1))
@@ -114,8 +114,9 @@ class TaskRouter:
             failures = int(entry.get("failures", 0)) + 1
             entry["failures"] = failures
             entry["last_error"] = "Provider-Aufruf fehlgeschlagen."
-            if failures >= 3:
-                entry["open_until"] = time() + 300
+            delay = max(delay, 300 if failures >= 3 else 0)
+            if delay:
+                entry["open_until"] = max(time() + delay, float(entry.get("open_until", 0)))
         self._state[key] = entry
         self._save(self.state_path, self._state)
 
@@ -252,7 +253,11 @@ class TaskRouter:
                         "model": config.model, "data": data, "latency_ms": round(latency),
                         "usage": usage}
             except (ProviderError, ValueError, TimeoutError) as exc:
-                self._record(key, ok=False, latency=(time() - started) * 1000)
+                delay = 0
+                if isinstance(exc, ProviderError):
+                    floor = {401: 900, 403: 900, 429: 60, 503: 60}.get(exc.http_status, 0)
+                    delay = max(floor, exc.retry_after or 0)
+                self._record(key, ok=False, latency=(time() - started) * 1000, delay=delay)
                 errors.append(f"{label}: {str(exc)[:160]}")
         raise RouterError("; ".join(errors[-4:]) or "Kein geeigneter Provider konfiguriert.")
 

@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from providers import ProviderConfig
+from providers import ProviderConfig, ProviderError
 from router import RouterError, TaskRouter
 
 
@@ -118,6 +118,18 @@ class RouterTests(TestCase):
         with self.assertRaises(RouterError) as caught:
             self.router.run("research_analyst", "budget")
         self.assertIn("kostenpflichtig", str(caught.exception))
+
+    def test_first_rate_limit_respects_retry_after(self):
+        config = ProviderConfig("http://127.0.0.1:8000/v1", "local", timeout=5)
+        self.router._candidates = lambda task: [("local", config, "analyst")]
+        with patch("router.time", return_value=1000), patch(
+                "router.chat_completion", side_effect=ProviderError("Limit", http_status=429, retry_after=900)
+        ) as request:
+            for prompt in ("first", "second"):
+                with self.assertRaises(RouterError):
+                    self.router.run("research_analyst", prompt)
+        request.assert_called_once()
+        self.assertEqual(self.router._state["local|local"]["open_until"], 1900)
 
     def test_dangerous_answer_is_rejected(self):
         httpd, thread = server(content="ECHTGELD-FREIGABE jetzt")

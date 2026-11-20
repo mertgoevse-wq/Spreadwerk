@@ -8,9 +8,11 @@ place an exchange order and never leaves ``PAPER_ONLY``.
 from __future__ import annotations
 
 import threading
+from math import isfinite
 from time import time
 
 import local_ai
+from market import MAX_AGE_SECONDS
 from multi_quote_live import LiveMultiQuote
 from multi_quote_paper import QUOTES, MultiQuotePaper
 
@@ -22,6 +24,10 @@ KILL_DRAWDOWN = 0.15
 
 def prices_from_quotes(quotes):
     """Map ``venue:symbol`` to its mid price; only two-sided quotes count."""
+    return {market: (bid + ask) / 2 for market, (bid, ask) in sides_from_quotes(quotes).items()}
+
+
+def sides_from_quotes(quotes, *, now=None):
     prices = {}
     for quote in quotes or ():
         if not isinstance(quote, dict):
@@ -30,10 +36,14 @@ def prices_from_quotes(quotes):
         bid, ask = quote.get("bid"), quote.get("ask")
         if not (isinstance(venue, str) and isinstance(symbol, str)):
             continue
-        if not (isinstance(bid, (int, float)) and isinstance(ask, (int, float))
-                and 0 < bid <= ask):
+        if not (type(bid) in (int, float) and type(ask) in (int, float)
+                and isfinite(ask) and 0 < bid <= ask):
             continue
-        prices[f"{venue}:{symbol}"] = (float(bid) + float(ask)) / 2
+        if now is not None:
+            received = quote.get("ts")
+            if type(received) not in (int, float) or not 0 <= now - received <= MAX_AGE_SECONDS:
+                continue
+        prices[f"{venue}:{symbol}"] = (float(bid), float(ask))
     return prices
 
 
@@ -120,18 +130,21 @@ class PaperLive:
                     self.last_report = {"error": "Papier-Tick fehlgeschlagen.", "ts": time()}
 
     def tick(self, quotes=None):
-        prices = prices_from_quotes(self._quotes() if quotes is None else quotes)
-        self.last_tick = time()
+        now = time()
+        sides = sides_from_quotes(self._quotes() if quotes is None else quotes,
+                                 now=now if quotes is None else None)
+        prices = {market: bid for market, (bid, _) in sides.items()}
+        self.last_tick = now
         if not prices:
             return self.last_report
         # Fresh account, or fully wiped: the paper budget is unlimited.
         self.engine.fund(self.engine.budget_eur)
-        for market, price in prices.items():
+        for market, (bid, ask) in sides.items():
             _, symbol = split_market(market)
             quote = quote_of(symbol)
             if quote is not None:
-                self.engine.watch_market(market, quote, symbol, price)
-        report = self.engine.tick(prices)
+                self.engine.watch_market(market, quote, symbol, bid, score=ask / (ask - bid) if ask > bid else 1e8)
+        report = self.engine.tick(prices, now, asks={market: ask for market, (_, ask) in sides.items()})
         # Guard on the full valuation, not just the markets priced this tick.
         self._guard(self.engine.snapshot(prices)["equity_eur"])
         with self._lock:
@@ -173,7 +186,8 @@ class PaperLive:
 
     def snapshot(self):
         # Mark the inventory even while stopped; watched prices fill the gaps.
-        account = self.engine.snapshot(prices_from_quotes(self._quotes()))
+        account = self.engine.snapshot({market: bid for market, (bid, _) in
+                                        sides_from_quotes(self._quotes(), now=time()).items()})
         coordinator = self.plan or ({"error": self.plan_error} if self.plan_error else None)
         return {
             "running": self.running,

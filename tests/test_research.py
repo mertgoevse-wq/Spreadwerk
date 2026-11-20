@@ -3,6 +3,7 @@ import gzip
 import io
 import json
 from datetime import date, datetime, timezone
+import os
 from pathlib import Path
 import tempfile
 from threading import Event
@@ -11,6 +12,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 import research
+from research_staging import ArchiveStaging
 
 
 DATES = (date(2026, 8, 1), date(2026, 9, 1))
@@ -179,6 +181,20 @@ class QuoteResearchTests(unittest.TestCase):
             audit = research.recover_research_staging(directory)
             self.assertTrue(audit["verified"])
             self.assertFalse((directory / ".research-staging").exists())
+
+    def test_external_archive_staging_keeps_the_workspace_lock_local(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data, external = Path(folder) / "data", Path(folder) / "external"
+            data.mkdir()
+            external.mkdir()
+            with patch.dict(os.environ, {"SPREADWERK_ARCHIVE_DIR": str(external)}):
+                with ArchiveStaging(data).run() as staging:
+                    with staging.archive() as archive:
+                        self.assertIn(external, archive.parents)
+                        self.assertTrue((data / ".research-staging" / "research.lock").is_file())
+                        self.assertFalse((external / "research.lock").exists())
+                self.assertTrue(staging.audit()["verified"])
+                self.assertFalse(archive.exists())
 
     def test_broad_catalog_plans_only_overlapping_archive_intervals(self):
         available = {

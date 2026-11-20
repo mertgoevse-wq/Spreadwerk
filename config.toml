@@ -1,5 +1,7 @@
 # Änderungen werden beim nächsten Start geladen.
 [paper]
+# Ein höheres Ziel in config.local.toml füllt das Haupt-Spielgeldkonto einmalig auf.
+# capital_eur = 25.0
 seed_symbol = "BTC"
 seed_venue = "Coinbase"
 slippage_bps = 5

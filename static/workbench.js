@@ -405,6 +405,8 @@ function showStrategy(work) {
     const live = work?.live || {};
     const sentiment = work?.sentiment || {};
     const report = history.report;
+    const marketCount = report?.markets_count ?? report?.markets?.length ?? 0;
+    byId("strategy-full-report").hidden = !report;
     const deep = report?.deep_models || history.experimental;
     const obReport = history.orderbook || report?.orderbook;
     const isRunning = history.status === "running";
@@ -415,6 +417,18 @@ function showStrategy(work) {
         newsButton.disabled = busy || !connected || state?.capabilities?.ambient_news !== true;
         newsButton.textContent = ambient?.paused ? "Nachrichten fortsetzen" : "Nachrichten pausieren";
         setText("news-status", ambient?.paused ? "Pausiert" : ambient?.status || "—");
+        setText("news-labels", Number.isFinite(ambient?.next_tune_labels)
+            ? `${ambient.labels_total ?? ambient.labels}/${ambient.next_tune_labels} Kursreaktionen bis zum nächsten Fine-Tuning`
+                + (ambient.tune_waiting_reason ? " · " + ambient.tune_waiting_reason : "") : "");
+        const sourceLabels = {
+            ok: "Erreichbar", unchanged: "Keine neue Ausgabe", unavailable: "Abruf fehlgeschlagen",
+            http_429: "Abruflimit", http_403: "Zugriff abgelehnt",
+        };
+        byId("news-sources").replaceChildren(...Object.entries(ambient?.sources || {}).map(([source, status]) => {
+            const reason = status.replace(/^backoff_/, "");
+            const label = sourceLabels[reason] || reason.replace("http_", "HTTP ");
+            return node("li", source + " · " + (status.startsWith("backoff_") ? "Abrufpause · " : "") + label);
+        }));
     }
 
     if (button) button.disabled = !connected || busy || isRunning || isQueued;
@@ -439,7 +453,7 @@ function showStrategy(work) {
             : report?.qualified
                 ? "Historischer Filter bestanden · Forschungsmodell"
                 : report
-                    ? "Multi-Markt-Training abgeschlossen (" + decimal.format((report.markets || []).length) + " Märkte) · keine Freigabe"
+                    ? "Multi-Markt-Training abgeschlossen (" + decimal.format(marketCount) + " Märkte) · keine Freigabe"
                     : "Walk-Forward-Prüfung über historische Kurse und Echtzeit-Orderbücher.";
     setText("strategy-status", status);
 
@@ -456,6 +470,7 @@ function showStrategy(work) {
                 lstm: "PyTorch LSTM Zeitreihen-Training",
                 ppo: "FinRL / PPO Reinforcement Learning",
                 orderbook: "Tardis 1m-Orderbuch-Auswertung",
+                basket: "Portfolio-Backtest",
                 cleanup: "Rohdaten-Bereinigung & Verifizierung",
                 complete: "KI-Training abgeschlossen",
                 error: "Training fehlgeschlagen",
@@ -542,7 +557,7 @@ function showStrategy(work) {
         updateModelCard("lightgbm", "ml-lgbm-pill", "ml-lgbm-metric", "ml-lgbm-sub", {
             label: report.qualified ? "Qualifiziert" : "Geprüft",
             tone: lgbmTone,
-            metric: decimal.format(report.markets.length) + " Märkte"
+            metric: decimal.format(marketCount) + " Märkte"
                 + (bestLgbm ? " · Bestwert " + pair(bestLgbm.symbol) + " " + formatNumber(bestLgbm.ending, money) : ""),
             sub: [
                 Array.isArray(report.venues_covered) && report.venues_covered.length ? report.venues_covered.join(", ") : null,
@@ -731,7 +746,7 @@ function showStrategy(work) {
         summary["Live Multi-Börsen-Quotes"] = formatNumber(live.multi_venue_quotes, decimal);
     }
     if (report) {
-        summary["Geprüfte Märkte"] = decimal.format((report.markets || []).length);
+        summary["Geprüfte Märkte"] = decimal.format(marketCount);
         if (Array.isArray(report.venues_covered) && report.venues_covered.length) {
             summary["Börsenabdeckung"] = report.venues_covered.join(", ");
         }
@@ -761,7 +776,7 @@ function showStrategy(work) {
             Number.isFinite(rt?.spread_bps) ? "Live-Spread " + decimal.format(rt.spread_bps) + " Bp." : null,
         ].filter(Boolean).join(" · ");
         return makeStrategyRow(
-            pair(market.symbol) + " · jüngstes von " + (market.folds?.length || 0) + " Prüffenstern",
+            pair(market.symbol) + " · jüngstes von " + (market.fold_count ?? market.folds?.length ?? 0) + " Prüffenstern",
             badge,
             tone,
             metrics,
@@ -1218,8 +1233,6 @@ function showTraining(research, optimizer) {
                 + decimal.format(cleanup.remaining || 0) + " verblieben"
             : "Die Löschung der temporären Rohdateien konnte nicht vollständig bestätigt werden.";
     }
-    byId("optimizer-stop").hidden = !optimizer.enabled;
-    byId("research-cancel").hidden = research.status !== "running";
     byId("research-download").hidden = !research.report?.timestamp;
     setText("optimizer-status", optimizer.enabled
         ? "Zeitplan aktiv · Neue Monatsarchive werden bei laufendem Programm geprüft." : "");
@@ -1243,11 +1256,35 @@ function showExtraMarkets(state) {
     byId("observations").replaceChildren(...(rows.length ? rows : [emptyRow(4, "Keine positiven Brutto-Abstände mit zeitnahen Kursen.")]));
 }
 
+function showBasket(basket) {
+    byId("basket-summary").hidden = !basket;
+    if (!basket) return;
+    const range = [basket.from, basket.to_exclusive].map((ts) => new Date(ts * 1000)
+        .toLocaleDateString("de-DE", { timeZone: "UTC" })).join(" bis ");
+    setText("basket-period", `${basket.universe} · ${range} (Ende exklusiv)`);
+    const base = basket.outcomes?.base;
+    const metrics = {
+        "Startbudget": formatNumber(basket.budget_eur, money),
+        "Geprüfte Märkte": `${basket.scanned - (basket.missing_calibration?.length || 0)} von ${basket.scanned}`,
+        "Budgetierte Märkte": basket.allocations.length,
+        "EUR-Reserve": formatNumber(basket.cash_eur, money),
+        "Netto nach Kosten": base ? formatNumber(base.net_eur, signedMoney) : "Kursdaten fehlen",
+        "Netto unter Stresskosten": formatNumber(basket.outcomes?.stress?.net_eur, signedMoney),
+        "Halten nach Basiskosten": formatNumber(basket.outcomes?.passive?.net_eur, signedMoney),
+        "Abgeschlossene Trades": base?.round_trips ?? "–",
+        "An Mindestorder gescheitert": base?.min_size_rejected ?? "–",
+        "Max. Drawdown": Number.isFinite(base?.max_drawdown_pct) ? decimal.format(base.max_drawdown_pct) + " %" : "–",
+    };
+    byId("basket-metrics").replaceChildren(...Object.entries(metrics).flatMap(
+        ([label, value]) => [node("dt", label), node("dd", value)]));
+}
+
 window.addEventListener("spreadwerk:state", (event) => {
     const current = event.detail;
     showTraining(current.research || {}, current.optimizer || {});
     showQualification(current.qualification || {});
     showStrategy(current.strategy || {});
+    showBasket(current.basket);
     showTrainerCoach(current.ai || {});
     showCapital(current.allocation || {}, current.live_gate || {});
     showLiveGate(current.live_gate || {});

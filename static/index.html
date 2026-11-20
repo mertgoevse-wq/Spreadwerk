@@ -65,7 +65,6 @@
                         <span class="autopilot-dot" aria-hidden="true"></span>
                         <span id="autopilot-button-label">Alles trainieren</span>
                     </button>
-                    <button type="button" class="button secondary" id="autopilot-stop" hidden>Training stoppen</button>
                     <button type="button" class="button secondary" id="paper-live-button" disabled>
                         <span id="paper-live-label">Koordinator + Papier-Ticks</span>
                     </button>
@@ -114,7 +113,7 @@
                     <strong id="activity-message">Bereit</strong>
                     <span class="pill" id="autopilot-status" data-tone="muted">Autopilot aus</span>
                 </div>
-                <progress id="autopilot-meter" max="100" value="0" aria-label="Autopilot-Fortschritt"></progress>
+                <progress id="autopilot-meter" max="100" value="0" aria-label="Fortschritt der aktuellen Trainingsphase" hidden></progress>
                 <div class="activity-meta">
                     <span id="autopilot-phase">Kein Zyklus</span>
                     <span id="autopilot-counts"></span>
@@ -144,8 +143,8 @@
             <article class="panel chart-panel" aria-labelledby="chart-title">
                 <div class="panel-head chart-head">
                     <div>
-                        <h2 id="chart-title">Euro-Kursverlauf</h2>
-                        <p>Mittelkurs je Börse</p>
+                        <h2 id="chart-title">Live-Kurse</h2>
+                        <p>Mittelkurs je Börse in EUR</p>
                     </div>
                     <label class="asset-label">
                         <span class="sr-only">Handelspaar wählen</span>
@@ -157,14 +156,24 @@
                         <strong id="chart-price">–</strong>
                         <span id="chart-context">Warte auf Kurse</span>
                     </div>
-                    <div class="range-control" role="group" aria-label="Zeitraum">
-                        <button type="button" data-minutes="1" aria-pressed="false">1 M</button>
-                        <button type="button" data-minutes="5" aria-pressed="true">5 M</button>
-                        <button type="button" data-minutes="15" aria-pressed="false">15 M</button>
+                    <div class="chart-controls">
+                        <div class="range-control" role="group" aria-label="Zeitraum">
+                            <button type="button" data-minutes="1" aria-pressed="false">1 Min</button>
+                            <button type="button" data-minutes="5" aria-pressed="true">5 Min</button>
+                            <button type="button" data-minutes="15" aria-pressed="false">15 Min</button>
+                        </div>
+                        <button type="button" id="chart-pause" class="chart-toggle" aria-pressed="false">Verlauf halten</button>
                     </div>
                 </div>
+                <div class="chart-stats" aria-label="Aktuelle Kursspanne">
+                    <span>Kaufen <b id="chart-ask">–</b></span>
+                    <span>Verkaufen <b id="chart-bid">–</b></span>
+                    <span>Spanne der Mittelkurse <b id="chart-spread">–</b></span>
+                </div>
                 <div class="chart-plot">
-                    <canvas id="price-chart" role="img" aria-label="Verlauf der mittleren Kurse in Euro je Börse"></canvas>
+                    <canvas id="price-chart" tabindex="0" aria-describedby="chart-help"></canvas>
+                    <span class="sr-only" id="chart-help">Mit den Pfeiltasten durch Messpunkte gehen. Escape blendet den Messpunkt aus.</span>
+                    <div id="chart-inspector" class="chart-inspector" aria-live="off" hidden></div>
                     <div class="chart-empty" id="chart-empty">
                         <span class="chart-empty-mark" aria-hidden="true"></span>
                         <strong id="chart-empty-title">Warte auf Live-Kurse</strong>
@@ -349,6 +358,12 @@
                     </div>
                     <p id="strategy-cleanup" class="cleanup-badge status-copy" data-tone="muted" hidden></p>
 
+                    <section class="basket-summary" id="basket-summary" aria-labelledby="basket-title" hidden>
+                        <h4 id="basket-title">Portfolio-Backtest</h4>
+                        <p class="status-copy" id="basket-period"></p>
+                        <dl id="basket-metrics" class="tool-report"></dl>
+                    </section>
+
                     <details class="training-details" open>
                     <summary>Modelle, Ergebnisse &amp; erweiterte Tests</summary>
                     <div id="strategy-models-grid" class="models-grid" aria-label="KI-Modellarchitekturen">
@@ -419,6 +434,7 @@
                     </div>
 
                     <dl class="tool-report" id="strategy-summary"></dl>
+                    <a id="strategy-full-report" href="/api/strategy/report" target="_blank" rel="noopener" hidden>Vollständiger Modellbericht (JSON)</a>
                     <div id="strategy-results"></div>
 
                     <section class="strategy-subpanel" id="swarm-panel" aria-labelledby="swarm-title">
@@ -499,8 +515,10 @@
                         <summary>FinBERT-Nachrichten</summary>
                         <div class="workspace-links">
                             <span id="news-status" role="status"></span>
+                            <span id="news-labels"></span>
                             <button type="button" class="button secondary" id="news-toggle" disabled>Nachrichten pausieren</button>
                         </div>
+                        <ul id="news-sources" class="coach-action-list" aria-label="Nachrichtenquellen"></ul>
                         <form id="sentiment-form">
                             <label for="sentiment-text">Englische Finanzschlagzeile</label>
                             <textarea id="sentiment-text" maxlength="1000" rows="3" placeholder="z. B. Bitcoin spot ETF inflows surge as euro liquidity deepens" required></textarea>

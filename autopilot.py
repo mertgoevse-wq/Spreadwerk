@@ -133,6 +133,7 @@ class Autopilot:
         self._cache = None
         self._cooldown_until = 0.0
         self.owned_research_job = None
+        self.archive_tail_cancel = None
 
     # --------------------------------------------------------------- control
     @property
@@ -569,12 +570,22 @@ class Autopilot:
 
     def _archive_tail(self, job):
         """Start the deep all-archive pass after the cycle, without blocking it."""
-        if self._research_state().get("status") == "running":
+        with (getattr(self.app, "lock", None) or nullcontext()):
+            self._check_cancel(job)
+            started = self._research_state().get("status") != "running"
+            if started:
+                self.app._start_research("all")
+                self.archive_tail_cancel = getattr(self.app, "research_cancel", None)
+        if not started:
             self._progress(job, 100, "Archivlauf läuft bereits im Hintergrund.")
             return {"started": False, "reason": "Archivlauf läuft bereits."}
-        self.app._start_research("all")
         self._progress(job, 100, "Tiefer Archivlauf im Hintergrund gestartet.")
         return {"started": True, "scope": "all", "blocking": False}
+
+    def _owned_archive_active(self):
+        return (self.archive_tail_cancel is not None
+                and self.archive_tail_cancel is getattr(self.app, "research_cancel", None)
+                and self._research_state().get("status") == "running")
 
     def cancel_owned(self):
         """Stop only the work this pipeline owns, never foreign archive work."""
@@ -583,11 +594,14 @@ class Autopilot:
             return False
         jobs = self.queue.jobs(cycle_id=cycle["id"], limit=200)
         active = [job for job in jobs if job["state"] in (QUEUED, RUNNING)]
-        if not active:
+        owns_archive = self._owned_archive_active()
+        if not active and not owns_archive:
             return False
         owns_swarm = any(job["kind"] == "swarm" and job["state"] in (QUEUED, RUNNING) for job in active)
         owns_research = self.owned_research_job is not None
         self.disable(cancel=True)
+        if owns_archive:
+            self.archive_tail_cancel.set()
         if owns_research and self._research_state().get("status") == "running":
             cancel = getattr(self.app, "research_cancel", None)
             if cancel is not None:
@@ -604,7 +618,7 @@ class Autopilot:
             if not already and hasattr(self.app, "_set_running"):
                 self.app._set_running(True)
             allocation = self.app._allocation_snapshot()
-        self._progress(job, 100, "Papierhandel nutzt die trainierten Modelle.")
+        self._progress(job, 100, "Papierhandel ist aktiv. Modellberichte stehen im Training.")
         return {"paper_running": True, "already_running": already,
                 "allocated_eur": allocation.get("allocated_eur"),
                 "eligible_pairs": allocation.get("eligible_count")}
@@ -777,6 +791,7 @@ class Autopilot:
         result = {
             "enabled": payload["enabled"] and not finished,
             "paused": payload["paused"],
+            "archive_running": self._owned_archive_active(),
             "continuous": payload["continuous"],
             "state": payload["state"],
             "cycle": cycle,

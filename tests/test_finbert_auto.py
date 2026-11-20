@@ -1,7 +1,9 @@
 """FinBERT learns from mature price-reaction labels, not from its own scores."""
 import tempfile
+import json
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from model_services import ModelServices
@@ -52,6 +54,29 @@ class FinBertAutoTests(unittest.TestCase):
         with patch.object(self.service, "request_finbert_finetune", return_value=True) as request:
             self.assertFalse(self.service._maybe_finetune_finbert())
         request.assert_not_called()
+
+    def test_inadequate_label_corpus_keeps_news_loop_available(self):
+        self.service._reaction_labels = self.labels(30)
+        self.assertFalse(self.service._maybe_finetune_finbert())
+        self.assertEqual(self.service._finbert_tune["attempt"], 0)
+        self.assertIn("Trainingsklassen", self.service.news_view["tune_waiting_reason"])
+
+    def test_rejected_automatic_candidate_preserves_active_model(self):
+        current = self.service.output / "finbert-local"
+        current.mkdir(parents=True)
+        (current / "validation.json").write_text('{"incumbent":true}', encoding="utf-8")
+
+        def fake_worker(*args, **kwargs):
+            candidate = args[args.index("--output") + 1]
+            candidate.mkdir()
+            return SimpleNamespace(communicate=lambda **kw: ('{"beats_baselines":false}', ""),
+                                   returncode=0, poll=lambda: 0)
+
+        with patch.object(self.service, "_spawn", side_effect=fake_worker):
+            self.service._finbert_finetune([], reaction_count=2030)
+        self.assertTrue(json.loads((current / "validation.json").read_text())["incumbent"])
+        self.assertEqual(self.service._finbert_tune["tuned"], 2030)
+        self.assertFalse(self.service.sentiment["manifest"]["promoted"])
 
 
 class LocalModelTests(unittest.TestCase):

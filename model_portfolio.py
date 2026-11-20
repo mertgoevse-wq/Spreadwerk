@@ -65,11 +65,14 @@ class Portfolio:
             if not self._allowed(self.quantity, price * self.sell_slippage):
                 self.rejected += 1
                 return HOLD
-            if price > self.entry:
+            proceeds = self.equity(price)
+            entry_cost = self.quantity * self.entry * self.buy_factor
+            net = proceeds - self.cash - entry_cost
+            if net > 0:
                 self.wins += 1
-            elif price < self.entry:
+            elif net < 0:
                 self.losses += 1
-            self.cash = self.equity(price)
+            self.cash = proceeds
             self.quantity = Decimal(0)
             self.entry = None
             self.close_requested = False
@@ -101,7 +104,7 @@ class Portfolio:
         }
 
 
-def replay(bars, actions, first_execution, last_execution, rules, risk, *, passive=False, initial=25):
+def replay(bars, actions, first_execution, last_execution, rules, risk, *, passive=False, initial=25, equity=None):
     portfolio = Portfolio(rules, risk, initial=initial)
     for i in range(first_execution, last_execution + 1):
         action = actions.get(i, HOLD)
@@ -112,4 +115,6 @@ def replay(bars, actions, first_execution, last_execution, rules, risk, *, passi
             portfolio.drawdown = max(portfolio.drawdown, float(1 - current / portfolio.peak))
         else:
             portfolio.observe(bars[i].close)
+        if equity is not None:
+            equity.append(float(portfolio.equity(bars[i].close)))
     return portfolio.summary(bars[last_execution].close)

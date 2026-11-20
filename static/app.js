@@ -30,6 +30,12 @@ const usualAssets = ["BTC", "ETH", "SOL", "XRP", "LINK"];
 const marketHistory = readHistory();
 let activeSymbol = "";
 let activeMinutes = 5;
+let chartPause = null;
+let chartCursor = null;
+let chartLayout = null;
+let chartSeries = [];
+let legendKey = "";
+const hiddenVenues = new Set();
 let tickerKeys = "";
 let tickerPrices = [];
 let state = null;
@@ -450,20 +456,20 @@ function drawChart(now, series) {
         minimumFractionDigits: 0,
         maximumFractionDigits: max >= 10 ? 2 : 6,
     });
-    const earliest = Math.min(...series.map((line) => line.points[0].ts));
-    const start = Math.max(now - activeMinutes * 60, Math.min(now - 20, earliest - 1));
+    const start = now - activeMinutes * 60;
     const left = 12;
     const right = width - (observations.length ? (width < 500 ? 74 : 91) : 13);
     const top = 17;
     const bottom = height - 28;
     const x = (timestamp) => left + (timestamp - start) / (now - start) * (right - left);
     const y = (value) => bottom - (value - axisMin) / (axisMax - axisMin) * (bottom - top);
+    chartLayout = { start, end: now, left, right };
 
     context.font = "10px Consolas, monospace";
     context.textBaseline = "middle";
     context.lineWidth = 1;
-    context.strokeStyle = "#293347";
-    context.fillStyle = "#a3adbd";
+    context.strokeStyle = "#253643";
+    context.fillStyle = "#a6b8c5";
     for (let index = 0; index <= 4; index += 1) {
         const ordinate = top + (bottom - top) * index / 4;
         context.beginPath();
@@ -509,36 +515,110 @@ function drawChart(now, series) {
         context.stroke();
         const last = line.points.at(-1);
         context.beginPath();
-        context.arc(x(last.ts), y(last.price), 2.8, 0, Math.PI * 2);
+        context.arc(x(last.ts), y(last.price), 3.5, 0, Math.PI * 2);
         context.fill();
+    }
+    const cursor = Math.max(start, Math.min(now, chartCursor));
+    const inspector = byId("chart-inspector");
+    inspector.hidden = chartCursor === null || !series.length;
+    if (!inspector.hidden) {
+        const position = x(cursor);
+        context.strokeStyle = "#9badbe";
+        context.lineWidth = 1;
+        context.setLineDash([4, 4]);
+        context.beginPath();
+        context.moveTo(position, top);
+        context.lineTo(position, bottom);
+        context.stroke();
+        context.setLineDash([]);
+        const rows = [];
+        for (const line of series) {
+            const point = nearestChartPoint(line.points, cursor);
+            if (Math.abs(point.ts - cursor) > 4) continue;
+            const color = venueColor(line.venue);
+            context.fillStyle = color;
+            context.beginPath();
+            context.arc(x(point.ts), y(point.price), 4.5, 0, Math.PI * 2);
+            context.fill();
+            const row = node("div", undefined, "legend-item");
+            row.style.setProperty("--line-color", color);
+            row.append(node("span", venueName(line.venue)), node("b", formatPrice(point.price)));
+            rows.push(row);
+        }
+        inspector.style.left = position > width / 2 ? "12px" : "auto";
+        inspector.style.right = position > width / 2 ? "auto" : "12px";
+        inspector.replaceChildren(node("strong", formatTime(cursor)),
+            ...(rows.length ? rows : [node("div", "Keine Messung")]));
     }
     context.restore();
 }
 
-function renderChart(now, freshQuotes) {
-    const series = [...marketHistory.values()]
+function nearestChartPoint(points, timestamp) {
+    let low = 0;
+    let high = points.length - 1;
+    while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        if (points[mid].ts < timestamp) low = mid + 1;
+        else high = mid;
+    }
+    return low && timestamp - points[low - 1].ts < points[low].ts - timestamp
+        ? points[low - 1] : points[low];
+}
+
+function chartLines(now) {
+    return [...marketHistory.values()]
         .filter((line) => line.symbol === activeSymbol)
         .map((line) => ({ venue: line.venue, points: line.points.filter((point) => point.ts >= now - activeMinutes * 60 && point.ts <= now) }))
-        .filter((line) => line.points.length);
-    const live = freshQuotes.filter((quote) => quote.symbol === activeSymbol).map(midprice).sort((a, b) => a - b);
+        .filter((line) => line.points.length).sort((a, b) => a.venue.localeCompare(b.venue));
+}
+
+function resetChartPause() {
+    chartPause = null;
+    chartCursor = null;
+    byId("chart-pause").setAttribute("aria-pressed", "false");
+}
+
+function renderChart(now, freshQuotes) {
+    const lines = chartPause?.lines || chartLines(now);
+    byId("chart-pause").disabled = !lines.length;
+    chartSeries = lines.filter((line) => !hiddenVenues.has(line.venue));
+    const quotes = freshQuotes.filter((quote) => quote.symbol === activeSymbol);
+    const live = quotes.map(midprice).sort((a, b) => a - b);
     const median = live.length ? (live[Math.floor((live.length - 1) / 2)] + live[Math.floor(live.length / 2)]) / 2 : undefined;
     setText("chart-price", formatPrice(median));
     setText("chart-context", live.length > 1 ? "Median aus " + live.length + " Börsen" : live.length ? "Mittelkurs einer Börse" : "Kein aktueller Kurs");
-    const lastSample = Math.max(...series.map((line) => line.points.at(-1).ts));
-    setText("chart-updated", Number.isFinite(lastSample) ? "Letzter Punkt " + formatTime(lastSample) : "");
-    const legend = series.map((line) => {
-        const item = node("span", undefined, "legend-item");
-        const marker = node("i");
-        item.style.setProperty("--line-color", venueColor(line.venue));
-        item.append(marker, node("span", venueName(line.venue)));
-        return item;
-    });
-    byId("chart-legend").replaceChildren(...(legend.length ? legend : [node("span", "Börsen erscheinen mit dem ersten Kurs")]));
-    byId("chart-empty").hidden = Boolean(series.length);
-    setText("chart-empty-title", activeSymbol ? "Kein Messpunkt in diesem Zeitraum" : "Warte auf erste Live-Kurse");
-    setText("chart-empty-text", activeSymbol ? "Neue Kurse erscheinen automatisch im Verlauf." : "Sobald Kurse eintreffen, entsteht hier der Verlauf.");
+    setText("chart-ask", quotes.length ? formatPrice(Math.min(...quotes.map((quote) => quote.ask))) : "–");
+    setText("chart-bid", quotes.length ? formatPrice(Math.max(...quotes.map((quote) => quote.bid))) : "–");
+    setText("chart-spread", live.length > 1 ? decimal.format(10000 * (live.at(-1) - live[0]) / median) + " Bp." : "–");
+    const lastSample = Math.max(...chartSeries.map((line) => line.points.at(-1).ts));
+    setText("chart-updated", chartPause ? "Verlauf gehalten · " + formatTime(chartPause.now)
+        : Number.isFinite(lastSample) ? "Letzter Punkt " + formatTime(lastSample) : "");
+    const key = JSON.stringify(lines.map((line) => line.venue));
+    if (key !== legendKey) {
+        legendKey = key;
+        const legend = lines.map(({ venue }) => {
+            const button = node("button", undefined, "legend-item");
+            button.type = "button";
+            button.dataset.venue = venue;
+            button.style.setProperty("--line-color", venueColor(venue));
+            button.append(node("i"), node("span", venueName(venue)));
+            button.addEventListener("click", () => {
+                if (hiddenVenues.has(venue)) hiddenVenues.delete(venue);
+                else hiddenVenues.add(venue);
+                render();
+            });
+            return button;
+        });
+        byId("chart-legend").replaceChildren(...legend);
+    }
+    for (const button of byId("chart-legend").querySelectorAll("button")) {
+        button.setAttribute("aria-pressed", String(!hiddenVenues.has(button.dataset.venue)));
+    }
+    byId("chart-empty").hidden = Boolean(chartSeries.length);
+    setText("chart-empty-title", lines.length ? "Börse in der Legende auswählen"
+        : activeSymbol ? "Kein Messpunkt in diesem Zeitraum" : "Warte auf erste Live-Kurse");
     priceChart.setAttribute("aria-label", activeSymbol ? pair(activeSymbol) + " · mittlere Euro-Kurse je Börse · " + activeMinutes + " Minuten" : "Verlauf der mittleren Euro-Kurse je Börse");
-    drawChart(now, series);
+    drawChart(chartPause?.now || now, chartSeries);
 }
 
 const toolStatuses = {
@@ -610,9 +690,9 @@ function renderTools() {
 }
 
 function toneForAutopilot(stateValue, enabled) {
-    if (!enabled) return "muted";
-    if (stateValue === "READY") return "good";
     if (stateValue === "FAILED") return "bad";
+    if (stateValue === "READY") return "good";
+    if (!enabled) return "muted";
     if (stateValue === "RUNNING" || stateValue === "QUEUED") return "warn";
     return "muted";
 }
@@ -628,19 +708,15 @@ function renderAutopilot() {
     const historyRunning = history.status === "running";
     const current = autopilot.current || {};
     const progress = autopilot.progress || {};
+    const training = enabled || historyRunning || autopilot.archive_running;
+    const cycleState = autopilot.cycle?.state === "STOPPED" ? "STOPPED" : autopilot.state;
     const button = byId("autopilot-button");
-    if (button) {
-        button.dataset.running = String(enabled || historyRunning);
-        button.disabled = busy || !connected || enabled || historyRunning;
-    }
-    const stopButton = byId("autopilot-stop");
-    if (stopButton) {
-        stopButton.hidden = !(connected && (enabled || historyRunning));
-        stopButton.disabled = busy || !connected;
-    }
-    setText("autopilot-button-label", enabled || historyRunning ? "Training läuft" : "Alles trainieren");
-    const statusText = autopilot.paused ? "Pausiert" : enabled ? (autopilot.state || "Bereit") : "Autopilot aus";
-    if (byId("autopilot-status")) present("autopilot-status", statusText, toneForAutopilot(autopilot.state, enabled));
+    button.dataset.running = String(training);
+    button.disabled = busy || !connected;
+    setText("autopilot-button-label", training ? "Training stoppen" : "Alles trainieren");
+    const statusLabels = { READY: "Abgeschlossen", FAILED: "Fehlgeschlagen", STOPPED: "Gestoppt" };
+    const statusText = autopilot.paused ? "Pausiert" : training ? "Training aktiv" : statusLabels[cycleState] || "Bereit";
+    present("autopilot-status", statusText, toneForAutopilot(cycleState, training));
     setText("drawdown", Number.isFinite(account.max_drawdown_pct) ? decimal.format(account.max_drawdown_pct) + " %" : "–");
     setText("hero-trades", Number.isFinite(account.trade_count) ? decimal.format(account.trade_count) : "–");
     setText("active-markets", Number.isFinite(universe.active_markets) ? decimal.format(universe.active_markets) : "–");
@@ -648,13 +724,38 @@ function renderAutopilot() {
     const modelText = [history.status || "idle", live.status || ""].filter(Boolean).join(" · ");
     setText("model-state", modelText || "–");
     setText("openclaw-state", ai.configured ? (ai.model || ai.provider || "bereit") : "nicht verbunden");
-    const phase = current.kind ? `${current.kind} · ${current.state}` : (autopilot.state === "READY" ? "Zyklus abgeschlossen" : enabled ? "Warte auf Job" : "Kein Zyklus");
+    const phases = {
+        data_check: "Daten prüfen", research: "Marktarchive", train: "Modelle trainieren", train_core: "Kernmärkte trainieren",
+        validate: "Backtest auswerten", swarm: "Strategien vergleichen", paper_evaluate: "Spielgeld auswerten",
+        ai_review: "KI-Review", activate: "Papierhandel prüfen", cleanup: "Aufräumen",
+        archive_tail: "Archiv vorbereiten", report: "Bericht erstellen",
+    };
+    const phase = current.kind ? phases[current.kind] || current.kind
+        : historyRunning ? "Modelle trainieren" : autopilot.archive_running ? "Marktarchive" : enabled ? "Warte auf Job" : "";
+    const stagePercent = current.progress ?? (autopilot.archive_running ? state.research?.progress?.percent : history.progress?.percent);
+    const stage = training && Number.isFinite(stagePercent) ? `${decimal.format(stagePercent)} % in dieser Phase` : "";
     setText("autopilot-phase", phase);
-    setText("autopilot-counts", progress.total ? `${progress.done}/${progress.total} Jobs · ${decimal.format(progress.percent)} %` : "");
-    const message = current.message || (autopilot.state === "READY" ? "Zyklus bereit; nächster Lauf folgt automatisch." : enabled ? "Autopilot aktiv." : "Autopilot bereit.");
+    setText("autopilot-counts", [stage, progress.total && training ? `${progress.done}/${progress.total} Phasen beendet` : ""].filter(Boolean).join(" · "));
+    const failed = (autopilot.jobs || []).find((job) => job.state === "FAILED");
+    const historyPhases = {
+        starting: "Modelltraining wird vorbereitet.", discovering: "Börsen und Markthistorie werden ermittelt.",
+        fetching: "Historische Kurse werden geladen.", archive: "Öffentliche Markthistorie wird geladen.",
+        lightgbm: "LightGBM wird auf späteren Zeitfenstern geprüft.", lstm: "PyTorch LSTM wird trainiert.",
+        ppo: "PPO wird trainiert und simuliert.", basket: "Das gemeinsame Budget wird im Backtest geprüft.",
+        cleanup: "Temporäre Trainingsdateien werden aufgeräumt.",
+    };
+    const modelProgress = history.progress || {};
+    const trainingMessage = historyRunning && historyPhases[modelProgress.phase];
+    const message = (trainingMessage && [trainingMessage, modelProgress.current_market].filter(Boolean).join(" · "))
+        || current.message || (historyRunning && history.message)
+        || (autopilot.archive_running && state.research?.message)
+        || (cycleState === "FAILED" && (failed?.error || failed?.message))
+        || (cycleState === "READY" ? "Trainingszyklus abgeschlossen." : cycleState === "STOPPED"
+            ? "Trainingszyklus gestoppt." : enabled ? "Training eingeplant." : "Bereit für den nächsten Lauf.");
     setText("activity-message", message);
     const meter = byId("autopilot-meter");
-    if (meter) meter.value = Number.isFinite(progress.percent) ? Math.max(0, Math.min(100, progress.percent)) : 0;
+    meter.hidden = !training;
+    meter.value = training && Number.isFinite(stagePercent) ? Math.max(0, Math.min(100, stagePercent)) : 0;
     const candidate = autopilot.candidate;
     setText("candidate", candidate && candidate.symbol
         ? `${candidate.symbol} · ${decimal.format(Number(candidate.score_eur) || 0)} € · ${candidate.qualified ? "qualifiziert" : "nicht qualifiziert"}`
@@ -834,7 +935,7 @@ async function refresh() {
     if (requesting) return;
     requesting = true;
     try {
-        const response = await fetch("/api/state", { cache: "no-store", signal: AbortSignal.timeout(8000) });
+        const response = await fetch("/api/dashboard", { cache: "no-store", signal: AbortSignal.timeout(8000) });
         if (!response.ok) throw new Error("Status nicht verfügbar");
         state = await response.json();
         connected = true;
@@ -880,6 +981,8 @@ async function act(path, body, success) {
 
 symbolPicker.addEventListener("change", () => {
     activeSymbol = symbolPicker.value;
+    hiddenVenues.clear();
+    resetChartPause();
     render();
 });
 
@@ -889,9 +992,44 @@ for (const button of document.querySelectorAll(".range-control button")) {
             option.setAttribute("aria-pressed", String(option === button));
         }
         activeMinutes = Number(button.dataset.minutes);
+        resetChartPause();
         render();
     });
 }
+
+byId("chart-pause").addEventListener("click", (event) => {
+    if (chartPause) resetChartPause();
+    else {
+        const now = nowSeconds();
+        chartPause = { now, lines: chartLines(now) };
+        event.currentTarget.setAttribute("aria-pressed", "true");
+    }
+    render();
+});
+
+priceChart.addEventListener("pointermove", (event) => {
+    if (!chartLayout || !chartSeries.length) return;
+    const { start, end, left, right } = chartLayout;
+    const position = (event.offsetX - left) / (right - left);
+    chartCursor = start + Math.max(0, Math.min(1, position)) * (end - start);
+    drawChart(end, chartSeries);
+});
+priceChart.addEventListener("pointerleave", () => {
+    chartCursor = null;
+    if (chartLayout) drawChart(chartLayout.end, chartSeries);
+});
+priceChart.addEventListener("keydown", (event) => {
+    if (!chartLayout || !chartSeries.length || !["ArrowLeft", "ArrowRight", "Escape"].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === "Escape") chartCursor = null;
+    else {
+        const timestamps = [...new Set(chartSeries.flatMap(({ points }) => points.map(({ ts }) => ts)))].sort((a, b) => a - b);
+        if (chartCursor === null) chartCursor = timestamps.at(-1);
+        else if (event.key === "ArrowLeft") chartCursor = timestamps.findLast((ts) => ts < chartCursor - 0.5) ?? timestamps[0];
+        else chartCursor = timestamps.find((ts) => ts > chartCursor + 0.5) ?? timestamps.at(-1);
+    }
+    drawChart(chartLayout.end, chartSeries);
+});
 
 tickerControl.addEventListener("click", () => {
     const paused = tickerControl.getAttribute("aria-pressed") !== "true";
@@ -932,10 +1070,10 @@ byId("paper-live-button").addEventListener("click", () => {
         action === "start" ? "Koordinator und Papier-Ticks gestartet." : "Papier-Ticks angehalten.");
 });
 byId("autopilot-button").addEventListener("click", () => {
-    act("/api/pipeline", {}, "Gesamttraining eingeplant: alle Märkte, alle Modelle, Schwarm und KI.");
-});
-byId("autopilot-stop")?.addEventListener("click", () => {
-    act("/api/strategy/cancel", {}, "Training wird abgebrochen.");
+    const training = state?.autopilot?.enabled || state?.autopilot?.archive_running
+        || state?.strategy?.history?.status === "running";
+    if (training) act("/api/strategy/cancel", {}, "Training wird abgebrochen.");
+    else act("/api/pipeline", {}, "Gesamttraining eingeplant.");
 });
 byId("swarm-run")?.addEventListener("click", () => {
     const stopping = ["QUEUED", "RUNNING"].includes(state?.swarm?.status);

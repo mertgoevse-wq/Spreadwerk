@@ -67,10 +67,21 @@ def _kraken_plans(symbols):
 def training_plan(symbols=None):
     discovery = discover_plans(venues=ARCHIVE_VENUES, include_historical=True, symbols=symbols)
     eligible = [plan for plan in discovery.plans if plan.rules is not None]
+    coverage = dict(discovery.coverage)
+    # A transient metadata failure can otherwise remove an entire exchange
+    # from a multi-hour run. Retry only those sources before committing to the plan.
+    unavailable = [venue for venue in ARCHIVE_VENUES
+                   if (coverage.get(venue) or {}).get("status") == "unavailable"]
+    if unavailable:
+        retry = discover_plans(venues=unavailable, include_historical=True, symbols=symbols)
+        eligible.extend(plan for plan in retry.plans if plan.rules is not None)
+        coverage.update(retry.coverage)
     kraken, kraken_coverage = _kraken_plans(symbols)
+    if kraken_coverage["status"] == "unavailable":
+        kraken, kraken_coverage = _kraken_plans(symbols)
     eligible.extend(kraken)
     eligible.sort(key=lambda plan: (plan.symbol != "BTCEUR", plan.venue, plan.symbol))
-    return eligible, {**discovery.coverage, "Kraken": kraken_coverage}
+    return eligible, {**coverage, "Kraken": kraken_coverage}
 
 
 def _kraken_market(plan):

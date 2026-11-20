@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from http_retry import retry_after_seconds
 
 class ProviderError(Exception):
     """The provider configuration or request could not be completed."""
@@ -160,19 +161,20 @@ def _request_json(base_url: str, endpoint: str, *, api_key: str | None, timeout:
     except HTTPError as exc:
         code = exc.code
         retry = exc.headers.get("Retry-After", "") if exc.headers else ""
-        retry_after = min(3600, int(retry)) if retry.isascii() and retry.isdigit() and len(retry) <= 8 else None
+        retry_after = retry_after_seconds(retry)
         hostname = urlsplit(base_url).hostname
         exc.close()
         if code in (401, 403):
             raise ProviderError(f"Provider verweigert den Zugriff (HTTP {code}). Prüfe Schlüssel und Berechtigungen.",
-                                http_status=code) from None
+                                http_status=code, retry_after=retry_after) from None
         if code == 429:
             raise ProviderError("Anfragelimit des Providers erreicht (HTTP 429).",
                                 http_status=code, retry_after=retry_after) from None
         if hostname == "api.groq.com" and endpoint == "/chat/completions" and code in (400, 404, 422):
             raise ProviderError(f"Groq lehnt die Anfrage ab (HTTP {code}). Lade die Modellliste neu und wähle ein verfügbares Chatmodell.",
                                 http_status=code) from None
-        raise ProviderError(f"Provider hat HTTP-Fehler {code} gemeldet.", http_status=code) from None
+        raise ProviderError(f"Provider hat HTTP-Fehler {code} gemeldet.",
+                            http_status=code, retry_after=retry_after) from None
     except (OSError, HTTPException):
         raise ProviderError("Provider nicht erreichbar oder Zeitlimit überschritten.") from None
     except (ValueError, RecursionError):

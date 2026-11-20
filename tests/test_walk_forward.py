@@ -1,6 +1,7 @@
 import math
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import walk_forward
 from model_features import BUY, SELL
@@ -72,6 +73,27 @@ class EvaluateTest(unittest.TestCase):
         self.assertEqual(len(result["folds"]), 3)
         self.assertGreaterEqual(result["barrier_entries"], 0)
         self.assertGreaterEqual(result["barrier_targets"], 0)
+
+    def test_barriers_only_use_buy_signals_with_full_horizon_in_fold(self):
+        result = walk_forward.barrier_sample(self.bars, {10: BUY, 11: SELL, 29: BUY}, 5, 30)
+        self.assertEqual(result["entries"], 1)
+
+    def test_basket_uses_preselected_participants_even_when_holdout_turns_negative(self):
+        def actions(bars):
+            return {i: (BUY if i % 10 == 0 else SELL) for i in range(1, len(bars)) if i % 10 < 2}
+
+        # Repeated gains during both selection windows, losses after the cutoff.
+        closes = [104 if i % 10 else 100 for i in range(200)]
+        closes += [99 if i % 10 else 100 for i in range(60)]
+        fixtures = {"X/EUR": (bars_from(closes), walk_forward.RULES)}
+        with patch.dict(walk_forward.SIGNALS, dict.fromkeys(
+                ("momentum", "mean_reversion", "breakout", "rsi_reversion",
+                 "rsi_trend", "bollinger", "macd"), actions)):
+            result = walk_forward.evaluate_basket(fixtures, budget=100, cutoff=200, end=260, interval=1)
+        self.assertEqual(result["cash_eur"], 90)
+        self.assertEqual(len(result["allocations"]), 1)
+        self.assertLess(result["outcomes"]["base"]["ending_eur"], 100)
+        self.assertLess(result["outcomes"]["stress"]["ending_eur"], result["outcomes"]["base"]["ending_eur"])
 
     def test_unknown_family_and_short_series_are_rejected(self):
         with self.assertRaises(ValueError):

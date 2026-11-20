@@ -154,6 +154,13 @@ def bollinger_signals(bars, window=20):
     return out
 
 
+def rsi_trend_signals(bars):
+    """Take RSI pullbacks only in a positive 20/50 trend."""
+    trend = momentum_signals(bars)
+    return {index: action for index, action in rsi_signals(bars).items()
+            if action == SELL or trend.get(index) == BUY}
+
+
 def _ema(values, period):
     out = [None] * len(values)
     if not values:
@@ -212,6 +219,7 @@ SPECS = {
     "imbalance": Spec("imbalance", "Orderbook Imbalance", "Buch-Imbalance-Schwelle ohne synthetische Buchdaten."),
     "spread_regime": Spec("spread_regime", "Spread/Volatilitäts-Regime", "Trend nur bei Spread <= 20-Bar-Median."),
     "rsi_reversion": Spec("rsi_reversion", "RSI Mean Reversion", "RSI 14 <= 30 kaufen, ab 55 schließen."),
+    "rsi_trend": Spec("rsi_trend", "RSI + Trend", "RSI-Einstieg nur oberhalb des 20/50-Trendfilters."),
     "bollinger": Spec("bollinger", "Bollinger Bands", "Unteres 20-Bar-Band kaufen, am Mittelwert schließen."),
     "macd": Spec("macd", "MACD", "MACD 12/26 kreuzt Signal 9; Ausführung am nächsten Open."),
     "pair_zscore": Spec("pair_zscore", "Statistical Arbitrage", "Relative Z-Score; benötigt zwei ausgerichtete Reihen.",
@@ -227,6 +235,7 @@ SIGNALS = {
     "imbalance": imbalance_signals,
     "spread_regime": spread_regime_signals,
     "rsi_reversion": rsi_signals,
+    "rsi_trend": rsi_trend_signals,
     "bollinger": bollinger_signals,
     "macd": macd_signals,
 }

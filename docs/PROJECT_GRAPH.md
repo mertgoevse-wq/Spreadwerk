@@ -1,6 +1,6 @@
 # Projektkarte (automatisch erzeugt)
 
-Stand: 2026-11-19T23:11:50+00:00 · 93 Module · 153 Import-Kanten · 33 API-Pfade · 41 Testdateien.
+Stand: 2026-11-20T13:29:40+00:00 · 126 Module · 199 Import-Kanten · 37 API-Pfade · 49 Testdateien.
 
 Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 
@@ -8,23 +8,24 @@ Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 
 | Datei | Zeilen | Klassen | zentrale Funktionen |
 |---|---:|---|---|
-| `app.py` | 1674 | Application, Server, Handler | numeric, ai_config, load_settings, open_running_dashboard, available_sample_day, _extract_message_text, _parse_agent_command, _finite_or_none |
-| `autopilot.py` | 792 | JobCancelled, Autopilot | _read_json, _report_fresh |
+| `app.py` | 1777 | Application, Server, Handler | numeric, ai_config, load_settings, open_running_dashboard, available_sample_day, _extract_message_text, _parse_agent_command, _finite_or_none |
+| `autopilot.py` | 813 | JobCancelled, Autopilot | _read_json, _report_fresh |
 | `desktop.py` | 230 | WindowHandler | is_running_spreadwerk, dashboard, window_profile, initial_window_size, show_window, keep_browser_session, main |
-| `model_services.py` | 777 | ModelServices | ml_python, _parse_iso_ts, validate_finbert_corpus |
-| `news_feed.py` | 264 | Feed, Headline, NewsScore, _PlainText | _plain_text, _published, _relevant_symbols, parse_feed, _checked_scores, read_news_scores, write_news_scores, market_sentiment |
-| `strategy_lab.py` | 719 | – | iso, folds, atomic_write, fit_lightgbm, model_predict, _trend_is_up, apply_hysteresis, select_hysteresis |
+| `model_services.py` | 849 | ModelServices | ml_python, _parse_iso_ts, validate_finbert_corpus |
+| `news_feed.py` | 294 | Feed, Headline, NewsScore, _PlainText | _plain_text, _published, _relevant_symbols, parse_feed, _checked_scores, read_news_scores, write_news_scores, market_sentiment |
+| `strategy_lab.py` | 741 | – | iso, folds, atomic_write, fit_lightgbm, model_predict, _trend_is_up, apply_hysteresis, select_hysteresis |
 | `swarm_lab.py` | 398 | SwarmLab | _best_holdout, _stamp, _json, _request, _longest_contiguous |
 
 ## API-Pfade
 
-`/api/ai`, `/api/allocation`, `/api/autopilot`, `/api/autopilot/cancel`, `/api/autopilot/report`, `/api/catalog`, `/api/champions`, `/api/lifecycle`, `/api/live-gate`, `/api/optimize`, `/api/pipeline`, `/api/providers`, `/api/providers/`, `/api/providers/models`, `/api/providers/prepare`, `/api/providers/remove`, `/api/providers/role`, `/api/providers/save`, `/api/qualification`, `/api/research`, `/api/research/cancel`, `/api/research/report`, `/api/router`, `/api/run`, `/api/sentiment`, `/api/sentiment/news`, `/api/state`, `/api/strategy`, `/api/strategy/cancel`, `/api/strategy/coach`, `/api/swarm`, `/api/universe`, `/api/universe/broad`
+`/api/ai`, `/api/allocation`, `/api/autopilot`, `/api/autopilot/cancel`, `/api/autopilot/report`, `/api/catalog`, `/api/champions`, `/api/dashboard`, `/api/health`, `/api/lifecycle`, `/api/live-gate`, `/api/optimize`, `/api/paper-live`, `/api/pipeline`, `/api/providers`, `/api/providers/`, `/api/providers/models`, `/api/providers/prepare`, `/api/providers/remove`, `/api/providers/role`, `/api/providers/save`, `/api/qualification`, `/api/research`, `/api/research/cancel`, `/api/research/report`, `/api/router`, `/api/run`, `/api/sentiment`, `/api/sentiment/news`, `/api/state`, `/api/strategy`, `/api/strategy/cancel`, `/api/strategy/coach`, `/api/strategy/report`, `/api/swarm`, `/api/universe`, `/api/universe/broad`
 
 ## Dokumente
 
 - `docs/AGENT_HANDOFF.md`
 - `docs/EXECUTION_LIMITS.md`
 - `docs/GITHUB_RESEARCH.md`
+- `docs/LOCAL_AI_STACK.md`
 - `docs/ML_LAB.md`
 - `docs/OPENCLAW.md`
 - `docs/ORDERBOOK_LAB.md`

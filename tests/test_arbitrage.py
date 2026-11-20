@@ -21,6 +21,18 @@ class ArbitrageTests(unittest.TestCase):
         self.path = Path(folder.name) / "paper.db"
         self.bot = PaperArbitrage(self.path, {"Kraken": 80, "Coinbase": 60})
 
+    def test_capital_topup_is_persistent_and_kept_out_of_profit(self):
+        self.bot.update(frame(100), 100, running=True)
+        before = self.bot.snapshot()
+        for target in (250, 250, 25):
+            reopened = PaperArbitrage(self.path, {"Kraken": 80, "Coinbase": 60}, capital_eur=target)
+            reopened.update(frame(101), 101, running=True)
+            after = reopened.snapshot()
+            self.assertEqual(after["initial_eur"], 250)
+            self.assertAlmostEqual(after["cash_eur"] - before["cash_eur"], 225)
+            self.assertAlmostEqual(after["pnl_eur"], before["pnl_eur"])
+            self.assertEqual(after["trade_count"], before["trade_count"])
+
     def test_inventory_then_later_quote_confirmation(self):
         self.bot.update(frame(100), 100, running=True)
         self.bot.update(frame(101, coinbase=103), 101, running=True)

@@ -772,6 +772,7 @@ class ModelLabTests(unittest.TestCase):
         # Verify strategy_lab.run(scope="full_history", train_all=True) passes archive risk to run_experiments.
         class DummyPlan:
             key = "Binance-BTCEUR"
+            venue = "Binance"
             symbol = "BTCEUR"
             start = "2025-01-01"
             end = "2026-01-01"

@@ -475,7 +475,8 @@ def append_training_ledger(directory, report, started_at, finished_at):
 
 
 def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news=(),
-        scope="core", train_all=False, data_dir=None, live_quotes=(), progress=None, archive_symbols=None):
+        scope="core", train_all=False, data_dir=None, live_quotes=(), progress=None, archive_symbols=None,
+        basket_budget=250.0):
     started_at = iso(datetime.now(UTC).timestamp())
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
@@ -502,6 +503,9 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
     archives = csv_path is None and scope == "full_history"
     archive_coverage = {}
     archive_markets = []
+    basket_markets = {}
+    basket_end = int(datetime.fromisoformat(started_at).replace(
+        hour=0, minute=0, second=0, microsecond=0).timestamp())
     risk = Risk(fee_bps=80, slippage_bps=5) if archives else Risk()
     historical_venues = set()
     with ArchiveStaging(base_dir).run() as staging:
@@ -515,6 +519,9 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
                 realtime_context = summarize_live_quotes(live_quotes)
                 venues_covered = sorted({venue for info in realtime_context.values() for venue in info.get("venues", ())})
                 market_count = len(plans)
+                planned = Counter(plan.venue for plan in plans)
+                emit("discovering", 9, 0, market_count,
+                     detail=" · ".join(f"{venue} {count}" for venue, count in sorted(planned.items())))
             else:
                 dataset, realtime_context, venues_covered = multi_market_dataset(
                     scope=market_scope, staging=staging, live_quotes=live_quotes,
@@ -550,6 +557,9 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
             if source is not None:
                 source["trained"] = bool(bars)
                 archive_markets.append(source)
+                if source["venue"] == "Bitvavo":
+                    basket_markets[name] = (
+                        [bar for bar in bars if bar.start >= basket_end - 260 * 86_400], limits)
             if not bars:
                 continue
             if train_all and (primary is None or (symbol == "BTCEUR" and primary[0] != "BTCEUR")):
@@ -593,6 +603,15 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
                 "ppo": exp_report["ppo"],
                 "baseline": exp_report["baseline"],
             }
+
+    basket = None
+    if basket_markets:
+        from walk_forward import evaluate_basket
+
+        emit("basket", 83, total_steps, total_steps)
+        basket = evaluate_basket(basket_markets, budget=basket_budget,
+                                 cutoff=basket_end - 60 * 86_400, end=basket_end)
+        basket["universe"] = "Bitvavo EUR · heute gelistet"
 
     staging_audit = staging.audit()
     if not staging_audit["verified"] or staging_audit["remaining"] != 0:
@@ -640,6 +659,7 @@ def run(directory, *, profile_id="crypto_daily", csv_path=None, rules=None, news
         "models_trained": models_trained,
         "realtime_context": realtime_context,
         "deep_models": deep_models,
+        "basket": basket,
         "features": list(FEATURES),
         "risk": asdict(risk),
         "initial_eur": 25,
@@ -677,6 +697,7 @@ def main():
     parser.add_argument("--market", action="append", help="Öffentliches EUR-Paar im scope full_history eingrenzen, z. B. BTCEUR")
     parser.add_argument("--all-models", action="store_true")
     parser.add_argument("--data-dir", type=Path, default=None)
+    parser.add_argument("--basket-budget", type=float, default=250.0)
     parser.add_argument("--live-quotes-stdin", action="store_true")
     args = parser.parse_args()
     if args.market and (args.scope != "full_history" or args.csv):
@@ -705,6 +726,7 @@ def main():
         train_all=args.all_models,
         data_dir=args.data_dir,
         live_quotes=live_quotes,
+        basket_budget=args.basket_budget,
         archive_symbols=args.market,
         progress=lambda event: print(json.dumps(event, ensure_ascii=False), flush=True),
     )

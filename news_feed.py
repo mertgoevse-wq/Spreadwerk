@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
 
+from http_retry import retry_after_seconds
 from model_features import Sentiment
 
 
@@ -48,6 +49,7 @@ FEEDS = (
     Feed("Reuters Crypto", "https://news.google.com/rss/search?q=when:2h+site:reuters.com+(crypto+OR+bitcoin+OR+ethereum+OR+stablecoin)&hl=en-US&gl=US&ceid=US:en"),
     Feed("Reuters Markets", "https://news.google.com/rss/search?q=when:2h+site:reuters.com+(markets+OR+stocks+OR+fed+OR+inflation)&hl=en-US&gl=US&ceid=US:en", macro=True),
     Feed("Federal Reserve", "https://www.federalreserve.gov/feeds/press_monetary.xml", macro=True),
+    Feed("EZB", "https://www.ecb.europa.eu/rss/press.html", macro=True),
 )
 
 _NAMES = {
@@ -174,12 +176,29 @@ class NewsFeeds:
         self.feeds = feeds
         self.open_request = open_request or build_opener(_FeedRedirect()).open
         self.validators = {}
+        self.backoff = {}
+        self.failures = {}
+
+    def _defer(self, key, reason, now, delay):
+        deadline, _ = self.backoff.get(key, (0, ""))
+        self.backoff[key] = max(now + delay, deadline), reason
+
+    def _retry_later(self, feed, now):
+        failures = min(5, self.failures.get(feed, 0) + 1)
+        self.failures[feed] = failures
+        self._defer(feed, "unavailable", now, min(900, NEWS_POLL_SECONDS * 2 ** (failures - 1)))
 
     def collect(self, *, now, cancelled=lambda: False):
         stories, statuses = {}, {}
         for feed in self.feeds:
             if cancelled():
                 break
+            origin = urlsplit(feed.url).netloc
+            deadline, reason = max(self.backoff.get(feed.name, (0, "")),
+                                   self.backoff.get(origin, (0, "")))
+            if now < deadline:
+                statuses[feed.name] = "backoff_" + reason
+                continue
             headers = {
                 "User-Agent": "Spreadwerk/3 (public RSS; local paper research)",
                 "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml",
@@ -195,13 +214,24 @@ class NewsFeeds:
                         if response.headers.get(key)
                     }
                 statuses[feed.name] = "ok"
+                self.failures.pop(feed.name, None)
                 for story in parsed:
                     stories.setdefault(story.digest, story)
             except HTTPError as exc:
                 statuses[feed.name] = "unchanged" if exc.code == 304 else f"http_{exc.code}"
+                delay = retry_after_seconds(exc.headers.get("Retry-After") if exc.headers else None, now=now)
+                if exc.code in (429, 503):
+                    self._defer(origin, statuses[feed.name], now, max(delay or 0, NEWS_POLL_SECONDS))
+                elif exc.code in (401, 403, 404, 410):
+                    self._defer(feed.name, statuses[feed.name], now, max(delay or 0, 3600))
+                elif exc.code >= 500:
+                    self._retry_later(feed.name, now)
+                elif exc.code == 304:
+                    self.failures.pop(feed.name, None)
                 exc.close()
             except (OSError, ValueError, HTTPException, ElementTree.ParseError):
                 statuses[feed.name] = "unavailable"
+                self._retry_later(feed.name, now)
         return tuple(stories.values()), statuses
 
 

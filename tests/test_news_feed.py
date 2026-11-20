@@ -1,5 +1,6 @@
 from dataclasses import asdict
 from datetime import UTC, datetime
+from email.utils import formatdate
 from io import BytesIO
 import json
 from pathlib import Path
@@ -85,6 +86,30 @@ class NewsFeedTest(TestCase):
             self.assertTrue(SentimentCursor(market_sentiment((macro,), "BTC")).at(NOW - 45)[0] != macro.score)
             path.write_text(json.dumps([{**asdict(eth), "available": NOW + 1}]), encoding="utf-8")
             self.assertEqual(read_news_scores(path, now=NOW), ())
+
+    def test_http_retry_after_pauses_one_origin_and_leaves_others_available(self):
+        sibling = Feed("Other edition", "https://example.org/markets.xml")
+        independent = Feed("Independent", "https://example.net/crypto.xml")
+        calls = []
+
+        class Response(BytesIO):
+            headers = {}
+
+        def fetch(request, *, timeout):
+            calls.append(request.full_url)
+            if len(calls) == 1:
+                raise HTTPError(request.full_url, 429, "Too many requests",
+                                {"Retry-After": formatdate(NOW + 90, usegmt=True)}, None)
+            return Response(rss(("Bitcoin live", FRESH)))
+
+        feeds = NewsFeeds(feeds=(COIN, sibling, independent), open_request=fetch)
+        stories, statuses = feeds.collect(now=NOW)
+        self.assertEqual(statuses, {"Test": "http_429", "Other edition": "backoff_http_429", "Independent": "ok"})
+        self.assertEqual(len(stories), 1)
+        feeds.collect(now=NOW + 60)
+        self.assertEqual(calls.count(COIN.url), 1)
+        feeds.collect(now=NOW + 90)
+        self.assertEqual(calls.count(COIN.url), 2)
 
     def test_service_ingests_once_supplies_relevant_scores_and_can_pause(self):
         with TemporaryDirectory() as temp:

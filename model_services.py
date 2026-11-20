@@ -103,6 +103,7 @@ class ModelServices:
         self.live_proc = None
         self.train_proc = None
         self.sentiment_proc = None
+        self.basket_budget = 250.0
         self.live_thread = None
         self.train_thread = None
         self.sentiment_thread = None
@@ -125,6 +126,7 @@ class ModelServices:
         self._reaction_labels = self._read_reaction_labels()
         self._pending_reactions = self._read_pending_reactions()
         self._finbert_tune = self._read_finbert_tune_state()
+        self._invalid_reaction_count = None
         self.last_prices = {}
         self.price_seen = {}
         self._read_report()
@@ -179,8 +181,16 @@ class ModelServices:
             self._pending_reactions, labels = resolve_reactions(
                 self._pending_reactions, self._fresh_prices(now), now=now)
             if labels:
-                self._reaction_labels = (self._reaction_labels + labels)[-MAX_FINBERT_LABELS:]
+                start = self._reaction_count()
+                batch = [{**row, "reaction_seq": start + index} for index, row in enumerate(labels, 1)]
+                self._reaction_labels = (self._reaction_labels + batch)[-MAX_FINBERT_LABELS:]
             self._write_reaction_state()
+
+    def _reaction_count(self):
+        if not self._reaction_labels:
+            return 0
+        seq = self._reaction_labels[-1].get("reaction_seq")
+        return seq if type(seq) is int and seq >= len(self._reaction_labels) else len(self._reaction_labels)
 
     def _read_finbert_tune_state(self):
         try:
@@ -207,14 +217,25 @@ class ModelServices:
                     or self.news_busy):
                 return False
             threshold = self._finbert_tune["tuned"] + FINBERT_TUNE_MIN_NEW
-            if len(self._reaction_labels) < threshold:
+            count = self._reaction_count()
+            if count < threshold or count == self._invalid_reaction_count:
                 return False
             if time.time() - self._finbert_tune["attempt"] < FINBERT_TUNE_INTERVAL:
                 return False
             labels = list(self._reaction_labels)
-        self._finbert_tune["attempt"] = time.time()
-        self._write_finbert_tune_state()
-        return self.request_finbert_finetune(labels)
+        try:
+            started = self.request_finbert_finetune(labels, reaction_count=count)
+        except ValueError as exc:
+            with self.lock:
+                self._invalid_reaction_count = count
+                self.news_view["tune_waiting_reason"] = str(exc)
+            return False
+        if started:
+            with self.lock:
+                self.news_view.pop("tune_waiting_reason", None)
+                self._finbert_tune["attempt"] = time.time()
+                self._write_finbert_tune_state()
+        return started
 
     def _read_json(self, filename):
         try:
@@ -450,6 +471,8 @@ class ModelServices:
                 return
         try:
             args = ["strategy_lab.py", "--output", self.output, "--data-dir", self.data_dir, "--scope", scope]
+            if scope == "full_history":
+                args.extend(("--basket-budget", self.basket_budget))
             if all_models:
                 args.append("--all-models")
             if live_quotes:
@@ -578,6 +601,8 @@ class ModelServices:
                 "active_scores": sum(0 <= now - item.available <= MAX_NEWS_AGE for item in self.news_scores)
                 if not paused else 0,
                 "labels": len(self._reaction_labels),
+                "labels_total": self._reaction_count(),
+                "next_tune_labels": self._finbert_tune.get("tuned", 0) + FINBERT_TUNE_MIN_NEW,
                 "finetuned": self._finbert_tune.get("tuned", 0)}
 
     def set_news_paused(self, paused):
@@ -727,7 +752,7 @@ class ModelServices:
             self._terminate(self.sentiment_proc)
             self.sentiment_proc = None
 
-    def request_finbert_finetune(self, items):
+    def request_finbert_finetune(self, items, *, reaction_count=None):
         """Validate a labeled corpus and launch FinBERT CPU fine-tuning in a staging-cleaned worker."""
         validated, summary = validate_finbert_corpus(items)
         with self.lock:
@@ -735,12 +760,13 @@ class ModelServices:
                 return False
             self.sentiment = {"status": "running", "mode": "fine_tune", **summary}
             self.sentiment_thread = Thread(
-                target=self._finbert_finetune, args=(validated,), daemon=True, name="ml-finbert-finetune",
+                target=self._finbert_finetune, args=(validated, reaction_count), daemon=True,
+                name="ml-finbert-finetune",
             )
             self.sentiment_thread.start()
             return True
 
-    def _finbert_finetune(self, items):
+    def _finbert_finetune(self, items, reaction_count=None):
         """Fine-tune from a private temp corpus; no archive-staging lock is needed."""
         self.output.mkdir(parents=True, exist_ok=True)
         finetune_dir = self.output / "finbert-local"
@@ -749,31 +775,45 @@ class ModelServices:
         try:
             with tempfile.TemporaryDirectory(prefix="finbert-corpus-", dir=self.output) as folder:
                 temp_jsonl = Path(folder) / "labels.jsonl"
+                candidate = Path(folder) / "model"
                 temp_jsonl.write_text(
                     "\n".join(json.dumps(item, ensure_ascii=False) for item in items) + "\n",
                     encoding="utf-8",
                 )
                 cleanup = {"created": 1, "deleted": 0, "remaining": 0, "verified": False}
                 with (self.output / "finbert-finetune.log").open("w", encoding="utf-8") as log:
+                    baseline = ("--model", finetune_dir) if reaction_count is not None and (
+                        finetune_dir / "validation.json").is_file() else ()
                     child = self._spawn(
                         "sentiment_proc", "sentiment_worker.py", "--fine-tune",
-                        "--input", temp_jsonl, "--output", finetune_dir,
+                        "--input", temp_jsonl, "--output", candidate, *baseline,
                         stdout=PIPE, stderr=log,
                     )
                     if child is None:
                         raise RuntimeError("FinBERT worker konnte nicht gestartet werden.")
                     output, _ = child.communicate(timeout=600)
+                if child.returncode != 0:
+                    raise ValueError("FinBERT fine-tuning failed")
+                manifest = json.loads(output)
+                promoted = reaction_count is None or manifest.get("beats_baselines") is True
+                if promoted:
+                    previous = Path(folder) / "previous"
+                    if finetune_dir.exists():
+                        finetune_dir.replace(previous)
+                    try:
+                        candidate.replace(finetune_dir)
+                    except OSError:
+                        if previous.exists():
+                            previous.replace(finetune_dir)
+                        raise
             cleanup.update(deleted=1, verified=not Path(folder).exists())
-            if child.returncode != 0:
-                raise ValueError("FinBERT fine-tuning failed")
-            manifest = json.loads(output)
             with self.lock:
-                self._finbert_tune = {"tuned": len(self._reaction_labels),
-                                      "attempt": self._finbert_tune.get("attempt", time.time())}
-                self._write_finbert_tune_state()
+                if reaction_count is not None:
+                    self._finbert_tune["tuned"] = reaction_count
+                    self._write_finbert_tune_state()
                 self.sentiment = {
                     "status": "complete", "mode": "fine_tune",
-                    "manifest": manifest, "cleanup": cleanup,
+                    "manifest": {**manifest, "promoted": promoted}, "cleanup": cleanup,
                 }
         except (OSError, ValueError, RuntimeError, TimeoutExpired):
             with self.lock:

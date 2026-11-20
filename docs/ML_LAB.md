@@ -15,7 +15,9 @@ Spreadwerk kombiniert eine schnelle Kurs-Pipeline für Spielgeld mit einem einhe
 
 Kraken steuert pro gültigem EUR-Paar die jüngste öffentliche Tageshistorie bei. Kraken dokumentiert ein Fenster von bis zu 720 Einträgen. Anhand des Zeitstempels schließt Spreadwerk offene Kerzen aus. Das mehrteilige Kraken-Vollarchiv bleibt separat. [Kraken OHLC](https://docs.kraken.com/api-reference/market-data/get-ohlc-data)
 
-Die Live-Schattenschicht sammelt getrennte Sekundenmerkmale für BTC, ETH und SOL aus Binance. Historische Tagesmodelle und Live-Sekundenmodelle sind getrennt. FinBERT verarbeitet öffentliche Feeds von CoinDesk, Cointelegraph und der Federal Reserve mit den vorhandenen lokalen Modellgewichten. Ein Score kann frühestens nach seiner tatsächlichen lokalen Bewertung als Merkmal dienen. Historische Nachrichten vor diesem Zeitpunkt bleiben ohne Score. Fine-Tuning benötigt weiterhin einen eigenen beschrifteten Korpus. [FinBERT](https://huggingface.co/ProsusAI/finbert)
+Die Live-Schattenschicht sammelt getrennte Sekundenmerkmale für BTC, ETH und SOL aus Binance. FinBERT verarbeitet öffentliche Feeds von CoinDesk, Cointelegraph, Reuters über Google News, der Federal Reserve und der EZB. Ein Score fließt ab seiner tatsächlichen lokalen Bewertung als Merkmal in das Schattenmodell und geeignete historische Trainingsfenster ein. [FinBERT](https://huggingface.co/ProsusAI/finbert) · [EZB-Feeds](https://www.ecb.europa.eu/home/html/rss.en.html)
+
+Der RSS-Worker sendet einen eigenen User-Agent und verwendet ETag und Last-Modified. Bei HTTP 429 oder 503 wartet die betroffene Herkunft entsprechend `Retry-After`, mindestens bis zum nächsten regulären Abfragezeitpunkt. Andere Quellen liefern weiter. Bei dauerhafter Zugriffsverweigerung erhält die Quelle eine längere Abrufpause. Der KI-Router übernimmt `Retry-After` auch für konfigurierte Provider und kann auf andere freigegebene Profile ausweichen. [HTTP 429](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-429/)
 
 Im Abschnitt **KI-Modelllabor · Einklick-Training & Strategieprüfung** (`#strategy`) stehen drei Trainingsumfänge bereit:
 
@@ -58,9 +60,11 @@ In jedem Prüffenster wird `FeatureGuard(threshold=3.5)` ([model_features.py](..
 ### 4. Orderbuch-Mikrostruktur (Tardis 1m & 1s Echtzeit-Schattenmodell)
 
 - **Historisch (1m)**: `orderbook_lab.py` aggregiert ein öffentliches Tardis-Tagesarchiv (`BTCEUR`, `Binance Spot`) zu lückenlosen Minutenbalken (`spread_bps`, `book_imbalance`, Quote-Anzahl als Aktivitätsmaß) und löscht das komprimierte Roharchiv nachweislich vor dem Training ([Details](ORDERBOOK_LAB.md)).
-- **Live (1s-Schattenmodus)**: `model_live.py` beobachtet jede Sekunde aktuelle Orderbücher im Arbeitsspeicher (inkl. `multi_venue_quotes`-Zähler), bildet Labels erst nach 12 Sekunden (`HORIZON = 12`), schützt Live-Signale mit `FeatureGuard` (`di_blocked`) und trainiert ab 180 gültigen Beispielen in kleinen Chargen. Die Ausgaben bleiben reine Forschungssignale im Schattenmodus.
+- **Live (1s-Schattenmodus)**. `model_live.py` verarbeitet frische Sekunden-Orderbücher. Der Standardhorizont beträgt 300 Sekunden. Kurslücken setzen das laufende Merkmals- und Label-Fenster zurück. Die Zeittrennung des Tests berücksichtigt den vollen Label-Horizont. `FeatureGuard` und Regimefilter prüfen die Forschungssignale.
 
 ### 5. FinBERT (`ProsusAI/finbert` · 440 MB CPU)
+
+`ModelServices` versucht automatisches Fine-Tuning bei mindestens 30 neu gelabelten 30-Minuten-Kursreaktionen und hält zwischen gestarteten Läufen mindestens sechs Stunden Abstand. Bei zu wenigen unterschiedlichen Schlagzeilen oder Trainingsklassen sammelt der Dienst weitere Daten. Der automatische Wechsel auf ein neues Modell setzt mindestens zwölf chronologisch spätere Prüfmuster in mehreren Klassen voraus. Der Kandidat muss das ursprüngliche FinBERT, die häufigste Trainingsklasse und gegebenenfalls das aktive lokale Modell im selben Prüffenster schlagen. Bei vorhandenem früherem Prüffenster verlangt der Modellwechsel spätere, disjunkte Prüfdaten.
 
 `sentiment_worker.py` bewertet englische Finanzschlagzeilen lokal auf der CPU. Das Live-Modell gewichtet verfügbare Scores mit einer Stunde Halbwertszeit. Eigene Archive mit `text`, `published_at`, `available_at` und optional `label` (`positive`, `neutral`, `negative`) lassen sich zeitlich getrennt nachjustieren:
 

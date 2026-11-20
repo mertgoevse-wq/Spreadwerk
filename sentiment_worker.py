@@ -1,5 +1,6 @@
 """Run FinBERT on the CPU in a separate process. Outputs contain scores, never text."""
 import argparse
+from collections import Counter
 from datetime import UTC, datetime
 import json
 from math import isfinite
@@ -96,7 +97,7 @@ def batch_score(engine, items):
         yield from scores(engine, items[index:index + 8])
 
 
-def fine_tune(source, output):
+def fine_tune(source, output, incumbent=None):
     torch, tokenizer, model = load(frozen=False)
     seen = set()
     label_ids = {name.lower(): int(idx) for idx, name in model.config.id2label.items()}
@@ -118,6 +119,23 @@ def fine_tune(source, output):
     test = [row for row in points if row[0] >= start]
     if len(train) < 20 or len(test) < 6 or len(set(row[2] for row in train)) < 2:
         raise ValueError("Trainings- und Prüfgruppe brauchen getrennte Zeiten und mehrere Trainingsklassen.")
+    held_out = [{"text": row[1]} for row in test]
+    model.eval()
+    baseline = list(batch_score((torch, tokenizer, model), held_out))
+    base_correct = sum(label_ids[item["label"]] == row[2] for item, row in zip(baseline, test))
+    common_class = Counter(row[2] for row in train).most_common(1)[0][0]
+    majority_correct = sum(row[2] == common_class for row in test)
+    incumbent_correct = None
+    prior_test_end = None
+    if incumbent is not None:
+        existing = json.loads((incumbent / "validation.json").read_text(encoding="utf-8"))
+        if existing.get("test_through"):
+            prior_test_end = timestamp(existing["test_through"])
+        engine = load(incumbent, local_only=True)
+        incumbent_predictions = list(batch_score(engine, held_out))
+        incumbent_correct = sum(label_ids[item["label"]] == row[2]
+                                for item, row in zip(incumbent_predictions, test))
+        del engine
     torch.manual_seed(41)
     for parameter in model.bert.parameters():
         parameter.requires_grad = False
@@ -133,13 +151,19 @@ def fine_tune(source, output):
         loss.backward()
         optimizer.step()
     model.eval()
-    pred = list(batch_score((torch, tokenizer, model), [{"text": row[1]} for row in test]))
+    pred = list(batch_score((torch, tokenizer, model), held_out))
     correct = sum(label_ids[item["label"]] == row[2] for item, row in zip(pred, test))
     output.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(output)
     tokenizer.save_pretrained(output)
     manifest = {"train": len(train), "test": len(test), "test_from": datetime.fromtimestamp(start, UTC).isoformat(),
-                "time_split_accuracy": correct / len(test), "base": MODEL, "revision": REVISION}
+                "test_through": datetime.fromtimestamp(test[-1][0], UTC).isoformat(),
+                "time_split_accuracy": correct / len(test), "base": MODEL, "revision": REVISION,
+                "base_accuracy": base_correct / len(test), "majority_accuracy": majority_correct / len(test),
+                "incumbent_accuracy": incumbent_correct / len(test) if incumbent_correct is not None else None,
+                "beats_baselines": len(test) >= 12 and len({row[2] for row in test}) > 1
+                and (prior_test_end is None or start > prior_test_end)
+                and correct > max(base_correct, majority_correct, incumbent_correct or 0)}
     (output / "validation.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest
 
@@ -174,7 +198,7 @@ def main():
     if args.fine_tune:
         if not args.input or not args.output:
             parser.error("--fine-tune benötigt --input und --output")
-        print(json.dumps(fine_tune(args.input, args.output)))
+        print(json.dumps(fine_tune(args.input, args.output, incumbent=args.model)))
         return
     began = time.perf_counter()
     engine = load(args.model)

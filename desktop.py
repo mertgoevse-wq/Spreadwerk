@@ -46,11 +46,11 @@ class WindowHandler(Handler):
 def is_running_spreadwerk(port: int) -> bool:
     connection = HTTPConnection(HOST, port, timeout=0.75)
     try:
-        connection.request("GET", "/api/state")
+        connection.request("GET", "/api/health")
         response = connection.getresponse()
         if response.status != 200 or response.headers.get_content_type() != "application/json":
             return False
-        state = json.loads(response.read(4 * 1024 * 1024))
+        state = json.loads(response.read(1024))
         return isinstance(state, dict) and state.get("app") == "spreadwerk" and state.get("mode") == "PAPER_ONLY"
     except (HTTPException, OSError, ValueError):
         return False

@@ -1,6 +1,8 @@
 """Own and audit the lifetime of downloaded historical archives."""
 
 from contextlib import contextmanager
+from hashlib import sha256
+import os
 from pathlib import Path
 import re
 import stat
@@ -69,7 +71,16 @@ def _retry(operation):
 class ArchiveStaging:
     def __init__(self, base: Path):
         self.base = base / ".research-staging"
-        self.directory = self.base / f"run-{uuid4().hex}"
+        self.archive_base = self.base
+        external = os.environ.get("SPREADWERK_ARCHIVE_DIR")
+        if external:
+            root = Path(external).expanduser()
+            if not root.is_absolute() or not root.is_dir():
+                raise RuntimeError("SPREADWERK_ARCHIVE_DIR muss ein vorhandener absoluter Ordner sein.")
+            workspace = os.path.normcase(str(base.resolve()))
+            key = sha256(workspace.encode("utf-8")).hexdigest()[:24]
+            self.archive_base = root / f"spreadwerk-staging-{key}"
+        self.directory = self.archive_base / f"run-{uuid4().hex}"
         self.created = 0
         self.deleted = 0
         self.recovered = 0
@@ -91,9 +102,16 @@ class ArchiveStaging:
         if _link(lock_path):
             raise RuntimeError("Die Trainings-Sperrdatei darf keine Verknüpfung sein.")
         with _exclusive(lock_path):
-            for candidate in self.base.iterdir():
-                if _RUN.fullmatch(candidate.name) and not _link(candidate) and candidate.is_dir():
-                    self._recover(candidate)
+            if self.archive_base != self.base:
+                if _link(self.archive_base):
+                    raise RuntimeError("Der externe Trainings-Zwischenordner darf keine Verknüpfung sein.")
+                if create:
+                    self.archive_base.mkdir(exist_ok=True)
+            for folder in dict.fromkeys((self.base, self.archive_base)):
+                if folder.is_dir():
+                    for candidate in folder.iterdir():
+                        if _RUN.fullmatch(candidate.name) and not _link(candidate) and candidate.is_dir():
+                            self._recover(candidate)
             yield
 
     def recover(self):

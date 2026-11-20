@@ -59,6 +59,8 @@ class PaperLiveTest(unittest.TestCase):
         self.assertEqual(snap["position_count"], 1)
         self.assertEqual(snap["cash_by_quote"]["USDT"], 0)
         self.assertEqual(snap["tickets"][0]["side"], "BUY")
+        self.assertAlmostEqual(snap["tickets"][0]["price_quote"], 100.1)
+        self.assertAlmostEqual(snap["positions"][0]["price_quote"], 99.9)
         self.assertIn("equity_eur", snap)
 
     def test_unpriced_tick_changes_nothing(self):

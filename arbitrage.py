@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from itertools import permutations
 from math import gcd, isfinite, lcm
 from pathlib import Path
+from time import time
 
 ZERO = Decimal(0)
 ONE = Decimal(1)
@@ -91,7 +92,7 @@ class PaperArbitrage:
     """Caller serializes access. SQLite commits inventory changes and the fill together."""
 
     def __init__(self, path: Path, fee_bps, *, seed_symbol="BTC", seed_venue="Coinbase",
-                 slippage_bps=5, min_net_bps=10):
+                 slippage_bps=5, min_net_bps=10, capital_eur=INITIAL):
         self.path = Path(path)
         self.fees = {venue: Decimal(str(rate)) / BPS for venue, rate in fee_bps.items()}
         self.slippage = Decimal(str(slippage_bps)) / BPS
@@ -109,22 +110,41 @@ class PaperArbitrage:
         self.previous = {}
         self.quotes = {}
         self.last_history = 0.0
+        target = Decimal(str(capital_eur))
+        if not target.is_finite() or target < INITIAL:
+            raise ValueError("Spielgeld mindestens 25 EUR erforderlich")
         seed_balances = {name: {"cash": str(INITIAL / len(self.fees)), "assets": {}}
                          for name in self.fees}
         with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS paper_state "
                        "(id INTEGER PRIMARY KEY CHECK (id=1), balances TEXT, seeded INTEGER)")
             db.execute("CREATE TABLE IF NOT EXISTS paper_fills "
                        "(id INTEGER PRIMARY KEY, ts REAL, payload TEXT, net_eur REAL)")
             db.execute("CREATE TABLE IF NOT EXISTS paper_equity "
                        "(ts INTEGER PRIMARY KEY, equity_eur REAL)")
+            db.execute("CREATE TABLE IF NOT EXISTS paper_funding "
+                       "(id INTEGER PRIMARY KEY, ts REAL NOT NULL, amount_eur TEXT NOT NULL)")
             db.execute("INSERT OR IGNORE INTO paper_state VALUES (1, ?, 0)",
                        (json.dumps(seed_balances),))
             balances, seeded = db.execute(
                 "SELECT balances, seeded FROM paper_state WHERE id=1").fetchone()
-        self.balances = self._decode_balances(balances)
-        if self.balances.keys() != self.fees.keys():
-            raise ValueError("Gespeicherte Paper-Börsen stimmen nicht mit der Konfiguration überein")
+            self.balances = self._decode_balances(balances)
+            if self.balances.keys() != self.fees.keys():
+                raise ValueError("Gespeicherte Paper-Börsen stimmen nicht mit der Konfiguration überein")
+            self.funding = [(ts, Decimal(amount)) for ts, amount in db.execute(
+                "SELECT ts, amount_eur FROM paper_funding ORDER BY ts, id")]
+            self.capital = INITIAL + sum(amount for _, amount in self.funding)
+            if target > self.capital:
+                for row in self.balances.values():
+                    row["cash"] += (target - self.capital) / len(self.fees)
+                ts = time()
+                db.execute("UPDATE paper_state SET balances=? WHERE id=1",
+                           (json.dumps(self.balances, default=str),))
+                db.execute("INSERT INTO paper_funding(ts, amount_eur) VALUES (?, ?)",
+                           (ts, str(target - self.capital)))
+                self.funding.append((ts, target - self.capital))
+                self.capital = target
         self.seeded = bool(seeded)
 
     @staticmethod
@@ -386,11 +406,15 @@ class PaperArbitrage:
             history = [dict(ts=ts, equity_eur=equity) for ts, equity in reversed(db.execute(
                 "SELECT ts, equity_eur FROM paper_equity ORDER BY ts DESC LIMIT 360").fetchall())]
         equity = self._equity()
-        max_dd_eur, max_dd_pct = self._drawdown(history, equity)
+        contributions = float(self.capital - INITIAL)
+        adjusted = [{"equity_eur": row["equity_eur"] - sum(
+            float(amount) for ts, amount in self.funding if int(ts) <= row["ts"]
+        )} for row in history]
+        max_dd_eur, max_dd_pct = self._drawdown(adjusted, equity - contributions if equity is not None else None)
         blocked_by_cost_count = sum(1 for item in self.opportunities
                                     if item.get("reason") == "Gebühren und Puffer")
-        return dict(initial_eur=float(INITIAL), equity_eur=equity, realized_eur=realized,
-                    pnl_eur=equity - float(INITIAL) if equity is not None else None,
+        return dict(initial_eur=float(self.capital), equity_eur=equity, realized_eur=realized,
+                    pnl_eur=equity - float(self.capital) if equity is not None else None,
                     cash_eur=float(sum(row["cash"] for row in self.balances.values())),
                     trade_count=count, seeded=self.seeded, seed_symbol=self.seed_symbol,
                     seed_venue=self.seed_venue, history=history, trades=trades,

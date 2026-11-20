@@ -1,14 +1,86 @@
 {
- "generated_at": "2026-11-19T23:11:50+00:00",
+ "generated_at": "2026-11-20T13:29:40+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 93,
-  "imports": 153,
-  "endpoints": 33,
-  "tests": 41,
-  "docs": 16
+  "modules": 126,
+  "imports": 199,
+  "endpoints": 37,
+  "tests": 49,
+  "docs": 17
  },
  "nodes": [
+  {
+   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/edit_app.py",
+   "kind": "module",
+   "lines": 38,
+   "functions": [],
+   "classes": [],
+   "imports": [],
+   "error": "syntax"
+  },
+  {
+   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/edit_cfg2.py",
+   "kind": "module",
+   "lines": 18,
+   "functions": [],
+   "classes": [],
+   "imports": [],
+   "error": "syntax"
+  },
+  {
+   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/edit_config.py",
+   "kind": "module",
+   "lines": 42,
+   "functions": [],
+   "classes": [],
+   "imports": [],
+   "error": "syntax"
+  },
+  {
+   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/edit_readme.py",
+   "kind": "module",
+   "lines": 23,
+   "functions": [],
+   "classes": [],
+   "imports": [],
+   "error": "syntax"
+  },
+  {
+   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/edit_registry.py",
+   "kind": "module",
+   "lines": 35,
+   "functions": [],
+   "classes": [],
+   "imports": [],
+   "error": "syntax"
+  },
+  {
+   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/edit_tool.py",
+   "kind": "module",
+   "lines": 48,
+   "functions": [],
+   "classes": [],
+   "imports": [],
+   "error": "syntax"
+  },
+  {
+   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/fix_test.py",
+   "kind": "module",
+   "lines": 27,
+   "functions": [],
+   "classes": [],
+   "imports": [],
+   "error": "syntax"
+  },
+  {
+   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/respan_probe.py",
+   "kind": "module",
+   "lines": 40,
+   "functions": [],
+   "classes": [],
+   "imports": [],
+   "error": "syntax"
+  },
   {
    "id": "allocator.py",
    "kind": "module",
@@ -33,7 +105,7 @@
   {
    "id": "app.py",
    "kind": "module",
-   "lines": 1674,
+   "lines": 1777,
    "functions": [
     "numeric",
     "ai_config",
@@ -79,10 +151,12 @@
     "autopilot",
     "openclaw_bridge",
     "openclaw_mcp",
+    "respan_bridge",
     "live_gate",
     "market",
     "model_advisor",
     "model_services",
+    "paper_live",
     "provider_registry",
     "providers",
     "qualification",
@@ -92,7 +166,7 @@
   {
    "id": "arbitrage.py",
    "kind": "module",
-   "lines": 403,
+   "lines": 427,
    "functions": [
     "common_step",
     "down"
@@ -111,13 +185,14 @@
     "decimal",
     "itertools",
     "math",
-    "pathlib"
+    "pathlib",
+    "time"
    ]
   },
   {
    "id": "archive_training.py",
    "kind": "module",
-   "lines": 113,
+   "lines": 124,
    "functions": [
     "_kraken_request",
     "_kraken_plans",
@@ -141,7 +216,7 @@
   {
    "id": "autopilot.py",
    "kind": "module",
-   "lines": 792,
+   "lines": 813,
    "functions": [
     "_read_json",
     "_report_fresh"
@@ -190,7 +265,7 @@
   {
    "id": "bot_network.py",
    "kind": "module",
-   "lines": 95,
+   "lines": 132,
    "functions": [],
    "classes": [
     "Council"
@@ -309,6 +384,20 @@
    ]
   },
   {
+   "id": "http_retry.py",
+   "kind": "module",
+   "lines": 20,
+   "functions": [
+    "retry_after_seconds"
+   ],
+   "classes": [],
+   "imports": [
+    "email.utils",
+    "math",
+    "time"
+   ]
+  },
+  {
    "id": "jobs.py",
    "kind": "module",
    "lines": 424,
@@ -372,6 +461,40 @@
     "pathlib",
     "tempfile",
     "threading"
+   ]
+  },
+  {
+   "id": "local_ai.py",
+   "kind": "module",
+   "lines": 276,
+   "functions": [
+    "base_url",
+    "executable",
+    "_request",
+    "running",
+    "ensure_running",
+    "models",
+    "loaded",
+    "pull",
+    "recommend_model",
+    "chat_json",
+    "_text",
+    "validate_plan"
+   ],
+   "classes": [
+    "LocalAIError",
+    "LocalCoordinator"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "os",
+    "shutil",
+    "socket",
+    "subprocess",
+    "time",
+    "urllib.error",
+    "urllib.request"
    ]
   },
   {
@@ -628,7 +751,7 @@
   {
    "id": "model_portfolio.py",
    "kind": "module",
-   "lines": 107,
+   "lines": 121,
    "functions": [
     "replay"
    ],
@@ -645,7 +768,7 @@
   {
    "id": "model_services.py",
    "kind": "module",
-   "lines": 777,
+   "lines": 849,
    "functions": [
     "ml_python",
     "_parse_iso_ts",
@@ -657,6 +780,7 @@
    "imports": [
     "inspect",
     "json",
+    "logging",
     "os",
     "collections",
     "contextlib",
@@ -677,9 +801,26 @@
    ]
   },
   {
+   "id": "multi_quote_live.py",
+   "kind": "module",
+   "lines": 164,
+   "functions": [
+    "_price"
+   ],
+   "classes": [
+    "LiveMultiQuote"
+   ],
+   "imports": [
+    "__future__",
+    "math",
+    "time",
+    "multi_quote_paper"
+   ]
+  },
+  {
    "id": "multi_quote_paper.py",
    "kind": "module",
-   "lines": 186,
+   "lines": 190,
    "functions": [
     "_positive",
     "split_budget"
@@ -698,7 +839,7 @@
   {
    "id": "news_feed.py",
    "kind": "module",
-   "lines": 264,
+   "lines": 294,
    "functions": [
     "_plain_text",
     "_published",
@@ -733,6 +874,7 @@
     "urllib.parse",
     "urllib.request",
     "xml.etree",
+    "http_retry",
     "model_features"
    ]
   },
@@ -815,6 +957,32 @@
    ]
   },
   {
+   "id": "openclaw_runtime.py",
+   "kind": "module",
+   "lines": 146,
+   "functions": [
+    "executable",
+    "_capture",
+    "version",
+    "gateway_status",
+    "_get",
+    "bridge_models",
+    "bridge_chat",
+    "status"
+   ],
+   "classes": [
+    "OpenClawError"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "shutil",
+    "subprocess",
+    "urllib.error",
+    "urllib.request"
+   ]
+  },
+  {
    "id": "orderbook_lab.py",
    "kind": "module",
    "lines": 130,
@@ -841,6 +1009,25 @@
    ]
   },
   {
+   "id": "pairs.py",
+   "kind": "module",
+   "lines": 123,
+   "functions": [
+    "_series",
+    "ols",
+    "adf_tstat",
+    "engle_granger",
+    "cointegrated_pair_signals",
+    "half_life_bars"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "math",
+    "strategies"
+   ]
+  },
+  {
    "id": "paper_fixture.py",
    "kind": "module",
    "lines": 85,
@@ -860,9 +1047,33 @@
    ]
   },
   {
+   "id": "paper_live.py",
+   "kind": "module",
+   "lines": 215,
+   "functions": [
+    "prices_from_quotes",
+    "sides_from_quotes",
+    "quote_of",
+    "split_market"
+   ],
+   "classes": [
+    "PaperLive"
+   ],
+   "imports": [
+    "__future__",
+    "threading",
+    "math",
+    "time",
+    "local_ai",
+    "market",
+    "multi_quote_live",
+    "multi_quote_paper"
+   ]
+  },
+  {
    "id": "provider_registry.py",
    "kind": "module",
-   "lines": 561,
+   "lines": 569,
    "functions": [
     "_dpapi",
     "_profile_entropy",
@@ -889,13 +1100,14 @@
     "time",
     "urllib.parse",
     "uuid",
-    "providers"
+    "providers",
+    "respan_bridge"
    ]
   },
   {
    "id": "providers.py",
    "kind": "module",
-   "lines": 250,
+   "lines": 282,
    "functions": [
     "_loopback",
     "validate_base_url",
@@ -919,7 +1131,8 @@
     "time",
     "urllib.error",
     "urllib.parse",
-    "urllib.request"
+    "urllib.request",
+    "http_retry"
    ]
   },
   {
@@ -1033,7 +1246,7 @@
   {
    "id": "research_staging.py",
    "kind": "module",
-   "lines": 182,
+   "lines": 200,
    "functions": [
     "check_cancel",
     "_link",
@@ -1046,6 +1259,8 @@
    ],
    "imports": [
     "contextlib",
+    "hashlib",
+    "os",
     "pathlib",
     "re",
     "stat",
@@ -1056,9 +1271,31 @@
    ]
   },
   {
+   "id": "respan_bridge.py",
+   "kind": "module",
+   "lines": 125,
+   "functions": [
+    "_section",
+    "_port",
+    "base_url",
+    "_config_path",
+    "unavailable_reason",
+    "start"
+   ],
+   "classes": [
+    "Bridge"
+   ],
+   "imports": [
+    "__future__",
+    "logging",
+    "os",
+    "pathlib"
+   ]
+  },
+  {
    "id": "router.py",
    "kind": "module",
-   "lines": 294,
+   "lines": 302,
    "functions": [
     "_is_local",
     "_extract_json"
@@ -1085,7 +1322,7 @@
   {
    "id": "sentiment_worker.py",
    "kind": "module",
-   "lines": 200,
+   "lines": 224,
    "functions": [
     "timestamp",
     "read_scores",
@@ -1100,6 +1337,7 @@
    "classes": [],
    "imports": [
     "argparse",
+    "collections",
     "datetime",
     "json",
     "math",
@@ -1112,7 +1350,7 @@
   {
    "id": "strategies.py",
    "kind": "module",
-   "lines": 277,
+   "lines": 286,
    "functions": [
     "_mean",
     "_zscore",
@@ -1123,6 +1361,7 @@
     "spread_regime_signals",
     "rsi_signals",
     "bollinger_signals",
+    "rsi_trend_signals",
     "_ema",
     "macd_signals",
     "pair_signals",
@@ -1142,9 +1381,24 @@
    ]
   },
   {
+   "id": "strategy_bars.py",
+   "kind": "module",
+   "lines": 77,
+   "functions": [
+    "_finite",
+    "cusum_filter",
+    "dollar_bars"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "math"
+   ]
+  },
+  {
    "id": "strategy_lab.py",
    "kind": "module",
-   "lines": 719,
+   "lines": 741,
    "functions": [
     "iso",
     "folds",
@@ -1298,7 +1552,7 @@
   {
    "id": "tests/test_api_autopilot.py",
    "kind": "module",
-   "lines": 423,
+   "lines": 422,
    "functions": [],
    "classes": [
     "AutopilotApiTests"
@@ -1343,7 +1597,7 @@
   {
    "id": "tests/test_arbitrage.py",
    "kind": "module",
-   "lines": 124,
+   "lines": 136,
    "functions": [
     "frame"
    ],
@@ -1360,13 +1614,14 @@
   {
    "id": "tests/test_archive_training.py",
    "kind": "module",
-   "lines": 28,
+   "lines": 46,
    "functions": [],
    "classes": [
     "ArchiveTrainingTests"
    ],
    "imports": [
     "datetime",
+    "types",
     "unittest",
     "unittest.mock",
     "archive_training"
@@ -1375,7 +1630,7 @@
   {
    "id": "tests/test_autopilot.py",
    "kind": "module",
-   "lines": 281,
+   "lines": 290,
    "functions": [],
    "classes": [
     "FakeModels",
@@ -1447,6 +1702,24 @@
    "classes": [
     "FakeRouter",
     "CouncilTest"
+   ],
+   "imports": [
+    "json",
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "bot_network"
+   ]
+  },
+  {
+   "id": "tests/test_bot_network_coordinator.py",
+   "kind": "module",
+   "lines": 74,
+   "functions": [],
+   "classes": [
+    "FakeRouter",
+    "FakeCoordinator",
+    "CoordinatorCouncilTest"
    ],
    "imports": [
     "json",
@@ -1531,7 +1804,7 @@
   {
    "id": "tests/test_finbert_auto.py",
    "kind": "module",
-   "lines": 75,
+   "lines": 100,
    "functions": [],
    "classes": [
     "FinBertAutoTests",
@@ -1539,8 +1812,10 @@
    ],
    "imports": [
     "tempfile",
+    "json",
     "unittest",
     "pathlib",
+    "types",
     "unittest.mock",
     "model_services",
     "news_feed",
@@ -1568,10 +1843,13 @@
   {
    "id": "tests/test_history_completion.py",
    "kind": "module",
-   "lines": 51,
+   "lines": 79,
    "functions": [],
    "classes": [
     "_Child",
+    "_EmptyPipe",
+    "_EmptyChild",
+    "HistoryFailureTests",
     "HistoryCompletionTests"
    ],
    "imports": [
@@ -1616,6 +1894,19 @@
     "tempfile",
     "unittest",
     "lifecycle"
+   ]
+  },
+  {
+   "id": "tests/test_local_ai.py",
+   "kind": "module",
+   "lines": 43,
+   "functions": [],
+   "classes": [
+    "LocalAITest"
+   ],
+   "imports": [
+    "unittest",
+    "local_ai"
    ]
   },
   {
@@ -1689,7 +1980,7 @@
   {
    "id": "tests/test_model_lab.py",
    "kind": "module",
-   "lines": 812,
+   "lines": 813,
    "functions": [
     "series",
     "daily_bars"
@@ -1722,6 +2013,22 @@
    ]
   },
   {
+   "id": "tests/test_multi_quote_live.py",
+   "kind": "module",
+   "lines": 60,
+   "functions": [],
+   "classes": [
+    "LiveMultiQuoteTest"
+   ],
+   "imports": [
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "multi_quote_live",
+    "multi_quote_paper"
+   ]
+  },
+  {
    "id": "tests/test_multi_quote_paper.py",
    "kind": "module",
    "lines": 60,
@@ -1739,7 +2046,7 @@
   {
    "id": "tests/test_news_feed.py",
    "kind": "module",
-   "lines": 116,
+   "lines": 141,
    "functions": [
     "rss"
    ],
@@ -1749,6 +2056,7 @@
    "imports": [
     "dataclasses",
     "datetime",
+    "email.utils",
     "io",
     "json",
     "pathlib",
@@ -1853,6 +2161,24 @@
    ]
   },
   {
+   "id": "tests/test_pairs.py",
+   "kind": "module",
+   "lines": 72,
+   "functions": [
+    "_bars",
+    "_uniform",
+    "_random_walk"
+   ],
+   "classes": [
+    "CointegrationTest"
+   ],
+   "imports": [
+    "math",
+    "unittest",
+    "pairs"
+   ]
+  },
+  {
    "id": "tests/test_paper_fixture.py",
    "kind": "module",
    "lines": 17,
@@ -1863,6 +2189,24 @@
    "imports": [
     "unittest",
     "paper_fixture"
+   ]
+  },
+  {
+   "id": "tests/test_paper_live.py",
+   "kind": "module",
+   "lines": 82,
+   "functions": [
+    "quotes"
+   ],
+   "classes": [
+    "QuoteParsingTest",
+    "PaperLiveTest"
+   ],
+   "imports": [
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "paper_live"
    ]
   },
   {
@@ -1891,7 +2235,7 @@
   {
    "id": "tests/test_providers.py",
    "kind": "module",
-   "lines": 154,
+   "lines": 159,
    "functions": [],
    "classes": [
     "Handler",
@@ -1943,7 +2287,7 @@
   {
    "id": "tests/test_research.py",
    "kind": "module",
-   "lines": 203,
+   "lines": 219,
    "functions": [
     "quote_archive",
     "opener",
@@ -1958,19 +2302,48 @@
     "io",
     "json",
     "datetime",
+    "os",
     "pathlib",
     "tempfile",
     "threading",
     "unittest",
     "unittest.mock",
     "urllib.error",
-    "research"
+    "research",
+    "research_staging"
+   ]
+  },
+  {
+   "id": "tests/test_respan_bridge.py",
+   "kind": "module",
+   "lines": 218,
+   "functions": [],
+   "classes": [
+    "FixtureProvider",
+    "PresetTests",
+    "StartTests",
+    "ReasonTests",
+    "GatewayTests"
+   ],
+   "imports": [
+    "json",
+    "threading",
+    "time",
+    "unittest",
+    "http.client",
+    "http.server",
+    "pathlib",
+    "tempfile",
+    "app",
+    "provider_registry",
+    "respan_bridge",
+    "providers"
    ]
   },
   {
    "id": "tests/test_router.py",
    "kind": "module",
-   "lines": 160,
+   "lines": 172,
    "functions": [
     "server"
    ],
@@ -2006,6 +2379,20 @@
     "unittest",
     "model_features",
     "strategies"
+   ]
+  },
+  {
+   "id": "tests/test_strategy_bars.py",
+   "kind": "module",
+   "lines": 45,
+   "functions": [],
+   "classes": [
+    "CusumTest",
+    "DollarBarsTest"
+   ],
+   "imports": [
+    "unittest",
+    "strategy_bars"
    ]
   },
   {
@@ -2082,6 +2469,66 @@
    ]
   },
   {
+   "id": "tests/test_walk_forward.py",
+   "kind": "module",
+   "lines": 107,
+   "functions": [
+    "bars_from"
+   ],
+   "classes": [
+    "SimulateTest",
+    "EvaluateTest"
+   ],
+   "imports": [
+    "math",
+    "unittest",
+    "types",
+    "unittest.mock",
+    "walk_forward",
+    "model_features",
+    "model_portfolio"
+   ]
+  },
+  {
+   "id": "tools/ai_stack.py",
+   "kind": "module",
+   "lines": 97,
+   "functions": [
+    "status",
+    "probe",
+    "council",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "pathlib",
+    "local_ai",
+    "openclaw_runtime"
+   ]
+  },
+  {
+   "id": "tools/basket_backtest.py",
+   "kind": "module",
+   "lines": 51,
+   "functions": [
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "argparse",
+    "json",
+    "sys",
+    "datetime",
+    "pathlib",
+    "mass_data",
+    "walk_forward"
+   ]
+  },
+  {
    "id": "tools/broad_scan.py",
    "kind": "module",
    "lines": 43,
@@ -2095,6 +2542,29 @@
     "pathlib",
     "sys",
     "broad_universe"
+   ]
+  },
+  {
+   "id": "tools/engine_equivalence.py",
+   "kind": "module",
+   "lines": 77,
+   "functions": [
+    "synthetic",
+    "compare",
+    "series",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "pathlib",
+    "types",
+    "walk_forward",
+    "model_portfolio",
+    "strategies"
    ]
   },
   {
@@ -2161,6 +2631,51 @@
    ]
   },
   {
+   "id": "tools/multi_quote_live.py",
+   "kind": "module",
+   "lines": 80,
+   "functions": [
+    "load_state",
+    "run_tick",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "time",
+    "pathlib",
+    "urllib.error",
+    "urllib.request",
+    "multi_quote_live",
+    "multi_quote_paper",
+    "paper_live"
+   ]
+  },
+  {
+   "id": "tools/paper_live_start.py",
+   "kind": "module",
+   "lines": 86,
+   "functions": [
+    "call",
+    "wait_for_dashboard",
+    "report",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "time",
+    "urllib.error",
+    "urllib.request"
+   ]
+  },
+  {
    "id": "tools/project_graph.py",
    "kind": "module",
    "lines": 131,
@@ -2178,6 +2693,55 @@
     "json",
     "pathlib",
     "re"
+   ]
+  },
+  {
+   "id": "tools/respan_smoke.py",
+   "kind": "module",
+   "lines": 139,
+   "functions": [
+    "free_port",
+    "fixture_gateway",
+    "main"
+   ],
+   "classes": [
+    "FixtureModel"
+   ],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "socket",
+    "sys",
+    "threading",
+    "http.server",
+    "pathlib",
+    "tempfile",
+    "respan_bridge",
+    "model_advisor",
+    "providers"
+   ]
+  },
+  {
+   "id": "tools/transcript_fallback.py",
+   "kind": "module",
+   "lines": 93,
+   "functions": [
+    "executable",
+    "fetch",
+    "clean_vtt",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "re",
+    "shutil",
+    "subprocess",
+    "sys",
+    "pathlib"
    ]
   },
   {
@@ -2200,6 +2764,29 @@
    ]
   },
   {
+   "id": "tools/walk_forward_all.py",
+   "kind": "module",
+   "lines": 119,
+   "functions": [
+    "load_markets",
+    "_unix",
+    "fetch_bars",
+    "load_series",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "datetime",
+    "pathlib",
+    "model_data",
+    "walk_forward"
+   ]
+  },
+  {
    "id": "universe.py",
    "kind": "module",
    "lines": 162,
@@ -2215,6 +2802,33 @@
     "json",
     "pathlib",
     "time"
+   ]
+  },
+  {
+   "id": "walk_forward.py",
+   "kind": "module",
+   "lines": 255,
+   "functions": [
+    "_price",
+    "simulate",
+    "barrier_sample",
+    "_windows",
+    "evaluate_family",
+    "evaluate_market",
+    "evaluate_basket"
+   ],
+   "classes": [
+    "Costs"
+   ],
+   "imports": [
+    "__future__",
+    "dataclasses",
+    "math",
+    "model_features",
+    "model_portfolio",
+    "strategies",
+    "strategy_risk",
+    "strategy_validation"
    ]
   }
  ],
@@ -2256,6 +2870,11 @@
   },
   {
    "from": "app",
+   "to": "respan_bridge",
+   "kind": "import"
+  },
+  {
+   "from": "app",
    "to": "live_gate",
    "kind": "import"
   },
@@ -2272,6 +2891,11 @@
   {
    "from": "app",
    "to": "model_services",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "paper_live",
    "kind": "import"
   },
   {
@@ -2470,6 +3094,16 @@
    "kind": "import"
   },
   {
+   "from": "multi_quote_live",
+   "to": "multi_quote_paper",
+   "kind": "import"
+  },
+  {
+   "from": "news_feed",
+   "to": "http_retry",
+   "kind": "import"
+  },
+  {
    "from": "news_feed",
    "to": "model_features",
    "kind": "import"
@@ -2505,13 +3139,48 @@
    "kind": "import"
   },
   {
+   "from": "pairs",
+   "to": "strategies",
+   "kind": "import"
+  },
+  {
    "from": "paper_fixture",
    "to": "arbitrage",
    "kind": "import"
   },
   {
+   "from": "paper_live",
+   "to": "local_ai",
+   "kind": "import"
+  },
+  {
+   "from": "paper_live",
+   "to": "market",
+   "kind": "import"
+  },
+  {
+   "from": "paper_live",
+   "to": "multi_quote_live",
+   "kind": "import"
+  },
+  {
+   "from": "paper_live",
+   "to": "multi_quote_paper",
+   "kind": "import"
+  },
+  {
    "from": "provider_registry",
    "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "provider_registry",
+   "to": "respan_bridge",
+   "kind": "import"
+  },
+  {
+   "from": "providers",
+   "to": "http_retry",
    "kind": "import"
   },
   {
@@ -2675,6 +3344,11 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_bot_network_coordinator",
+   "to": "bot_network",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_broad_universe",
    "to": "broad_universe",
    "kind": "import"
@@ -2722,6 +3396,11 @@
   {
    "from": "tests/test_lifecycle",
    "to": "lifecycle",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_local_ai",
+   "to": "local_ai",
    "kind": "import"
   },
   {
@@ -2820,6 +3499,16 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_multi_quote_live",
+   "to": "multi_quote_live",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_multi_quote_live",
+   "to": "multi_quote_paper",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_multi_quote_paper",
    "to": "multi_quote_paper",
    "kind": "import"
@@ -2875,8 +3564,18 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_pairs",
+   "to": "pairs",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_paper_fixture",
    "to": "paper_fixture",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_paper_live",
+   "to": "paper_live",
    "kind": "import"
   },
   {
@@ -2910,6 +3609,31 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_research",
+   "to": "research_staging",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_respan_bridge",
+   "to": "app",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_respan_bridge",
+   "to": "provider_registry",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_respan_bridge",
+   "to": "respan_bridge",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_respan_bridge",
+   "to": "providers",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_router",
    "to": "providers",
    "kind": "import"
@@ -2927,6 +3651,11 @@
   {
    "from": "tests/test_strategies",
    "to": "strategies",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_strategy_bars",
+   "to": "strategy_bars",
    "kind": "import"
   },
   {
@@ -2970,8 +3699,58 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_walk_forward",
+   "to": "walk_forward",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_walk_forward",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_walk_forward",
+   "to": "model_portfolio",
+   "kind": "import"
+  },
+  {
+   "from": "tools/ai_stack",
+   "to": "local_ai",
+   "kind": "import"
+  },
+  {
+   "from": "tools/ai_stack",
+   "to": "openclaw_runtime",
+   "kind": "import"
+  },
+  {
+   "from": "tools/basket_backtest",
+   "to": "mass_data",
+   "kind": "import"
+  },
+  {
+   "from": "tools/basket_backtest",
+   "to": "walk_forward",
+   "kind": "import"
+  },
+  {
    "from": "tools/broad_scan",
    "to": "broad_universe",
+   "kind": "import"
+  },
+  {
+   "from": "tools/engine_equivalence",
+   "to": "walk_forward",
+   "kind": "import"
+  },
+  {
+   "from": "tools/engine_equivalence",
+   "to": "model_portfolio",
+   "kind": "import"
+  },
+  {
+   "from": "tools/engine_equivalence",
+   "to": "strategies",
    "kind": "import"
   },
   {
@@ -2983,6 +3762,71 @@
    "from": "tools/multi_quote_demo",
    "to": "multi_quote_paper",
    "kind": "import"
+  },
+  {
+   "from": "tools/multi_quote_live",
+   "to": "multi_quote_live",
+   "kind": "import"
+  },
+  {
+   "from": "tools/multi_quote_live",
+   "to": "multi_quote_paper",
+   "kind": "import"
+  },
+  {
+   "from": "tools/multi_quote_live",
+   "to": "paper_live",
+   "kind": "import"
+  },
+  {
+   "from": "tools/respan_smoke",
+   "to": "respan_bridge",
+   "kind": "import"
+  },
+  {
+   "from": "tools/respan_smoke",
+   "to": "model_advisor",
+   "kind": "import"
+  },
+  {
+   "from": "tools/respan_smoke",
+   "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "tools/walk_forward_all",
+   "to": "model_data",
+   "kind": "import"
+  },
+  {
+   "from": "tools/walk_forward_all",
+   "to": "walk_forward",
+   "kind": "import"
+  },
+  {
+   "from": "walk_forward",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "walk_forward",
+   "to": "model_portfolio",
+   "kind": "import"
+  },
+  {
+   "from": "walk_forward",
+   "to": "strategies",
+   "kind": "import"
+  },
+  {
+   "from": "walk_forward",
+   "to": "strategy_risk",
+   "kind": "import"
+  },
+  {
+   "from": "walk_forward",
+   "to": "strategy_validation",
+   "kind": "import"
   }
  ],
  "endpoints": [
@@ -2993,9 +3837,12 @@
   "/api/autopilot/report",
   "/api/catalog",
   "/api/champions",
+  "/api/dashboard",
+  "/api/health",
   "/api/lifecycle",
   "/api/live-gate",
   "/api/optimize",
+  "/api/paper-live",
   "/api/pipeline",
   "/api/providers",
   "/api/providers/",
@@ -3016,6 +3863,7 @@
   "/api/strategy",
   "/api/strategy/cancel",
   "/api/strategy/coach",
+  "/api/strategy/report",
   "/api/swarm",
   "/api/universe",
   "/api/universe/broad"
@@ -3030,6 +3878,7 @@
   "tests/test_binance_market.py",
   "tests/test_bitvavo_market.py",
   "tests/test_bot_network.py",
+  "tests/test_bot_network_coordinator.py",
   "tests/test_broad_universe.py",
   "tests/test_champions.py",
   "tests/test_coinbase_history.py",
@@ -3039,10 +3888,12 @@
   "tests/test_history_completion.py",
   "tests/test_jobs.py",
   "tests/test_lifecycle.py",
+  "tests/test_local_ai.py",
   "tests/test_market.py",
   "tests/test_mass_data.py",
   "tests/test_model_advisor.py",
   "tests/test_model_lab.py",
+  "tests/test_multi_quote_live.py",
   "tests/test_multi_quote_paper.py",
   "tests/test_news_feed.py",
   "tests/test_news_labels.py",
@@ -3050,23 +3901,29 @@
   "tests/test_openclaw_mcp.py",
   "tests/test_optimizer.py",
   "tests/test_orderbook_lab.py",
+  "tests/test_pairs.py",
   "tests/test_paper_fixture.py",
+  "tests/test_paper_live.py",
   "tests/test_provider_registry.py",
   "tests/test_providers.py",
   "tests/test_qualification.py",
   "tests/test_regime.py",
   "tests/test_research.py",
+  "tests/test_respan_bridge.py",
   "tests/test_router.py",
   "tests/test_strategies.py",
+  "tests/test_strategy_bars.py",
   "tests/test_strategy_risk.py",
   "tests/test_swarm_evaluator.py",
   "tests/test_swarm_lab.py",
-  "tests/test_universe.py"
+  "tests/test_universe.py",
+  "tests/test_walk_forward.py"
  ],
  "docs": [
   "docs/AGENT_HANDOFF.md",
   "docs/EXECUTION_LIMITS.md",
   "docs/GITHUB_RESEARCH.md",
+  "docs/LOCAL_AI_STACK.md",
   "docs/ML_LAB.md",
   "docs/OPENCLAW.md",
   "docs/ORDERBOOK_LAB.md",
@@ -3087,6 +3944,7 @@
    "../TODO.md",
    "EXECUTION_LIMITS.md",
    "GITHUB_RESEARCH.md",
+   "LOCAL_AI_STACK.md",
    "ML_LAB.md",
    "OPENCLAW.md",
    "PROJECT_GRAPH.md",
@@ -3098,6 +3956,7 @@
   ],
   "docs/EXECUTION_LIMITS.md": [],
   "docs/GITHUB_RESEARCH.md": [],
+  "docs/LOCAL_AI_STACK.md": [],
   "docs/ML_LAB.md": [
    "GITHUB_RESEARCH.md",
    "OPENCLAW.md",
