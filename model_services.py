@@ -1007,9 +1007,40 @@ class ModelServices:
             with suppress(OSError):
                 process.terminate()
 
+    @staticmethod
+    def _suite_pid_alive(pid) -> bool:
+        if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+            return False
+        try:
+            if os.name == "nt":
+                check = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                                       capture_output=True, text=True, encoding="utf-8",
+                                       errors="replace", timeout=10)
+                return str(pid) in (check.stdout or "")
+            os.kill(pid, 0)
+            return True
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def _release_stale_suite_lock(self) -> bool:
+        """Remove the single-flight lock left behind by a killed suite process."""
+        path = self.output / "train_all.lock"
+        try:
+            info = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if self._suite_pid_alive(info.get("pid")):
+            return False
+        try:
+            path.unlink()
+        except OSError:
+            return False
+        return True
+
     def stop_suite(self):
         process = self.suite_proc
         if process is None or process.poll() is not None:
+            self._release_stale_suite_lock()
             return False
         self.suite_stopping = True
         self._terminate_tree(process)
@@ -1019,6 +1050,7 @@ class ModelServices:
                      "finished_at": datetime.now(UTC).isoformat()}
             self.suite = state
             self._write_suite_state(state)
+        self._release_stale_suite_lock()
         return True
 
     def _read_suite_state(self):
@@ -1049,21 +1081,11 @@ class ModelServices:
         elif state.get("status") == "running" and state.get("run_id"):
             # The worker may have died without writing a final status (crash or
             # restart). Only report that when its recorded PID is really gone.
-            alive = False
             try:
                 info = json.loads((self.output / "train_all.lock").read_text(encoding="utf-8"))
-                pid = info.get("pid")
-                if os.name == "nt":
-                    check = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-                                           capture_output=True, text=True, encoding="utf-8",
-                                           errors="replace", timeout=10)
-                    alive = str(pid) in (check.stdout or "")
-                else:
-                    os.kill(int(pid), 0)
-                    alive = True
-            except (OSError, ValueError, TypeError, subprocess.SubprocessError):
-                alive = False
-            if not alive:
+            except (OSError, ValueError):
+                info = {}
+            if not self._suite_pid_alive(info.get("pid")):
                 state = {**state, "status": "aborted",
                          "message": "Lauf ohne aktiven Prozess beendet (Neustart oder Absturz)."}
         return state
