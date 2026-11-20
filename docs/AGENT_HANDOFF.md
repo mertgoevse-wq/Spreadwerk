@@ -2,7 +2,7 @@
 
 ## Autonome Stabilisierung: Papierbudget, Trainingsknopf, Entscheidungsschicht (20. November 2026, abends)
 
-**Commits auf `main`:** `75152c2` (Papierbudget, Entscheidungsschicht, Suite-Status, Nachrichten, Governance), `9b929eb` (Sperrdatei nach Stopp freigeben), `d21ecf1` (dieser Handoff). Kein Push, kein neuer Branch, kein Worktree.
+**Commits auf `main`:** `75152c2` (Papierbudget, Entscheidungsschicht, Suite-Status, Nachrichten, Governance), `d21ecf1` (Handoff), `9b929eb` (Sperrdatei nach Stopp freigeben), `22293dd` (API-Prüfung im Handoff), `fa9a497` (Neustartzahl korrigiert) und dieser Dokumentations-Nachtrag. Kein Push, kein neuer Branch, kein Worktree.
 
 ### Was nachweislich funktioniert
 
