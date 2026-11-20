@@ -27,6 +27,7 @@ import broad_universe
 from autopilot import Autopilot
 import openclaw_bridge
 import openclaw_mcp
+import respan_bridge
 from live_gate import LiveGate
 from market import VENUES, MarketFeed
 from model_advisor import advice, select_paper_route, training_review
@@ -129,6 +130,7 @@ def load_settings(path):
         settings["paper"].update(paper)
         settings["ai"].update(overrides.get("ai", {}))
         settings["openclaw"] = {**settings.get("openclaw", {}), **overrides.get("openclaw", {})}
+        settings["respan"] = {**settings.get("respan", {}), **overrides.get("respan", {})}
     return settings
 
 
@@ -211,6 +213,7 @@ class Application:
         self.data_dir = data_dir
         self.settings = settings
         self.bridge = None
+        self.gateway = None
         self.models = ModelServices(data_dir)
         self.lock = RLock()
         self.shutdown_event = Event()
@@ -313,6 +316,7 @@ class Application:
 
     def start(self):
         self.bridge = openclaw_bridge.start(self.settings)
+        self.gateway = respan_bridge.start(self.settings)
         self.feed.start()
         self.models.start()
         self.autopilot.start_worker()
@@ -325,6 +329,9 @@ class Application:
         if self.bridge is not None:
             self.bridge.stop()
             self.bridge = None
+        if self.gateway is not None:
+            self.gateway.stop()
+            self.gateway = None
         self.research_cancel.set()
         self.feed.stop()
         self.models.stop()
@@ -1517,7 +1524,13 @@ class Handler(BaseHTTPRequestHandler):
             except sqlite3.Error:
                 self._json(503, {"message": "Paper-Konto momentan nicht erreichbar."})
         elif self.path == "/api/providers":
-            self._json(200, self.server.application.providers.snapshot())
+            snapshot = self.server.application.providers.snapshot()
+            gateway = self.server.application.gateway
+            snapshot["gateway"] = gateway.snapshot() if gateway is not None else {
+                "running": False,
+                "reason": respan_bridge.unavailable_reason(self.server.application.settings),
+            }
+            self._json(200, snapshot)
         elif self.path == "/v1/models":
             self._json(200, {"object": "list", "data": list(AGENT_MODELS)})
         elif self.path == "/mcp":

@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from providers import (ProviderConfig, ProviderError, contains_api_key, fetch_models, validate_base_url,
                        NVIDIA_FREE_MODELS)
+import respan_bridge
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,9 @@ PRESETS = {preset.id: preset for preset in (
     Preset("openclaw", "OpenClaw Gateway (Lokal)", "http://localhost:18789/v1",
            hint="Lokales OpenClaw-Gateway oder Ollama-Backend für Agentensteuerung.",
            suggested="qwen3:4b-instruct-2507-q4_K_M"),
+    Preset("respan", "Respan Gateway (lokal)", respan_bridge.base_url(),
+           hint="In-Process-Gateway aus respan_bridge.py; nutzt gateway.toml oder die Provider-Schlüssel der Umgebung.",
+           suggested=""),
     Preset("bionic", "Bionic", "http://localhost:1234/v1",
            hint="Aktiviere den Server unter Local Model API. Übernimm bei Bedarf die dort angezeigte /v1-Adresse."),
     Preset("lmstudio", "LM Studio", "http://localhost:1234/v1"),
@@ -71,6 +75,7 @@ _SAVE_ROLE_CHOICES = frozenset(VALID_ROLES) | {"both", "none", ""}
 _FAST_PRESETS = frozenset({"ollama", "bionic", "lmstudio", "openclaw"})
 _TRAINER_PRESETS = frozenset({
     "openrouter", "nvidia", "freellmapi", "omniroute", "groq", "kilo", "openai", "anthropic", "gemini",
+    "respan",
 })
 _CLOUD_GATEWAY_PRESETS = _TRAINER_PRESETS | {"bluesminds", "custom", "anthropic_custom"}
 _MAX_PROFILES = 64

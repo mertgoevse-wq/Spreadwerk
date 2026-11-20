@@ -33,3 +33,12 @@ trainer_agent = "main"
 trainer_model = ""
 analyst_agent = "main"
 analyst_model = ""
+
+[respan]
+# In-Process-Gateway (respan_bridge.py) unter http://127.0.0.1:18795/v1 für die
+# Anbieter-Rolle KI-Trainer. Ohne gateway.toml nutzt es die Provider-Schlüssel
+# der Umgebung (OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, ...).
+enabled = true
+port = 18795
+# Eigene Routen und Modell-Aliase aus einer TOML-Datei (relativ zum Projektordner):
+# config = "gateway.toml"

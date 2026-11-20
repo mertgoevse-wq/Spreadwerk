@@ -1,2 +1,3 @@
 websockets>=15,<18
 numpy>=1.26,<3
+respan-gateway==0.3.0

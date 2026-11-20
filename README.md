@@ -63,6 +63,17 @@ Unter **KI-Anbieter** (`#providers`) lassen sich Schlüssel im Klartext eingeben
   - `POST /v1/chat/completions` (OpenAI-kompatibel)
   - `POST /v1/messages` (Anthropic-kompatibel)
 
+### Respan Gateway (lokal, in-process)
+
+`respan_bridge.py` startet das Open-Source-[Respan Gateway](https://github.com/respanai/respan-gateway) mit dem Spreadwerk-Dienst. Es lauscht ausschließlich auf `127.0.0.1:18795`, und sein OpenAI-kompatibler Endpunkt erscheint als Anbieter **Respan Gateway (lokal)** (Voreinstellung `[respan]` in `config.toml`). Damit laufen die Trainings-Auswertung (`POST /api/strategy/coach`) und jede andere Rolle über das Gateway, das Routing, Modell-Aliase und Fallbacks selbst übernimmt, z. B. `[routes."spreadwerk-trainer"]` auf zwei Anbieter. Spreadwerk speichert für diese Rolle keinen Schlüssel; die bisherigen Anbieter und Rollen bleiben unverändert.
+
+- **Installation**: `pip install --only-binary=:all: respan-gateway==0.3.0` (steht in `requirements.txt`, Python 3.10+).
+- **Schlüssel**: entweder eine `gateway.toml` mit `env:NAME`-Verweisen (`[respan] config = "gateway.toml"`, relativ zum Projektordner) oder die üblichen Umgebungsvariablen `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`. Nichts davon gehört in `config.toml` oder ins Dashboard.
+- **Ohne Schlüssel oder Paket**: der Papierdienst startet unverändert weiter, nur die Gateway-Rolle bleibt aus. `GET /api/providers` meldet dann `"gateway": {"running": false, "reason": "…"}` mit dem konkreten Grund (deaktiviert, Port, fehlendes Paket, fehlende `gateway.toml` oder fehlender Umgebungsschlüssel).
+- **Prüfen**: `python tools/respan_smoke.py --fixture` (lokaler Fixture-Provider, kein Schlüssel) oder `python tools/respan_smoke.py --model <modell>` gegen das eigene Gateway; die Tests laufen mit `python -m unittest tests.test_respan_bridge -v`.
+- **Beobachtet am 20.11.2026 (Fixture-Lauf)**: `/v1/models` lieferte `fixture-chat` und den Alias `spreadwerk-trainer`; die Coach-Auswertung über `/api/strategy/coach` kam mit `KEEP_PAPER` über die Route `spreadwerk-trainer -> fixture/fixture-chat` zurück, und `tests.test_respan_bridge` lief mit 4 Tests grün. Ein echter Provider-Aufruf war in diesem Lauf nicht möglich, weil keine Provider-Schlüssel in der Umgebung lagen; er ist damit **nicht** verifiziert.
+- **Neustart**: Das Gateway startet mit dem Dienst, also `Spreadwerk.cmd` beenden und erneut starten. Ein einzelner Lauf ohne Dienst endet mit dem Skript.
+
 ## Verifikation
 
 ```powershell

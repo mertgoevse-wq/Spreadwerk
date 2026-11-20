@@ -19,6 +19,7 @@ const editableUrlPresets = new Set([
     "ollama",
     "lmstudio",
     "openclaw",
+    "respan",
     "custom",
     "anthropic_custom",
 ]);
