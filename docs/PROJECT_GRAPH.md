@@ -1,6 +1,6 @@
 # Projektkarte (automatisch erzeugt)
 
-Stand: 2026-11-20T13:44:33+00:00 · 126 Module · 205 Import-Kanten · 37 API-Pfade · 49 Testdateien.
+Stand: 2026-11-20T13:47:57+00:00 · 126 Module · 206 Import-Kanten · 37 API-Pfade · 49 Testdateien.
 
 Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 
@@ -8,7 +8,7 @@ Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 
 | Datei | Zeilen | Klassen | zentrale Funktionen |
 |---|---:|---|---|
-| `app.py` | 1804 | Application, Server, Handler | numeric, ai_config, load_settings, open_running_dashboard, available_sample_day, _extract_message_text, _parse_agent_command, _finite_or_none |
+| `app.py` | 1818 | Application, Server, Handler | numeric, ai_config, load_settings, open_running_dashboard, available_sample_day, _extract_message_text, _parse_agent_command, _finite_or_none |
 | `autopilot.py` | 901 | JobCancelled, Autopilot | _read_json, _report_fresh |
 | `desktop.py` | 230 | WindowHandler | is_running_spreadwerk, dashboard, window_profile, initial_window_size, show_window, keep_browser_session, main |
 | `model_services.py` | 835 | ModelServices | ml_python |

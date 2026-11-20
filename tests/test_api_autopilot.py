@@ -106,6 +106,16 @@ class AutopilotApiTests(unittest.TestCase):
         rejected, _, _ = self._request("POST", "/api/pipeline", {"continuous": "true"})
         self.assertEqual(rejected, 400)
 
+    def test_training_prepare_adds_an_installed_local_model_only_once(self):
+        with (patch("app.local_ai.running", return_value=True),
+              patch("app.local_ai.models", return_value=["qwen3:0.6b", "cloud-example"]) as available):
+            self.application._prepare_free_training_providers()
+            self.application._prepare_free_training_providers()
+        available.assert_called_once()
+        profiles = self.application.providers.snapshot()["profiles"]
+        self.assertEqual([(p["preset"], p["model"]) for p in profiles], [("ollama", "qwen3:0.6b")])
+        self.assertTrue(self.application.models.news_wake.is_set())
+
     def test_provider_prepare_wires_connected_ai_to_training(self):
         profile = self.application.providers.save({
             "preset": "openrouter", "model": "openrouter/free",

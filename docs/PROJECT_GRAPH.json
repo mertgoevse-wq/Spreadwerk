@@ -1,9 +1,9 @@
 {
- "generated_at": "2026-11-20T13:44:33+00:00",
+ "generated_at": "2026-11-20T13:47:57+00:00",
  "root": "Tradingbot",
  "stats": {
   "modules": 126,
-  "imports": 205,
+  "imports": 206,
   "endpoints": 37,
   "tests": 49,
   "docs": 17
@@ -105,7 +105,7 @@
   {
    "id": "app.py",
    "kind": "module",
-   "lines": 1804,
+   "lines": 1818,
    "functions": [
     "numeric",
     "ai_config",
@@ -149,6 +149,7 @@
     "arbitrage",
     "broad_universe",
     "autopilot",
+    "local_ai",
     "openclaw_bridge",
     "openclaw_mcp",
     "respan_bridge",
@@ -1568,7 +1569,7 @@
   {
    "id": "tests/test_api_autopilot.py",
    "kind": "module",
-   "lines": 430,
+   "lines": 440,
    "functions": [],
    "classes": [
     "AutopilotApiTests"
@@ -2882,6 +2883,11 @@
   {
    "from": "app",
    "to": "autopilot",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "local_ai",
    "kind": "import"
   },
   {

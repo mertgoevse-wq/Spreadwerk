@@ -25,6 +25,7 @@ from allocator import compute_allocation
 from arbitrage import WATCH_FEES_BPS, PaperArbitrage
 import broad_universe
 from autopilot import Autopilot
+import local_ai
 import openclaw_bridge
 import openclaw_mcp
 import respan_bridge
@@ -745,6 +746,19 @@ class Application:
                 self._start_trainer_review(configs)
 
     def _prepare_free_training_providers(self):
+        self.models.news_wake.set()
+        installed = self.providers.inference_configs(free_only=True)
+        if not any(config.preset == "ollama" for _, config in installed) and local_ai.running(timeout=0.5):
+            try:
+                models = local_ai.models()
+            except local_ai.LocalAIError:
+                models = []
+            model = next((name for name in (local_ai.DEFAULT_MODEL, local_ai.FAST_MODEL, local_ai.TINY_MODEL)
+                          if name in models), None)
+            if model:
+                self.providers.save({
+                    "preset": "ollama", "label": "Ollama lokal", "model": model, "role": "none",
+                })
         summary = self.providers.prepare(free_only=True)
         with self.lock:
             self._sync_provider()
