@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 from multi_quote_live import LiveMultiQuote  # noqa: E402
 from multi_quote_paper import MultiQuotePaper  # noqa: E402
+from paper_live import prices_from_quotes, quote_of  # noqa: E402
 
 STATE = "http://127.0.0.1:{port}/api/state"
 DB = ROOT / "data" / "paper-multi-live.db"
@@ -38,27 +39,13 @@ def load_state(port):
     return payload
 
 
-def prices_from(state):
-    """Map ``venue:symbol`` to mid price; EUR is the only quoted currency live."""
-    prices = {}
-    for quote in state.get("quotes") or ():
-        if not isinstance(quote, dict):
-            continue
-        venue, symbol = quote.get("venue"), quote.get("symbol")
-        bid, ask = quote.get("bid"), quote.get("ask")
-        if not (isinstance(venue, str) and isinstance(symbol, str)):
-            continue
-        if not (isinstance(bid, (int, float)) and isinstance(ask, (int, float)) and bid > 0 and ask >= bid):
-            continue
-        prices[f"{venue}:{symbol}"] = (float(bid) + float(ask)) / 2
-    return prices
-
-
 def run_tick(live, state):
-    prices = prices_from(state)
+    prices = prices_from_quotes(state.get("quotes"))
     for market, price in prices.items():
         symbol = market.split(":", 1)[1]
-        live.watch_market(market, "EUR", symbol, price, score=1.0)
+        quote = quote_of(symbol)
+        if quote is not None:
+            live.watch_market(market, quote, symbol, price)
     return live.tick(prices)
 
 

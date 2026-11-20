@@ -14,7 +14,8 @@ from time import sleep
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from providers import ProviderConfig, ProviderError, contains_api_key, fetch_models, validate_base_url
+from providers import (ProviderConfig, ProviderError, contains_api_key, fetch_models, validate_base_url,
+                       NVIDIA_FREE_MODELS)
 
 
 @dataclass(frozen=True)
@@ -36,8 +37,8 @@ PRESETS = {preset.id: preset for preset in (
            "OpenRouter-Gateway mit Gratis- (:free) und Cloud-Modellen.",
            "openrouter/free"),
     Preset("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", True,
-           "Der Modellkatalog ist öffentlich. Für Analysen brauchst du einen NVIDIA-API-Schlüssel.",
-           "nvidia/nemotron-3.5-bolt-e4b"),
+           "Kostenlose Entwickler-Endpunkte für Nemotron und weitere Modelle; ein Schlüssel von build.nvidia.com genügt.",
+           "nvidia/nemotron-3.5-lightning-30b-a3b"),
     Preset("bluesminds", "BluesMinds", "https://api.bluesminds.com/v1", True,
            "Hier stehen ausschließlich Nemotron-Modelle zur Auswahl."),
     Preset("omniroute", "OmniRoute", "http://localhost:20128/v1",
@@ -415,6 +416,8 @@ class ProviderRegistry:
                 continue
             model = {"id": model_id}
             if preset.id in {"kilo", "openrouter"} and _is_free_model(model_id, item.get("pricing")):
+                model["free"] = True
+            if preset.id == "nvidia" and model_id in NVIDIA_FREE_MODELS:
                 model["free"] = True
             if model_id == preset.suggested:
                 model["recommended"] = True

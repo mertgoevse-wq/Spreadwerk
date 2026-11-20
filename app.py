@@ -31,6 +31,7 @@ from live_gate import LiveGate
 from market import VENUES, MarketFeed
 from model_advisor import advice, select_paper_route, training_review
 from model_services import ModelServices
+from paper_live import PaperLive
 from provider_registry import VALID_ROLES, ProviderRegistry
 from providers import ProviderConfig, ProviderError, automatic_inference_policy
 from qualification import Qualification
@@ -214,6 +215,7 @@ class Application:
         self.lock = RLock()
         self.shutdown_event = Event()
         self.feed = MarketFeed()
+        self.paper_live = PaperLive(data_dir, quotes=lambda: list(self.frame.get("quotes") or ()))
         self.frame = {"quotes": [], "venues": {}}
         self.scan_fees = dict(WATCH_FEES_BPS)
         self.running = running
@@ -318,6 +320,7 @@ class Application:
 
     def stop(self):
         self.shutdown_event.set()
+        self.paper_live.stop()
         self.autopilot.stop_worker()
         if self.bridge is not None:
             self.bridge.stop()
@@ -962,6 +965,18 @@ class Application:
             LOG.exception("Schwarm-Auftrag fehlgeschlagen")
             return 503, {"message": "Schwarm-Labor momentan nicht erreichbar."}
 
+    def paper_live_command(self, data):
+        """Start or stop the one-click paper loop (coordinator plus tickets)."""
+        action = data.get("action") if isinstance(data, dict) else None
+        if set(data or {}) != {"action"} or action not in {"start", "stop"}:
+            return 400, {"message": "Ungültige Aktion."}
+        if action == "start":
+            self.paper_live.start(lambda: list(self.frame.get("quotes") or ()))
+        else:
+            self.paper_live.stop()
+        self.revision += 1
+        return 202, {"paper_live": self.paper_live.snapshot()}
+
     def command(self, path, data):
         self._snapshot_at = 0.0
         try:
@@ -972,6 +987,8 @@ class Application:
     def _dispatch_command(self, path, data):
         if path.startswith("/api/providers/"):
             return self.provider_command(path, data)
+        if path == "/api/paper-live":
+            return self.paper_live_command(data)
         if path.startswith("/api/autopilot"):
             return self.autopilot_command(path, data)
         if path == "/api/lifecycle":
@@ -1395,6 +1412,7 @@ class Application:
                 universe=self.autopilot.universe.snapshot(universe_frame),
                 lifecycle=self.autopilot.lifecycle.snapshot(),
                 champions=self.autopilot.champions.summary(),
+                paper_live=self.paper_live.snapshot(),
             )
             self._snapshot_cache = result
             self._snapshot_at = time.monotonic()

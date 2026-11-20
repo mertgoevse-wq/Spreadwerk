@@ -79,6 +79,24 @@ def contains_api_key(text: str, key: str | None) -> bool:
     return bool(key and (text == key or (len(key) >= 8 and key in text)))
 
 
+# Chat models reachable through the NVIDIA developer key (build.nvidia.com free
+# endpoints).  Verified against the live catalog; reasoning models are included
+# because their answers arrive in ``reasoning_content``.
+NVIDIA_FREE_MODELS = frozenset({
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia/nemotron-3.5-bolt-e4b",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "nvidia/nemotron-3-ultra-550b-a55b",
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "google/gemma-3-12b-it",
+    "google/gemma-3-4b-it",
+    "meta/muse-glimmer-30b",
+    "minimaxai/minimax-m3.1-flash",
+    "stepfun-ai/step-5-preview",
+    "z-ai/glm-5.3-flash",
+})
+
+
 def automatic_inference_policy(config: ProviderConfig) -> str:
     """Classify endpoints whose model identifier or local setup indicates no API fee."""
     endpoint = urlsplit(validate_base_url(config.base_url))
@@ -100,6 +118,9 @@ def automatic_inference_policy(config: ProviderConfig) -> str:
         if host == "ai-gateway.kilo.ai" and endpoint.path == "/api/v1":
             if config.model == "kilo-auto/free" or config.model.endswith(":free"):
                 return "free_model"
+        if host == "integrate.api.nvidia.com" and endpoint.path == "/v1":
+            if config.model in NVIDIA_FREE_MODELS:
+                return "free_tier"
     return "unknown"
 
 
@@ -221,9 +242,14 @@ def chat_completion(config: ProviderConfig, messages: list[dict], *, max_tokens:
         body["max_completion_tokens" if groq else "max_tokens"] = max_tokens
         if groq and config.model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
             body.update(reasoning_effort="low", response_format={"type": "json_object"})
-        elif (host == "integrate.api.nvidia.com" and "nemotron-3" in config.model
-              and max_tokens <= 512):
+        elif host == "integrate.api.nvidia.com" and "nemotron-3" in config.model:
+            # The free endpoints answer only in reasoning_content while thinking
+            # is on; the council needs a short, direct JSON answer.
             body["chat_template_kwargs"] = {"enable_thinking": False}
+        elif host == "ai-gateway.kilo.ai" and (
+                config.model == "kilo-auto/free" or config.model.endswith(":free")):
+            # Kilo free endpoints otherwise return only the thinking trace.
+            body["reasoning_effort"] = "none"
         elif (_loopback(host) and (config.preset == "ollama" or endpoint_url.port == 11434)
               and config.model.startswith(("qwen3:", "qwen3.5:")) and max_tokens <= 128):
             body["reasoning_effort"] = "none"
@@ -240,7 +266,11 @@ def chat_completion(config: ProviderConfig, messages: list[dict], *, max_tokens:
         if config.protocol == "anthropic":
             content = "\n".join(part["text"] for part in result["content"] if part["type"] == "text")
         else:
-            content = result["choices"][0]["message"]["content"]
+            message = result["choices"][0]["message"]
+            content = message.get("content")
+            if not isinstance(content, str) or not content.strip():
+                # Nemotron and other reasoning models return only their trace.
+                content = message.get("reasoning_content") or message.get("reasoning")
         if not isinstance(content, str) or contains_api_key(content, key):
             raise ValueError
         return content

@@ -1,0 +1,200 @@
+"""One-click paper trading: local coordinator plus live paper tickets.
+
+The service owns the multi-quote paper account. It reads the live best bid/ask
+that the dashboard already receives, opens small tickets, takes profit or stops
+out, and keeps the local Ollama coordinator as an advisory planner. It cannot
+place an exchange order and never leaves ``PAPER_ONLY``.
+"""
+from __future__ import annotations
+
+import threading
+from time import time
+
+import local_ai
+from multi_quote_live import LiveMultiQuote
+from multi_quote_paper import QUOTES, MultiQuotePaper
+
+DEFAULT_BUDGET_EUR = 100.0
+DEFAULT_INTERVAL = 20.0
+MAX_TICKETS = 20
+KILL_DRAWDOWN = 0.15
+
+
+def prices_from_quotes(quotes):
+    """Map ``venue:symbol`` to its mid price; only two-sided quotes count."""
+    prices = {}
+    for quote in quotes or ():
+        if not isinstance(quote, dict):
+            continue
+        venue, symbol = quote.get("venue"), quote.get("symbol")
+        bid, ask = quote.get("bid"), quote.get("ask")
+        if not (isinstance(venue, str) and isinstance(symbol, str)):
+            continue
+        if not (isinstance(bid, (int, float)) and isinstance(ask, (int, float))
+                and 0 < bid <= ask):
+            continue
+        prices[f"{venue}:{symbol}"] = (float(bid) + float(ask)) / 2
+    return prices
+
+
+def quote_of(symbol):
+    """Quote currency of a live symbol.
+
+    The live feed publishes bare base symbols (``BTC``) for EUR pairs, so an
+    unsuffixed symbol is EUR. An explicit ``BTCUSDT`` keeps its own quote.
+    """
+    if not isinstance(symbol, str) or not symbol:
+        return None
+    for quote in QUOTES:
+        if symbol.endswith(quote) and len(symbol) > len(quote):
+            return quote
+    return "EUR"
+
+
+def split_market(market):
+    venue, _, symbol = market.partition(":")
+    return venue, symbol
+
+
+class PaperLive:
+    def __init__(self, data_dir, *, budget_eur=DEFAULT_BUDGET_EUR, interval=DEFAULT_INTERVAL,
+                 max_positions=50, max_share=0.02, coordinator=None, quotes=None):
+        self.account = MultiQuotePaper(data_dir / "paper-multi-live.db", fee_bps=10)
+        self.engine = LiveMultiQuote(self.account, budget_eur=budget_eur,
+                                     max_positions=max_positions, max_share=max_share,
+                                     min_ticket=1.0)
+        self.interval = max(5.0, float(interval))
+        self.coordinator = coordinator or local_ai.LocalCoordinator()
+        self._lock = threading.RLock()
+        self._stop = None
+        self._thread = None
+        self._quotes = quotes or (lambda: ())
+        self.started_at = None
+        self.last_tick = None
+        self.last_report = None
+        self.tickets = []
+        self.plan = None
+        self.plan_error = None
+        self.exposure_eur = self.engine.max_exposure_eur
+        self.peak_equity = 0.0
+        self.halted = False
+        self.halt_reason = None
+
+    @property
+    def running(self):
+        return self._stop is not None and not self._stop.is_set()
+
+    def start(self, quotes):
+        """Start ticking. ``quotes`` returns the dashboard's current quote list."""
+        with self._lock:
+            if self.running:
+                return self.snapshot()
+            self.engine.fund(self.engine.budget_eur)
+            self.halted, self.halt_reason, self.peak_equity = False, None, 0.0
+            self.engine.max_exposure_eur = self.exposure_eur
+            self.started_at = time()
+            self._quotes = quotes
+            self._stop = threading.Event()
+            self._thread = threading.Thread(target=self._tick_loop, name="paper-live", daemon=True)
+            self._thread.start()
+            threading.Thread(target=self._coordinate, name="paper-live-planner", daemon=True).start()
+        return self.snapshot()
+
+    def stop(self):
+        with self._lock:
+            stop, self._stop = self._stop, None
+            thread, self._thread = self._thread, None
+        if stop is not None:
+            stop.set()
+        if thread is not None:
+            thread.join(timeout=5)
+        return self.snapshot()
+
+    def _tick_loop(self):
+        stop = self._stop
+        while not stop.wait(0.5):
+            if self.last_tick is None or time() - self.last_tick >= self.interval:
+                try:
+                    self.tick()
+                except (ValueError, OSError):
+                    self.last_report = {"error": "Papier-Tick fehlgeschlagen.", "ts": time()}
+
+    def tick(self, quotes=None):
+        prices = prices_from_quotes(self._quotes() if quotes is None else quotes)
+        self.last_tick = time()
+        if not prices:
+            return self.last_report
+        # Fresh account, or fully wiped: the paper budget is unlimited.
+        self.engine.fund(self.engine.budget_eur)
+        for market, price in prices.items():
+            _, symbol = split_market(market)
+            quote = quote_of(symbol)
+            if quote is not None:
+                self.engine.watch_market(market, quote, symbol, price)
+        report = self.engine.tick(prices)
+        # Guard on the full valuation, not just the markets priced this tick.
+        self._guard(self.engine.snapshot(prices)["equity_eur"])
+        with self._lock:
+            self.last_report = report
+            for ticket in report["opened"]:
+                self.tickets.append({"side": "BUY", "ts": report["ts"], **ticket})
+            for ticket in report["closed"]:
+                self.tickets.append({"side": "SELL", "ts": report["ts"], **ticket})
+            del self.tickets[:-MAX_TICKETS]
+        return report
+
+    def _guard(self, equity):
+        """Stop opening tickets after a deep drawdown; exits keep running."""
+        self.peak_equity = max(self.peak_equity, float(equity))
+        if self.peak_equity <= 0:
+            return 0.0
+        drawdown = 1 - float(equity) / self.peak_equity
+        if drawdown >= KILL_DRAWDOWN and not self.halted:
+            self.halted = True
+            self.halt_reason = f"Drawdown {drawdown:.1%} >= {KILL_DRAWDOWN:.0%}"
+            self.engine.max_exposure_eur = 0.0
+        return drawdown
+
+    def _coordinate(self):
+        """Warm up Ollama and ask for one advisory plan; never blocks a tick."""
+        try:
+            if not local_ai.ensure_running(wait_seconds=20):
+                self.plan_error = "Ollama ist nicht erreichbar."
+                return
+            self.plan = self.coordinator.plan({
+                "mode": "PAPER_ONLY",
+                "account": {"equity_eur": self.snapshot()["equity_eur"],
+                            "budget_eur": self.engine.budget_eur},
+                "task": "Ordne die naechsten Paper-Experimente und benenne das Hauptrisiko.",
+            })
+            self.plan_error = None
+        except (local_ai.LocalAIError, ValueError) as exc:
+            self.plan_error = f"{type(exc).__name__}: {exc}"[:200]
+
+    def snapshot(self):
+        # Mark the inventory even while stopped; watched prices fill the gaps.
+        account = self.engine.snapshot(prices_from_quotes(self._quotes()))
+        coordinator = self.plan or ({"error": self.plan_error} if self.plan_error else None)
+        return {
+            "running": self.running,
+            "paper_only": True,
+            "order_permission": False,
+            "budget_eur": self.engine.budget_eur,
+            "interval_s": self.interval,
+            "started_at": self.started_at,
+            "last_tick": self.last_tick,
+            "opened_total": self.engine.opened,
+            "closed_total": self.engine.closed,
+            "halted": self.halted,
+            "halt_reason": self.halt_reason,
+            "drawdown_pct": round(max(0.0, 1 - account["equity_eur"] / self.peak_equity) * 100, 2)
+            if self.peak_equity else 0.0,
+            "positions": account["positions"][:50],
+            "unpriced": account["unpriced"][:50],
+            "position_count": self.account.position_count(),
+            "equity_eur": round(account["equity_eur"], 4),
+            "cash_by_quote": account["cash_by_quote"],
+            "tickets": self.tickets[-MAX_TICKETS:],
+            "coordinator": coordinator,
+            "last_error": self.engine.last_error,
+        }

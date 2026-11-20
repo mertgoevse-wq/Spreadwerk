@@ -123,7 +123,9 @@ class TaskRouter:
         spec = TASKS[task]
         found, seen = [], set()
         roles = [spec["role"]] if spec["role"] else []
-        if task == "diagnostics":
+        if task in ("fast_analysis", "diagnostics"):
+            # Short quality checks go to the analyst first: a local "auto"
+            # gateway can be slow, while the analyst answers in about a second.
             roles = ["analyst", "fast_decision"]
         for role in roles:
             if role not in VALID_ROLES:
@@ -199,7 +201,7 @@ class TaskRouter:
         errors = []
         for label, config, role in self._candidates(task):
             policy = automatic_inference_policy(config)
-            paid = not (_is_local(config.base_url) or policy in {"local", "free_model"})
+            paid = not (_is_local(config.base_url) or policy in {"local", "free_model", "free_tier"})
             if paid and (not budget["allow_paid"] or (
                     budget["monthly_limit_eur"] > 0 and budget["spent_eur"] >= budget["monthly_limit_eur"])):
                 errors.append(f"{label}: kostenpflichtig und kein Budget freigegeben.")

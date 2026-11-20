@@ -61,6 +61,10 @@ class MultiQuotePaper:
         with closing(sqlite3.connect(self.path)) as db, db:
             return {quote: cash for quote, cash in db.execute("SELECT quote, cash FROM balances ORDER BY quote")}
 
+    def position_count(self):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            return db.execute("SELECT COUNT(*) FROM positions").fetchone()[0]
+
     def buy(self, market, quote, symbol, amount_eur, price_quote):
         if quote not in QUOTES:
             raise ValueError("Unbekannte Quote-Währung.")

@@ -819,6 +819,7 @@ function render() {
     setText("run-button-label", running ? "Papierhandel pausieren" : "Papierhandel starten");
     byId("run-button").disabled = busy || !connected || !canRun;
     renderAccount(account);
+    renderPaperLive();
     renderAutopilot();
     renderSwarm();
     renderVenues(quotes, freshQuotes, account);
@@ -899,6 +900,22 @@ tickerControl.addEventListener("click", () => {
     tickerWindow.dataset.paused = String(paused);
 });
 
+function renderPaperLive() {
+    const live = state?.paper_live || {};
+    const button = byId("paper-live-button");
+    const running = Boolean(live.running);
+    button.disabled = busy || !connected || state?.mode !== "PAPER_ONLY";
+    button.dataset.running = String(running);
+    setText("paper-live-label", running ? "Ticks anhalten" : "Koordinator + Papier-Ticks");
+    const count = Number(live.position_count || 0);
+    present("paper-live-state", running ? count + " offen" : "aus", running ? "good" : "muted");
+    const cash = live.cash_by_quote || {};
+    const equity = Number(live.equity_eur);
+    setText("paper-live-note", running
+        ? `${Number.isFinite(equity) ? money.format(equity) : "–"} · EUR ${decimal.format(cash.EUR || 0)}`
+        : "Ein-Klick-Start");
+}
+
 function updateMotion() {
     tickerWindow.tabIndex = reducedMotion.matches ? 0 : -1;
 }
@@ -908,6 +925,11 @@ updateMotion();
 byId("run-button").addEventListener("click", () => {
     const running = !state.running;
     act("/api/run", { running }, running ? "Papierhandel gestartet." : "Papierhandel pausiert.");
+});
+byId("paper-live-button").addEventListener("click", () => {
+    const action = state?.paper_live?.running ? "stop" : "start";
+    act("/api/paper-live", { action },
+        action === "start" ? "Koordinator und Papier-Ticks gestartet." : "Papier-Ticks angehalten.");
 });
 byId("autopilot-button").addEventListener("click", () => {
     act("/api/pipeline", {}, "Gesamttraining eingeplant: alle Märkte, alle Modelle, Schwarm und KI.");

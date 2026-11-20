@@ -78,3 +78,20 @@ Nach größeren Änderungen `python tools/project_graph.py` ausführen und die P
 - Der Trainingsbericht wird erst nach `archive_tail` geschrieben, damit alle Ergebnisse enthalten sind.
 - FinBERT-Fine-Tuning läuft auf der CPU und kann die Live-Scores für einige Minuten pausieren.
 - Nach jedem Neustart von Port 8766 den alten Zyklus stoppen, bevor ein neuer gestartet wird.
+
+## Erledigt am 20. November 2026
+- [x] **Ein-Klick-Start:** `Spreadwerk-Paper.cmd` und der Knopf
+      **Koordinator + Papier-Ticks** (`POST /api/paper-live`) starten den lokalen
+      Koordinator und die Papier-Ticks; 20 % Reserve bleiben erhalten.
+- [x] **Eine Backtest-Engine:** `walk_forward.simulate` delegiert an
+      `model_portfolio.replay`; `tools/engine_equivalence.py` belegt 0 Abweichungen.
+- [x] **Freie Modelle:** NVIDIA-NIM-Nemotron als `free_tier` angebunden (echter
+      200er-Aufruf), Kilo-Free-Modelle liefern jetzt Text statt Denkprotokoll.
+      Rollen: FreeLLMAPI / NIM Lightning / Kilo Lightning.
+- [x] **Aufgeräumt:** 632 MB ungenutzte OpenClaw-npm-Installation, Proof-Ordner,
+      alte Vorschau-Datenbank und `__pycache__` entfernt (`data` 858 → 223 MB).
+- [ ] **OmniRoute:** blockiert, weil `STORAGE_ENCRYPTION_KEY` für die vorhandene
+      `~/.omniroute/storage.sqlite` fehlt; Schlüssel wiederherstellen, dann Profil
+      auf `http://localhost:20128/v1` anlegen.
+- [ ] **Walk-Forward:** 8 Märkte, 0 qualifiziert; nächster Schritt sind mehr
+      Märkte und ein Vergleich der Faltungen gegen die Kostenstressstufe.

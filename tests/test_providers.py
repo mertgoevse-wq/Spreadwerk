@@ -128,7 +128,8 @@ class ProviderTests(unittest.TestCase):
             chat_completion(ultra, messages, max_tokens=384)
             self.assertEqual(json.loads(send.call_args.kwargs["payload"])["chat_template_kwargs"], {"enable_thinking": False})
             chat_completion(bolt, messages, max_tokens=1024)
-            self.assertNotIn("chat_template_kwargs", json.loads(send.call_args.kwargs["payload"]))
+            self.assertEqual(json.loads(send.call_args.kwargs["payload"])["chat_template_kwargs"],
+                             {"enable_thinking": False})
 
     def test_automatic_policy_distinguishes_local_inference_from_gateways(self):
         self.assertEqual(automatic_inference_policy(ProviderConfig.ollama("qwen3.5:2b")), "local")
@@ -146,7 +147,11 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(automatic_inference_policy(ProviderConfig("https://openrouter.ai/api/v1", "openrouter/free")), "free_model")
         self.assertEqual(automatic_inference_policy(ProviderConfig("https://ai-gateway.kilo.ai/api/v1", "z-ai/glm-5:free")), "free_model")
         self.assertEqual(automatic_inference_policy(ProviderConfig("https://api.groq.com/openai/v1", "openai/gpt-oss-20b")), "unknown")
-        self.assertEqual(automatic_inference_policy(ProviderConfig.nvidia("nvidia/nemotron-3.5-bolt-e4b")), "unknown")
+        self.assertEqual(automatic_inference_policy(ProviderConfig.nvidia("nvidia/nemotron-3.5-bolt-e4b")), "free_tier")
+        self.assertEqual(automatic_inference_policy(
+            ProviderConfig.nvidia("nvidia/nemotron-3.5-lightning-30b-a3b")), "free_tier")
+        self.assertEqual(automatic_inference_policy(
+            ProviderConfig.nvidia("nvidia/nvclip")), "unknown")
 
 
 if __name__ == "__main__":

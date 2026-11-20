@@ -108,3 +108,35 @@ Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\User
    ```
 2. Laufenden Dienst über `GET /api/state` (oder `GET /v1/models`) prüfen. Gespeicherte Modellberichte liegen unter `data/models/crypto_daily.json`, `data/models/experimental-both.json`, `data/models/crypto_orderbook_1m.json` und `data/models/training_ledger.jsonl`.
 3. Bei Strategieänderungen neue Prüffenster, chronologische Trennung, Drawdown- und Kostenannahmen (`blocked_by_cost_count`, `max_drawdown_pct`, `cycle_hurdle_bps`) beibehalten. Forschungsmodelle werden niemals automatisch in die Orderausführung übernommen.
+
+## Ein-Klick-Papierstart und eine Backtest-Engine (20. November 2026)
+
+- **Ein Knopf, kein neuer Hauptknopf:** In der Übersicht sitzt neben
+  **Papierhandel starten** der sekundäre Knopf **Koordinator + Papier-Ticks**
+  (`#paper-live-button`, Statuszeile `#paper-live-state`/`#paper-live-note`).
+  Er ruft `POST /api/paper-live` mit `{"action":"start"|"stop"}` auf. Der
+  Dienst `paper_live.py` hält das Multi-Quote-Konto, tickt alle 20 s, hält 20 %
+  Reserve, nimmt Gewinn/Stop und startet Ollama plus einen beratenden
+  Koordinator-Plan. `Spreadwerk-Paper.cmd` macht dasselbe per Doppelklick über
+  `tools/paper_live_start.py` (setzt den von der Oberfläche erwarteten Header
+  `X-Bot-Request: 1`).
+- **Nur eine Backtest-Engine:** `walk_forward.simulate` delegiert an
+  `model_portfolio.replay`; die zweite Schleife ist entfernt. `Portfolio`
+  akzeptiert dafür Mindestmengen `0`, führt Gewinn/Verlust-Zähler und nimmt ein
+  Startkapital. `tools/engine_equivalence.py` vergleicht beide Pfade
+  (18 Vergleiche, 0 Abweichungen).
+- **Provider:** NVIDIA NIM gilt für die geprüften Nemotron-Modelle als
+  `free_tier`; Kilo-Free-Antworten kommen jetzt als Text statt nur als
+  Denkprotokoll. Rollen: FreeLLMAPI (schnell), NVIDIA NIM Lightning (Trainer),
+  Kilo Free Lightning (Analyst). Rat 4/4, Koordinator ok. Einzelheiten in
+  [LOCAL_AI_STACK.md](LOCAL_AI_STACK.md).
+- **Walk-Forward, real:** `python tools/walk_forward_all.py --limit 12 --folds 3`
+  wertete 8 Märkte mit je 900 Tageskerzen aus (USDT/USDC über den dokumentierten
+  EUR-Proxy), 4 Märkte lieferten zu wenige Kerzen. Ergebnis: 0 qualifizierte
+  Märkte. Der Lauf bleibt Papier und fördert keinen Kandidaten in die
+  Schutzschleuse.
+- **Aufgeräumt:** `data/openclaw/runtime` (632 MB npm-Installation, von keiner
+  Codestelle referenziert), Schwarm-/Rollen-Proof-Ordner, die alte
+  Vorschau-Datenbank, doppelte Backup-Sätze und alle `__pycache__`-Ordner sind
+  entfernt. `data` sank von 858 MB auf 223 MB; `data/models` (141 MB) bleibt,
+  weil die Trainingsläufe ihre Artefakte selbst bereinigen.

@@ -3,6 +3,8 @@ import unittest
 from types import SimpleNamespace
 
 import walk_forward
+from model_features import BUY, SELL
+from model_portfolio import Risk, replay
 
 
 def bars_from(closes):
@@ -14,12 +16,26 @@ def bars_from(closes):
 class SimulateTest(unittest.TestCase):
     def test_costs_reduce_the_ending_equity(self):
         bars = bars_from([100, 101, 102, 103, 104, 105])
-        free = walk_forward.simulate(bars, {1: "BUY", 4: "SELL"}, 1, 5, walk_forward.Costs(0, 0))
-        costly = walk_forward.simulate(bars, {1: "BUY", 4: "SELL"}, 1, 5, walk_forward.Costs(50, 25))
+        free = walk_forward.simulate(bars, {1: BUY, 4: SELL}, 1, 5, walk_forward.Costs(0, 0))
+        costly = walk_forward.simulate(bars, {1: BUY, 4: SELL}, 1, 5, walk_forward.Costs(50, 25))
         self.assertGreater(free["ending_eur"], costly["ending_eur"])
         self.assertGreater(free["ending_eur"], 25)
         self.assertEqual(free["round_trips"], 1)
         self.assertFalse(free["open_position"])
+
+    def test_delegates_to_the_shared_portfolio_engine(self):
+        bars = bars_from([100 * math.exp(0.003 * index) for index in range(120)])
+        signals = {90: BUY, 110: SELL}
+        for costs in (walk_forward.Costs(0, 0), walk_forward.Costs(10, 5)):
+            with self.subTest(costs=costs):
+                direct = walk_forward.simulate(bars, signals, 80, 119, costs)
+                shared = replay(
+                    bars, signals, 80, 119, walk_forward.RULES,
+                    Risk(fee_bps=costs.fee_bps, slippage_bps=costs.slippage_bps,
+                         max_position=1.0, close_stop=1.0, drawdown_limit=1.0),
+                )
+                self.assertAlmostEqual(direct["ending_eur"], shared["ending_eur"], places=5)
+                self.assertEqual(direct["round_trips"], shared["round_trips"])
 
     def test_bad_window_and_prices_are_rejected(self):
         bars = bars_from([100, 101, 102])

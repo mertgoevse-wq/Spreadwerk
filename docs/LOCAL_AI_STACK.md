@@ -111,3 +111,67 @@ umgetauscht.
   keine vollständige MacKinnon-Tabelle.
 * Alle Ergebnisse sind Papier. Es gibt keine Börsenorder, keinen Hebel und keine
   Auszahlung. Die 5-Gate-Schleuse in `live_gate.py` bleibt unverändert.
+
+## Freie Endpunkte und Rollen (20. November 2026)
+
+- **NVIDIA NIM:** Die gespeicherten Profile erreichen den kostenlosen
+  Entwickler-Endpunkt mit `GET /v1/models` (33 Modelle) und einem echten
+  `POST /v1/chat/completions` (HTTP 200). `providers.NVIDIA_FREE_MODELS` listet
+  die geprüften Chat-Modelle; `automatic_inference_policy` meldet sie als
+  `free_tier`, damit der Router sie ohne Budgetfreigabe nutzt. Der Modellaufruf
+  setzt für `nemotron-3*` immer `chat_template_kwargs.enable_thinking=false`,
+  weil die freien Endpunkte sonst nur `reasoning_content` und keinen
+  `content` liefern.
+- **Kilo Free:** `GET /models` liefert 472 Modelle, davon 12 mit `:free`
+  (u. a. `nvidia/nemotron-3.5-lightning:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`).
+  Ein Aufruf ohne Schlüssel funktioniert. Ohne `reasoning_effort: none` antwortet
+  das Gateway nur mit dem Denkprotokoll; `providers.chat_completion` setzt den
+  Parameter für alle `:free`-Modelle und fällt zusätzlich auf `reasoning` bzw.
+  `reasoning_content` zurück. Das behebt die früheren „ungültige Antwort“-Fehler.
+- **Rollen:** `fast_decision` = FreeLLMAPI `auto` (lokal, geprüft),
+  `trainer` = NVIDIA NIM `nvidia/nemotron-3.5-lightning-30b-a3b` (freier Endpunkt),
+  `analyst` = Kilo Free `nvidia/nemotron-3.5-lightning:free`. Der Rat antwortet
+  damit 4/4 (Research, Risiko, Trainer, Kritiker) und der lokale Koordinator
+  liefert zusätzlich einen validierten Plan (kalt ca. 26–42 s).
+- **OmniRoute (blockiert):** CLI 3.8.53 und Dienst auf `127.0.0.1:20128` sind
+  vorhanden, der Modellkatalog antwortet aber mit `catalog_build_timeout`. Die
+  CLI meldet, dass `STORAGE_ENCRYPTION_KEY` fehlt, während
+  `~/.omniroute/storage.sqlite` (404,6 MB) bereits verschlüsselt ist. Ohne den
+  ursprünglichen Schlüssel kann der Dienst keine Provider laden. Abhilfe:
+  Schlüssel in `C:\Users\<Benutzer>\.omniroute\.env` wiederherstellen und den
+  Dienst neu starten; danach genügt im Dashboard ein OmniRoute-Profil mit
+  `http://localhost:20128/v1`. Ein Neuaufsetzen der Datenbank würde alle
+  hinterlegten Provider-Zugänge löschen und wurde deshalb nicht durchgeführt.
+
+## Ein-Klick-Papierstart
+
+`Spreadwerk-Paper.cmd` startet die vorhandene Desktop-App und ruft danach
+`tools/paper_live_start.py` auf. Derselbe Weg steckt hinter dem Knopf
+**Koordinator + Papier-Ticks** in der Übersicht (`POST /api/paper-live`,
+`{"action":"start"|"stop"}`). `paper_live.PaperLive` hält das Multi-Quote-Konto
+(`data/paper-multi-live.db`), tickt alle 20 s gegen die Live-Quotes des
+Dashboards, nimmt Gewinn/Stop mit, hält 20 % Reserve (`max_exposure_share=0.8`)
+und startet Ollama sowie einen beratenden Koordinator-Plan. Es gibt weiterhin
+kein Orderrecht.
+
+Gemessener Lauf am 20. November 2026 (`python tools/multi_quote_live.py
+--reset --once --budget 100`): 40 Papier-Tickets à 2 € geöffnet, 40 Positionen,
+EUR-Bestand 20,00 € (Reserve), USDT 0,00 €, USDC 0,00 €, Equity 99,92 € nach
+10 bps Gebühr. Die laufende Instanz eröffnete danach weitere Tickets aus
+freiem Guthaben; Equity und Bestände stehen live unter `paper_live` in
+`/api/state`.
+
+## Eine Backtest-Engine
+
+`walk_forward.simulate` führt keine eigene Schleife mehr aus, sondern ruft
+`model_portfolio.replay` mit `max_position=1.0` und deaktivierten Stops auf.
+`tools/engine_equivalence.py` vergleicht beide Pfade über sechs Strategien und
+drei Kostenstufen: 18 Vergleiche, 0 Abweichungen, größte Differenz 4,4e-07 €
+(Rundung auf acht Nachkommastellen). Der Test
+`test_delegates_to_the_shared_portfolio_engine` hält die Delegation fest.
+
+Der Papier-Loop hat eine eigene Kill-Linie: `paper_live.KILL_DRAWDOWN = 0.15`
+stoppt neue Tickets, sobald die Equity 15 % unter ihrem Höchststand liegt.
+Bestehende Positionen werden weiter über Stop und Take-Profit geschlossen; ein
+Neustart des Knopfs setzt die Sperre zurück. Die Sperre erscheint als `halted`,
+`halt_reason` und `drawdown_pct` in `/api/state`.

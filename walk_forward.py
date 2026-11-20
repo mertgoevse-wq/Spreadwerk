@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import isfinite
 
+from model_features import BUY
+from model_portfolio import Risk, replay
 from strategies import SIGNALS, SPECS
 from strategy_risk import correlation_gate, kill_line
 from strategy_validation import neighbor_test, triple_barrier
@@ -19,6 +21,8 @@ TARGET_BPS = 300
 STOP_BPS = 150
 MAX_BARS = 20
 MIN_TRADES = 3
+# No exchange minimums: walk-forward compares strategy families on one series.
+RULES = {"step": 1e-8, "min_base": 0.0, "min_quote": 0.0}
 
 
 @dataclass(frozen=True)
@@ -37,41 +41,25 @@ def _price(value, name):
 
 
 def simulate(bars, signals, first, last, costs, *, initial=25.0):
-    """Long-only, next-bar-open simulation with fee and slippage."""
+    """Fold simulation delegated to the shared portfolio engine."""
     if not 0 < first <= last < len(bars):
         raise ValueError("Ungültiges Fenster.")
-    fee = costs.fee_bps / 10_000
-    slip = costs.slippage_bps / 10_000
-    cash, quantity, entry = float(initial), 0.0, 0.0
-    trades, equity, peak, drawdown = [], [], float(initial), 0.0
     for index in range(first, last + 1):
-        bar = bars[index]
-        open_price = _price(bar.open, "Open")
-        if index in signals and quantity == 0:
-            notional = cash
-            price = open_price * (1 + slip)
-            quantity = (notional - notional * fee) / price
-            entry = price
-            cash = 0.0
-            trades.append({"side": "BUY", "index": index, "price": price})
-        elif index in signals and quantity > 0:
-            price = open_price * (1 - slip)
-            gross = quantity * price
-            cash = gross - gross * fee
-            trades.append({"side": "SELL", "index": index, "price": price,
-                           "pnl": round((price / entry - 1) * 10_000, 2)})
-            quantity, entry = 0.0, 0.0
-        value = cash + quantity * _price(bar.close, "Close")
-        equity.append(value)
-        peak = max(peak, value)
-        drawdown = max(drawdown, (peak - value) / peak * 100 if peak else 0.0)
-    ending = equity[-1] if equity else float(initial)
-    closed = [trade for trade in trades if trade["side"] == "SELL"]
-    wins = sum(1 for trade in closed if trade.get("pnl", 0) > 0)
-    return {"ending_eur": round(ending, 6), "return_pct": round((ending / initial - 1) * 100, 4),
-            "max_drawdown_pct": round(drawdown, 4), "round_trips": len(closed),
-            "win_rate_pct": round(100 * wins / len(closed), 2) if closed else 0.0,
-            "open_position": quantity > 0, "trades": trades}
+        _price(bars[index].open, "Open")
+        _price(bars[index].close, "Close")
+    result = replay(
+        bars, signals, first, last, RULES,
+        Risk(fee_bps=costs.fee_bps, slippage_bps=costs.slippage_bps,
+             max_position=1.0, close_stop=1.0, drawdown_limit=1.0),
+        initial=float(initial),
+    )
+    closed = result["wins"] + result["losses"]
+    return {"ending_eur": round(result["ending_eur"], 6),
+            "return_pct": round((result["ending_eur"] / initial - 1) * 100, 4),
+            "max_drawdown_pct": round(result["max_drawdown_pct"], 4),
+            "round_trips": result["round_trips"],
+            "win_rate_pct": round(100 * result["wins"] / closed, 2) if closed else 0.0,
+            "open_position": result["open_position"]}
 
 
 def barrier_sample(bars, signals, first, last):
@@ -95,10 +83,9 @@ def barrier_sample(bars, signals, first, last):
             target_bps=TARGET_BPS, stop_bps=STOP_BPS, max_bars=horizon,
         )
         labels.append({"index": index, "label": label, "bars": held})
-    successes = sum(1 for row in labels if row["label"] == "BUY")
+    successes = sum(1 for row in labels if row["label"] == BUY)
     return {"entries": len(labels), "targets": successes,
-            "hit_rate_pct": round(100 * successes / len(labels), 2) if labels else 0.0,
-            "labels": labels}
+            "hit_rate_pct": round(100 * successes / len(labels), 2) if labels else 0.0}
 
 
 def _windows(length, warmup, folds):

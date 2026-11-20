@@ -29,7 +29,7 @@ class LiveMultiQuote:
     def __init__(self, account, *, budget_eur=100.0, max_positions=200, max_share=0.05,
                  min_ticket=1.0, take_profit_bps=DEFAULT_TAKE_PROFIT_BPS,
                  stop_bps=DEFAULT_STOP_BPS, cooldown_seconds=300.0,
-                 convert_min_eur=5.0):
+                 convert_min_eur=5.0, max_exposure_share=0.8):
         if not 0 < float(budget_eur) <= 1_000_000:
             raise ValueError("Budget muss zwischen 0 und 1.000.000 EUR liegen.")
         if take_profit_bps <= 0 or stop_bps <= 0:
@@ -43,6 +43,8 @@ class LiveMultiQuote:
         self.stop_bps = float(stop_bps)
         self.cooldown = max(0.0, float(cooldown_seconds))
         self.convert_min_eur = max(1.0, float(convert_min_eur))
+        # Keep a cash reserve so the loop can still act after a full first tick.
+        self.max_exposure_eur = self.budget_eur * max(0.1, min(float(max_exposure_share), 1.0))
         self.watch = {}
         self.last_entry = 0.0
         self.opened = 0
@@ -78,9 +80,9 @@ class LiveMultiQuote:
         return self.account.balances().get(quote, 0.0) + 1e-9 >= needed_quote
 
     def fund(self, amount_eur):
-        """Deposit starting capital once; existing balances are never overwritten."""
+        """Deposit starting capital once; existing cash or inventory is kept."""
         balances = self.account.balances()
-        if any(value > 0 for value in balances.values()):
+        if any(value > 0 for value in balances.values()) or self.account.position_count():
             return {"funded": False, "balances": balances}
         self.account.deposit("EUR", float(amount_eur))
         return {"funded": True, "balances": self.account.balances()}
@@ -125,7 +127,8 @@ class LiveMultiQuote:
             )
             ticket_eur = self._ticket()
             for row in candidates:
-                if len(open_markets) >= self.max_positions:
+                if (len(open_markets) >= self.max_positions
+                        or len(open_markets) * ticket_eur + ticket_eur > self.max_exposure_eur):
                     break
                 quote = row["quote"]
                 amount_quote = ticket_eur / self.account.fx[quote]
