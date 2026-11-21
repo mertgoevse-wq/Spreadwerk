@@ -32,7 +32,10 @@ Die Ordner enthalten die Upstream-`SKILL.md`-Dateien und ihre Referenzen. Namen
 mit `ml4t-` entsprechen dem Präfix des Upstream-Installers; die Kryhr-Ordner
 behalten ihre Originalnamen, damit das Frontmatter passt. Die YAML-Abhängigkeiten
 der ML4T-Skills wurden auf die installierten `ml4t-*`-Namen umgestellt; Links im
-Fließtext behalten die Upstream-Namen. Genaue Commits stehen in `manifest.json`.
+Fließtext behalten die Upstream-Namen. Einige Kryhr-Skills verlinken auf nicht
+installierte Geschwister (z. B. `fill-feasibility-and-impossible-fill-detection`);
+das sind optionale Vertiefungen, keine Loader-Abhängigkeit. Genaue Commits stehen
+in `manifest.json`.
 
 ## Reihenfolge
 
