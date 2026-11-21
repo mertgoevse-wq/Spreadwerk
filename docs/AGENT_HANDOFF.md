@@ -20,6 +20,13 @@
 - **Versteckter Cache-Fehler behoben:** `WorldMarkets.refresh()` löschte jede fremde JSON-Datei unter `data/global/`; damit verschwanden SEC-Earnings, Fundamentals und ECB-Cache und PEAD war zeitweise leer. Jetzt werden nur echte Marktcaches mit `symbol`/`fetched_at`/`bars` entfernt; `test_refresh_does_not_delete_shared_research_caches` schützt die Quellen. Nach dem Fix Earnings/Fundamentals neu geladen und PEAD wiederholt.
 - **Autopilot-Bericht:** Nach `READY` zeigte `latest.json` noch `report RUNNING / cleanup QUEUED`. Der Abschlussbericht patcht jetzt nach erfolgreicher Bereinigung die terminalen Jobzustände; ein voller Lauf prüft das nochmals.
 
+### Autopilot full (Stand 21:41)
+
+- **Start:** `scope=everything`, `all_models=true`, `continuous=false`, `wait_for_quotes=false`, Zyklus `225d6a3eee9745d9834d6fe9d3b03b1e`.
+- **Fortschritt:** 2/12 Jobs abgeschlossen (`data_check`, `train_core`), `train` läuft bei 10,8 % im LightGBM-/Archivschritt über **1.050 Märkte**. Keine Job-Fehler; der Bericht ist noch nicht erreicht.
+- **Laufzeit:** Start 21:30, Beobachtung bis 21:42; die volle Breite ist bewusst nicht auf 60 Märkte gekürzt. Der Lauf bleibt im Dienst aktiv; ein Abschluss wird erst als Erfolg bezeichnet, wenn `READY` und der finale Bericht vorliegen.
+- **Status:** `RUNNING`, kein Modell qualifiziert, keine Promotion, `PAPER_ONLY`.
+
 ### Offen
 
 - **Echte Auktionsdaten** fehlen; Overnight bleibt `proxy_only`.

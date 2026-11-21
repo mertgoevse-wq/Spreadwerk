@@ -45,6 +45,9 @@ Handelsvorteil bewiesen ist. Der vollständige Bericht steht in
 
 **Bereits umgesetzt:** Placebo-/Nichtüberlappungs-Gate, vorab registrierte
 Risk-Managed Rotation, Deflated Sharpe, Ein-Klick-Gates und Datenretention.
+Zusätzlich: Borrow-/Short-Carry für Pairs, Auktions-/Overnight-Gate,
+Options-Skew/VRP, Earnings-Ton/Guide, Accruals/Qualität und der Schutz der
+Forschungs-Caches vor dem Markt-Cache-Aufräumen.
 
 **Rangfolge für den nächsten Nutzen:**
 
