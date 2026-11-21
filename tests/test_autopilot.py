@@ -244,6 +244,35 @@ class AutopilotTests(TestCase):
             self.assertFalse(report["candidate"]["approved"])
             self.assertFalse(report["promotion_allowed"])
 
+    def test_normalize_saved_reports_preserves_a_genuine_future_approval(self):
+        output = self.data / "autopilot"
+        output.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "version": 1, "cycle_id": "approval-1", "ready": True,
+            "candidate": {
+                "symbol": "WFTEST", "source": "walk_forward",
+                "qualified": True, "approved": True, "live_ready": True,
+                "promotion_allowed": True,
+            },
+            "jobs": [{"kind": "report", "state": "RUNNING"}],
+            "results": {},
+        }
+        path = output / "latest.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+        class CompletedQueue:
+            @staticmethod
+            def jobs(cycle_id, limit):
+                return [{"kind": "report", "state": "COMPLETED", "progress": 100.0}]
+
+        Autopilot.normalize_saved_reports(self.data, queue=CompletedQueue())
+        report = json.loads(path.read_text(encoding="utf-8"))
+        self.assertTrue(report["candidate"]["qualified"])
+        self.assertTrue(report["candidate"]["approved"])
+        self.assertTrue(report["candidate"]["live_ready"])
+        self.assertTrue(report["candidate"]["promotion_allowed"])
+        self.assertEqual(report["candidate"]["status"], "approved")
+
     def test_cycle_report_shows_current_candidate_as_not_approved_and_terminal(self):
         models = self.data / "models"
         models.mkdir(exist_ok=True)

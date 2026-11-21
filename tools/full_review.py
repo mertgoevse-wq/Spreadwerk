@@ -24,6 +24,7 @@ REPORTS = {
     "tone": "earnings-tone.json",
     "quality": "quality-factor.json",
     "carry": "carry-review.json",
+    "funding_carry": "funding-carry.json",
     "pead": "pead-review.json",
     "meta_gate": "meta-label-gate.json",
     "meta_pooled": "meta-pooled.json",
@@ -54,6 +55,7 @@ def summarize(directory):
     tone = loaded.get("tone") or {}
     quality = loaded.get("quality") or {}
     carry = loaded.get("carry") or {}
+    funding_carry = loaded.get("funding_carry") or {}
     pead = loaded.get("pead") or {}
     leadlag = loaded.get("leadlag") or {}
     news = loaded.get("news") or {}
@@ -97,6 +99,8 @@ def summarize(directory):
             "quality_candidate": quality.get("candidate"),
             "carry_vix_status": (carry.get("vix") or {}).get("status"),
             "commodity_curves": (carry.get("commodity") or {}).get("status"),
+            "funding_carry_status": funding_carry.get("status"),
+            "funding_carry_candidates": funding_carry.get("candidate_count"),
             "pead_candidate": (pead.get("pooled") or {}).get("candidate"),
             "pead_exploratory_candidate": (pead.get("pooled") or {}).get("exploratory_candidate"),
             "pead_holdout_positive": len(pead.get("holdout_positive") or ()),

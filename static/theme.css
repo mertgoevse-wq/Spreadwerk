@@ -179,6 +179,33 @@ code {
     box-shadow: none;
 }
 .panel-head { padding: 9px 2px 0; }
+.panel-head { align-items: flex-start; }
+.panel-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    margin-left: auto;
+    min-width: 24px;
+    min-height: 22px;
+    padding: 3px 5px;
+    border: 0;
+    border-bottom: 1px solid var(--rule-strong);
+    border-radius: 0;
+    background: transparent;
+    color: var(--faint);
+    font: 600 9px var(--mono);
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+}
+.panel-toggle:hover { color: var(--text); border-bottom-color: var(--text); }
+.panel-toggle-mark { display: inline-block; width: 9px; text-align: center; font-size: 12px; line-height: 1; }
+.panel.is-collapsed > :not(.panel-head) { display: none; }
+.panel.is-collapsed .panel-head { padding-bottom: 8px; }
+.panel.is-collapsed .panel-toggle { color: var(--muted); }
+.training-details { margin-top: 6px; border-top: 1px solid var(--rule-strong); padding-top: 7px; }
+.training-details > summary { font-family: var(--serif); font-size: 14px; color: var(--text); }
+.training-details[open] > summary { margin-bottom: 4px; }
 .panel-head h2, .panel-head h3 {
     font-family: var(--serif);
     font-size: 17px;

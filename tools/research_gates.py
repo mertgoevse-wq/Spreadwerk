@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 from carry import report as carry_report  # noqa: E402
 from cost_calibration import apply_to_execution, report as cost_report  # noqa: E402
 from earnings_tone import review as earnings_tone_review  # noqa: E402
+from funding_carry import review as funding_carry_review  # noqa: E402
 from overnight_reversal import review as overnight_review  # noqa: E402
 from options_vrp import review as options_review  # noqa: E402
 from quality_factor import review as quality_review  # noqa: E402
@@ -86,6 +87,9 @@ def run(data_dir, *, min_bars=900, write=True):
     carry = guarded("carry", lambda: carry_report(data_dir, world))
     if carry:
         _write(directory / "carry-review.json", carry)
+    funding_carry = guarded("funding_carry", lambda: funding_carry_review(data_dir))
+    if funding_carry:
+        _write(directory / "funding-carry.json", funding_carry)
     pead = guarded("pead", lambda: pead_review(
         data_dir, data, world,
         symbols=[symbol for symbol in data
@@ -145,6 +149,7 @@ def main():
           f"Kalibrierung {summary['data']['calibration_active']}")
     for key in ("rotation_passes", "rotation_risk_passes", "benchmark_passes",
                 "pairs_passed", "pead_survives", "overnight_status",
+                "funding_carry_status", "funding_carry_candidates",
                 "options_status", "tone_status", "quality_status",
                 "world_qualified"):
         print(f"  {key:<26}{gates.get(key)}")

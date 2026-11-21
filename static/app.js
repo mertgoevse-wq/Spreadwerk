@@ -1399,6 +1399,60 @@ byId("auto-button").addEventListener("click", () => {
     act("/api/ai", { automatic }, automatic ? "Automatische KI-Analyse aktiviert." : "Automatische KI-Analyse deaktiviert.");
 });
 
+const collapsedPanelsKey = "spreadwerk.collapsed-panels.v1";
+
+function readCollapsedPanels() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(collapsedPanelsKey));
+        return new Set(Array.isArray(saved) ? saved.filter((item) => typeof item === "string") : []);
+    } catch {
+        return new Set();
+    }
+}
+
+function writeCollapsedPanels(panels) {
+    try {
+        localStorage.setItem(collapsedPanelsKey, JSON.stringify([...panels]));
+    } catch {
+        // Collapsing is a display preference; storage limits must not block it.
+    }
+}
+
+function setPanelCollapsed(panel, button, collapsed, saved) {
+    panel.classList.toggle("is-collapsed", collapsed);
+    button.setAttribute("aria-expanded", String(!collapsed));
+    button.querySelector(".panel-toggle-mark").textContent = collapsed ? "+" : "−";
+    button.querySelector(".sr-only").textContent = collapsed ? "Details ausklappen" : "Details einklappen";
+    if (saved) {
+        const key = panel.dataset.collapseKey;
+        if (collapsed) saved.add(key);
+        else saved.delete(key);
+        writeCollapsedPanels(saved);
+    }
+}
+
+function setupPanelCollapses() {
+    const saved = readCollapsedPanels();
+    document.querySelectorAll("article.panel").forEach((panel, index) => {
+        const head = panel.querySelector(":scope > .panel-head");
+        if (!head || head.querySelector(":scope > .panel-toggle")) return;
+        const heading = head.querySelector("h2, h3");
+        const key = panel.id || heading?.id || "panel-" + index;
+        panel.dataset.collapseKey = key;
+        panel.classList.add("panel-collapsible");
+        const button = node("button", undefined, "panel-toggle");
+        button.type = "button";
+        button.title = "Details ein- oder ausklappen";
+        button.setAttribute("aria-expanded", "true");
+        button.append(node("span", "−", "panel-toggle-mark"),
+            node("span", "Details einklappen", "sr-only"));
+        button.addEventListener("click", () => setPanelCollapsed(
+            panel, button, !panel.classList.contains("is-collapsed"), saved));
+        head.append(button);
+        if (saved.has(key)) setPanelCollapsed(panel, button, true, saved);
+    });
+}
+
 function updateNav() {
     const section = location.hash || "#overview";
     const target = byId(section.slice(1));
@@ -1418,6 +1472,7 @@ window.addEventListener("resize", () => {
     if (state?.account) drawEquity(state.account);
 });
 updateNav();
+setupPanelCollapses();
 const updateClock = () => setText("clock", clock.format(new Date()));
 updateClock();
 setInterval(updateClock, 1000);

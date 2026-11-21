@@ -1,5 +1,13 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
+## Funding-Carry, Berichtsnormalisierung und Dashboard-Details (21. November 2026, spät)
+
+**Arbeitsbaum:** `main`, kein Push. Die gespeicherten `latest.json`- und Cycle-Berichte sind jetzt aus der maßgeblichen Job-Datenbank normalisiert: alle Jobs terminal, Kandidaten bleiben historisch, nur echte `strategy_swarm`-Kandidaten werden blockiert. Ein neuer Test prüft alle Jobzustände und eine künftige echte Freigabe.
+
+**Neue Research:** `funding_carry.py` misst delta-neutralen Spot-/Perp-Carry mit Funding, Basisänderung und vier Gebührenbeinen. Lauf über BTC/ETH/SOL/XRP/BNB, 10 bp je Leg und Seite, 14 Tage: **0 Kandidaten**. Der Bruttocarry ist positiv (+0,12 bis +0,39 % je Trade), aber das Kostenbudget liegt nur bei rund 8 bp je Leg und Seite; der Holdout ist in allen fünf Märkten negativ. Keine Promotion, keine Echtgeld-Freigabe. Details: [RESEARCH_NEXT_2026-11-21.md](RESEARCH_NEXT_2026-11-21.md).
+
+**Dashboard:** Training-Details starten eingeklappt; jedes Panel mit Kopfzeile hat einen persistenten Details-Schalter (Local Storage). Die Panels bleiben funktional, die Ansicht wird kürzer. Keine neue Orderfunktion.
+
 ## Neue Gates: Borrow, Auktion, Options, Ton, Qualität (21. November 2026, spät)
 
 **Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **603 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`. Der begrenzte `core`-Autopilot lief mit **8/8 Jobs, 0 Fehlern**; der vollständige `everything`-Lauf mit `all_models=true` endete am **21.11.2026 um 22:50 mit READY (12/12 Jobs, 0 Fehler)**. Details im Abschnitt „Autopilot full“.
