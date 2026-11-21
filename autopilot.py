@@ -860,12 +860,13 @@ class Autopilot:
             "scope": cycle.get("scope"),
             "all_models": bool(cycle.get("all_models")),
             "synthetic": False,
+            "candidate": candidate,
             "jobs": job_rows,
             "results": results,
             "ready": all(item["state"] == COMPLETED for item in jobs
                          if item.get("kind") != "report") if jobs else False,
         }
-        self._normalize_report(report, fallback_candidate=candidate)
+        self._normalize_report(report)
         directory = self.output / "cycles"
         directory.mkdir(parents=True, exist_ok=True)
         target = directory / f"{cycle_id}.json"
@@ -902,6 +903,56 @@ class Autopilot:
             return None
         return self._normalize_report(payload)
 
+    @classmethod
+    def normalize_saved_reports(cls, data_dir, *, queue=None):
+        """Repair terminal job states and candidate fields in saved reports.
+
+        ``latest.json`` and every cycle file can be written just before the
+        report/cleanup handler has finished.  The job database is authoritative
+        for those states; normalize both files through the same report path so
+        a historical report cannot keep a stale ``report=RUNNING`` forever.
+        """
+        data_dir = Path(data_dir)
+        output = data_dir / "autopilot"
+        queue = queue or JobQueue(output / "jobs.db", recover=False)
+        paths = [output / "latest.json", *sorted((output / "cycles").glob("*.json"))]
+        changed = []
+        for path in paths:
+            payload = _read_json(path)
+            if not isinstance(payload, dict):
+                continue
+            actual = (queue.jobs(cycle_id=payload.get("cycle_id"), limit=100)
+                      if payload.get("cycle_id") else [])
+            if actual:
+                payload["jobs"] = [
+                    {key: item.get(key) for key in _JOB_SNAPSHOT_FIELDS}
+                    for item in actual
+                ]
+                payload["ready"] = all(
+                    item["state"] == COMPLETED for item in payload["jobs"])
+            elif payload.get("ready") is True:
+                # A report from an older database may have no job rows left.
+                # If it was already marked ready, only terminalize the two
+                # jobs that can legitimately be mid-write in the snapshot.
+                for row in payload.get("jobs") or ():
+                    if (row.get("kind") in {"report", "cleanup"}
+                            and row.get("state") != COMPLETED):
+                        row.update(state=COMPLETED, progress=100.0,
+                                   message="Zyklusbericht abgeschlossen.",
+                                   error=None,
+                                   finished_at=row.get("finished_at") or time())
+                payload["ready"] = all(
+                    row.get("state") == COMPLETED
+                    for row in payload.get("jobs") or ())
+            cls._normalize_report(payload)
+            rendered = json.dumps(payload, ensure_ascii=False, indent=2)
+            if not path.is_file() or path.read_text(encoding="utf-8") != rendered:
+                pending = path.with_suffix(".tmp")
+                pending.write_text(rendered, encoding="utf-8")
+                pending.replace(path)
+                changed.append(path)
+        return changed
+
     @staticmethod
     def _job_rows(jobs, completed_kind, message):
         """Snapshot jobs and show the handler's own job as terminal."""
@@ -915,13 +966,12 @@ class Autopilot:
         return rows
 
     @staticmethod
-    def _normalize_report(payload, fallback_candidate=None):
-        """Apply the approval boundary without rewriting historical evidence.
+    def _normalize_report(payload):
+        """Normalize the candidates that are actually stored in a report.
 
-        Reports written before the candidate-status fix can contain a stale
-        ``qualified=true`` in their nested candidate fields.  Normalize each
-        candidate where it was recorded, keep the recorded candidate identity,
-        and derive the top-level approval fields from the paper gate.
+        Historical reports keep their recorded candidate identity.  Only a
+        genuine swarm candidate is forced into the non-approved state; other
+        candidates keep their recorded approval fields for future gate work.
         """
         results = payload.get("results")
         if not isinstance(results, dict):
@@ -941,8 +991,7 @@ class Autopilot:
             champion["best"] = champion_candidate
 
         candidate = (ChampionStore.public_candidate(payload.get("candidate"))
-                     or paper_candidate or champion_candidate
-                     or ChampionStore.public_candidate(fallback_candidate))
+                     or paper_candidate or champion_candidate)
         promotion_allowed = bool(paper.get("promotion_allowed")) and bool(
             (candidate or {}).get("approved"))
         if paper:

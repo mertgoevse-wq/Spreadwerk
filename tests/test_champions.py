@@ -40,8 +40,30 @@ class ChampionTests(TestCase):
         better = self.store.evaluate_report(report(31, True))
         self.assertEqual(len(better["promotions"]), 1)
         self.assertAlmostEqual(better["best"]["score_eur"], 31.0)
-        self.assertFalse(better["promotions"][0]["approved"])
-        self.assertEqual(better["promotions"][0]["status"], "not_approved")
+
+    def test_only_swarm_candidates_are_blocked(self):
+        walk_forward = ChampionStore.public_candidate({
+            "source": "walk_forward", "qualified": True,
+            "approved": True, "live_ready": True,
+            "promotion_allowed": True,
+        })
+        self.assertTrue(walk_forward["approved"])
+        self.assertTrue(walk_forward["live_ready"])
+        self.assertTrue(walk_forward["promotion_allowed"])
+        self.assertTrue(walk_forward["qualified"])
+        self.assertEqual(walk_forward["status"], "approved")
+
+        swarm = ChampionStore.public_candidate({
+            "source": "strategy_swarm", "qualified": True,
+            "approved": True, "live_ready": True,
+            "promotion_allowed": True,
+        })
+        self.assertTrue(swarm["holdout_passed"])
+        self.assertFalse(swarm["qualified"])
+        self.assertFalse(swarm["approved"])
+        self.assertFalse(swarm["live_ready"])
+        self.assertFalse(swarm["promotion_allowed"])
+        self.assertEqual(swarm["status"], "not_approved")
 
     def test_hold_only_is_not_discriminative(self):
         result = ChampionStore.discrimination({

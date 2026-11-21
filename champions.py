@@ -14,7 +14,6 @@ from time import time
 
 
 _SWARM_REASON = "Schwarm-Holdout ist keine 5-Gate-Freigabe; keine Orderfreigabe."
-_NO_ORDER_REASON = "Keine 5-Gate-Freigabe; keine Orderfreigabe."
 
 
 def _ending(fold):
@@ -251,12 +250,14 @@ class ChampionStore:
         if result.get("source") == "strategy_swarm":
             result["holdout_passed"] = bool(result.get("holdout_passed", result.get("qualified")))
             result["qualified"] = False
+            result["approved"] = False
+            result["live_ready"] = False
+            result["promotion_allowed"] = False
+            result["status"] = "not_approved"
             result["approval_reason"] = _SWARM_REASON
-        result.setdefault("approval_reason", _NO_ORDER_REASON)
-        result["approved"] = False
-        result["live_ready"] = False
-        result["promotion_allowed"] = False
-        result["status"] = "not_approved"
+        else:
+            result.setdefault("status", "approved" if result.get("approved") is True
+                             else "not_approved")
         return result
 
     @staticmethod

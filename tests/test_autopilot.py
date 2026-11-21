@@ -203,6 +203,47 @@ class AutopilotTests(TestCase):
         self.assertFalse(validate["champion"]["best"]["qualified"])
         self.assertEqual(validate["champion"]["champions"], 0)
 
+    def test_normalize_saved_reports_repairs_every_job_state(self):
+        output = self.data / "autopilot"
+        cycles = output / "cycles"
+        cycles.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "version": 1, "cycle_id": "historic-1", "ready": True,
+            "candidate": {
+                "symbol": "BREVEUR", "source": "strategy_swarm",
+                "qualified": True, "holdout_passed": True,
+            },
+            "jobs": [
+                {"kind": "data_check", "state": "COMPLETED"},
+                {"kind": "paper_evaluate", "state": "COMPLETED"},
+                {"kind": "report", "state": "RUNNING"},
+                {"kind": "cleanup", "state": "QUEUED"},
+            ],
+            "results": {},
+        }
+        for path in (output / "latest.json", cycles / "historic-1.json"):
+            path.write_text(json.dumps(payload), encoding="utf-8")
+
+        class CompletedQueue:
+            @staticmethod
+            def jobs(cycle_id, limit):
+                return [
+                    {"kind": kind, "state": "COMPLETED", "progress": 100.0}
+                    for kind in ("data_check", "paper_evaluate", "report", "cleanup")
+                ]
+
+        changed = Autopilot.normalize_saved_reports(self.data, queue=CompletedQueue())
+        self.assertEqual(len(changed), 2)
+        for path in (output / "latest.json", cycles / "historic-1.json"):
+            report = json.loads(path.read_text(encoding="utf-8"))
+            self.assertTrue(report["ready"])
+            self.assertTrue(report["jobs"])
+            self.assertTrue(all(job["state"] == "COMPLETED" for job in report["jobs"]))
+            self.assertEqual(report["candidate"]["symbol"], "BREVEUR")
+            self.assertEqual(report["candidate"]["status"], "not_approved")
+            self.assertFalse(report["candidate"]["approved"])
+            self.assertFalse(report["promotion_allowed"])
+
     def test_cycle_report_shows_current_candidate_as_not_approved_and_terminal(self):
         models = self.data / "models"
         models.mkdir(exist_ok=True)
