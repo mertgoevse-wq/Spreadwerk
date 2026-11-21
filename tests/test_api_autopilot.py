@@ -61,6 +61,67 @@ class AutopilotApiTests(unittest.TestCase):
         self.assertFalse(state["autopilot"]["enabled"])
         self.assertEqual(state["mode"], "PAPER_ONLY")
 
+    def test_autopilot_api_exposes_legacy_swarm_candidate_as_not_approved(self):
+        path = self.data_dir / "models"
+        path.mkdir(parents=True)
+        (path / "champions.json").write_text(json.dumps({
+            "version": 1,
+            "markets": {"BREVEUR": {
+                "symbol": "BREVEUR", "market": "Bitvavo:BREVEUR",
+                "score_eur": 35.6513, "source": "strategy_swarm",
+                "qualified": True, "passed_at_25": True,
+            }},
+        }), encoding="utf-8")
+        status, _, raw = self._request("GET", "/api/autopilot")
+        self.assertEqual(status, 200)
+        candidate = json.loads(raw)["candidate"]
+        self.assertEqual(candidate["symbol"], "BREVEUR")
+        self.assertFalse(candidate["qualified"])
+        self.assertTrue(candidate["holdout_passed"])
+        self.assertFalse(candidate["approved"])
+        self.assertFalse(candidate["promotion_allowed"])
+        self.assertEqual(candidate["status"], "not_approved")
+
+    def test_autopilot_report_endpoint_marks_legacy_candidate_not_approved(self):
+        models = self.data_dir / "models"
+        models.mkdir(parents=True)
+        (models / "champions.json").write_text(json.dumps({
+            "version": 1,
+            "markets": {"BREVEUR": {
+                "symbol": "BREVEUR", "score_eur": 35.6513,
+                "source": "strategy_swarm", "qualified": True,
+            }},
+        }), encoding="utf-8")
+        output = self.data_dir / "autopilot"
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "latest.json").write_text(json.dumps({
+            "version": 2, "ready": True,
+            "results": {
+                "paper_evaluate": {"candidate": {
+                    "symbol": "BREVEUR", "source": "strategy_swarm",
+                    "qualified": True,
+                }, "promotion_allowed": True},
+                "validate": {"champion": {"best": {
+                    "symbol": "BREVEUR", "source": "strategy_swarm",
+                    "qualified": True,
+                }, "champions": 4}},
+            },
+        }), encoding="utf-8")
+        status, _, raw = self._request("GET", "/api/autopilot/report")
+        self.assertEqual(status, 200)
+        report = json.loads(raw)
+        self.assertEqual(report["approval_status"], "not_approved")
+        self.assertFalse(report["promotion_allowed"])
+        self.assertFalse(report["candidate"]["approved"])
+        paper = report["results"]["paper_evaluate"]
+        self.assertFalse(paper["candidate"]["qualified"])
+        self.assertTrue(paper["candidate"]["holdout_passed"])
+        self.assertFalse(paper["approved"])
+        self.assertFalse(paper["promotion_allowed"])
+        validate = report["results"]["validate"]
+        self.assertFalse(validate["champion"]["best"]["qualified"])
+        self.assertEqual(validate["champion"]["champions"], 0)
+
     def test_read_endpoints_and_icon(self):
         for path in ("/api/autopilot", "/api/universe", "/api/champions",
                      "/api/lifecycle", "/api/router"):

@@ -88,11 +88,19 @@ class JobQueueTests(TestCase):
         self.queue.claim()
         self.assertEqual(self.queue.cycle_state(cycle), "FAILED")
 
+    def test_opening_queue_without_recovery_never_requeues_a_live_job(self):
+        self.queue.create_cycle("core", False, False, [{"key": "data", "kind": "data_check"}])
+        running = self.queue.claim()
+        observer = JobQueue(self.path)
+        self.assertEqual(observer.job(running["id"])["state"], RUNNING)
+        recovered = JobQueue(self.path, recover=True)
+        self.assertEqual(recovered.job(running["id"])["state"], QUEUED)
+
     def test_restart_requeues_running_job(self):
         self.queue.create_cycle("core", False, False, [{"key": "data", "kind": "data_check"}])
         running = self.queue.claim()
         self.assertEqual(running["state"], RUNNING)
-        reopened = JobQueue(self.path)
+        reopened = JobQueue(self.path, recover=True)
         recovered = reopened.job(running["id"])
         self.assertEqual(recovered["state"], QUEUED)
         self.assertIsNone(reopened.get_meta("paused"))

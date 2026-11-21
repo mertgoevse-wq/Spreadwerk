@@ -122,7 +122,7 @@ class Autopilot:
         self.data_dir = Path(app.data_dir)
         self.output = self.data_dir / "autopilot"
         self.output.mkdir(parents=True, exist_ok=True)
-        self.queue = queue or JobQueue(self.output / "jobs.db")
+        self.queue = queue or JobQueue(self.output / "jobs.db", recover=True)
         self.lifecycle = lifecycle or Lifecycle(self.data_dir)
         self.router = router or TaskRouter(self.data_dir, app.providers)
         self.council = Council(self.router, self.data_dir / "agent_network.jsonl")
@@ -737,10 +737,13 @@ class Autopilot:
             "gates": [{key: item.get(key) for key in ("id", "passed", "detail")}
                       for item in gate.get("gates", [])],
             "candidate": champion.get("best"),
+            "candidate_approved": bool((champion.get("best") or {}).get("approved")),
             "allocation_eur": allocation.get("allocated_eur"),
             "mechanically_tested": bool(fixture.get("ok")),
             "historically_qualified": bool(champion.get("champions")),
             "forward_qualified": bool(gate.get("live_ready")),
+            "promotion_allowed": bool(gate.get("live_ready"))
+                                 and bool((champion.get("best") or {}).get("approved")),
         }
         self._progress(job, 100, "Paper- und Gate-Status erfasst.")
         return result
@@ -849,6 +852,19 @@ class Autopilot:
                     except (ValueError, TypeError):
                         value = None
                 results[item["kind"]] = value
+        candidate = self.champions.summary().get("best")
+        paper = results.get("paper_evaluate") or {}
+        promotion_allowed = bool(paper.get("promotion_allowed"))
+        job_rows = [{key: item.get(key) for key in
+                     ("kind", "state", "progress", "message", "error")}
+                    for item in jobs]
+        # The report is written from inside its own handler.  Its database row
+        # is still RUNNING at this instant; the snapshot must nevertheless show
+        # the terminal state it is about to receive, exactly like cleanup does.
+        for row in job_rows:
+            if row.get("kind") == "report":
+                row.update(state=COMPLETED, progress=100.0,
+                           message="Zyklusbericht gespeichert.", error=None)
         report = {
             "version": 2,
             "cycle_id": cycle_id,
@@ -857,12 +873,19 @@ class Autopilot:
             "scope": cycle.get("scope"),
             "all_models": bool(cycle.get("all_models")),
             "synthetic": False,
-            "jobs": [{key: item.get(key) for key in ("kind", "state", "progress", "message", "error")}
-                      for item in jobs],
+            # Training readiness is not strategy approval.  A swarm holdout
+            # candidate stays explicitly unapproved until all live gates pass.
+            "approval_status": "approved" if promotion_allowed else "not_approved",
+            "promotion_allowed": promotion_allowed,
+            "candidate": candidate,
+            "candidate_status": ((candidate or {}).get("status")
+                                 or "none"),
+            "jobs": job_rows,
             "results": results,
             "ready": all(item["state"] == COMPLETED for item in jobs
                          if item.get("kind") != "report") if jobs else False,
         }
+        self._apply_approval_boundary(report, candidate, promotion_allowed)
         directory = self.output / "cycles"
         directory.mkdir(parents=True, exist_ok=True)
         target = directory / f"{cycle_id}.json"
@@ -886,6 +909,64 @@ class Autopilot:
         return {"path": target.relative_to(self.data_dir).as_posix(),
                 "ready": report["ready"], "qualified": report["ready"] and bool(
                     (results.get("validate") or {}).get("qualified"))}
+
+    def latest_report(self):
+        """Return the saved cycle report with an explicit approval boundary.
+
+        Reports written before the candidate-status fix do not contain the
+        top-level approval fields.  Normalising here keeps the download/API
+        honest without rewriting historical evidence files.
+        """
+        payload = _read_json(self.output / "latest.json")
+        if not isinstance(payload, dict):
+            return None
+        candidate = self.champions.summary().get("best")
+        paper = (payload.get("results") or {}).get("paper_evaluate") or {}
+        promotion_allowed = bool(paper.get("promotion_allowed"))
+        self._apply_approval_boundary(payload, candidate, promotion_allowed)
+        return payload
+
+    @staticmethod
+    def _apply_approval_boundary(payload, candidate, promotion_allowed):
+        """Make every candidate reference in a report say the same thing.
+
+        Old reports can carry a stale ``qualified=true`` inside
+        ``paper_evaluate.candidate`` and ``validate.champion.best`` even when the
+        top-level report was already corrected.  Those nested values are what a
+        reader or another tool is likely to inspect, so normalise them as well.
+        """
+        # A report flag alone must never approve an unapproved candidate.
+        # Both the paper gate and the candidate itself have to agree.
+        promotion_allowed = bool(promotion_allowed) and bool(
+            (candidate or {}).get("approved"))
+        results = payload.setdefault("results", {})
+        paper = results.get("paper_evaluate")
+        if isinstance(paper, dict):
+            paper["candidate"] = candidate
+            paper["candidate_status"] = ((candidate or {}).get("status")
+                                         or "none")
+            paper["promotion_allowed"] = bool(promotion_allowed)
+            paper["approved"] = False
+            paper["live_ready"] = False
+            paper["qualified"] = False
+            paper["holdout_passed"] = bool((candidate or {}).get("holdout_passed"))
+            paper["historically_qualified"] = bool(
+                (candidate or {}).get("holdout_passed"))
+        validate = results.get("validate")
+        if isinstance(validate, dict):
+            validate["candidate"] = candidate
+            champion = validate.get("champion")
+            if isinstance(champion, dict):
+                champion["best"] = candidate
+                champion["champions"] = 0
+                champion["candidates"] = 1 if candidate else 0
+        payload["approval_status"] = ("approved" if promotion_allowed
+                                       else "not_approved")
+        payload["promotion_allowed"] = bool(promotion_allowed)
+        payload["candidate"] = candidate
+        payload["candidate_status"] = ((candidate or {}).get("status")
+                                       or "none")
+        return payload
 
     # -------------------------------------------------------------- snapshot
     def snapshot(self):

@@ -96,15 +96,17 @@ class ChampionStore:
         return text
 
     def evaluate_swarm_run(self, swarm_snapshot):
-        """Promote verified 25 EUR swarm holdout winners and log top rejections."""
+        """Record verified 25 EUR swarm holdout winners as non-approved candidates."""
         if not isinstance(swarm_snapshot, dict):
             raise ValueError("Kein Schwarm-Bericht.")
         state = self._load()
         markets = dict(state.get("markets") or {})
         status = swarm_snapshot.get("status")
         if status is not None and status not in {"COMPLETE", "PARTIAL"}:
-            return {"promotions": [], "rejections": [],
-                    "champions": len(markets), "best": self.best(state)}
+            return {"promotions": [], "candidates": [], "rejections": [],
+                    "champions": len([item for item in markets.values()
+                                      if item.get("qualified") is True]),
+                    "candidates_count": 0, "best": self.best(state)}
 
         candidates_by_market = {}
         for entry in swarm_snapshot.get("markets") or ():
@@ -144,7 +146,7 @@ class ChampionStore:
             reverse=True,
         )
 
-        promotions, rejections = [], []
+        candidates, rejections = [], []
         for item in ordered:
             raw_market = item["market"]
             symbol = self._swarm_symbol(raw_market)
@@ -170,6 +172,10 @@ class ChampionStore:
                 and stress_ending > 25.0
             )
             score = round(ending_eur, 4)
+            # A swarm holdout result is research evidence, not the five-gate
+            # live approval.  Keep the two concepts separate in the public
+            # payload so the dashboard cannot turn a candidate into a
+            # misleading "qualified" champion.
             candidate = {
                 "symbol": symbol,
                 "market": raw_market,
@@ -184,7 +190,14 @@ class ChampionStore:
                 "family": item.get("family"),
                 "parameters": item.get("parameters"),
                 "passed_at_25": passed_at_25,
-                "qualified": verified,
+                "holdout_passed": verified,
+                "qualified": False,
+                "approved": False,
+                "live_ready": False,
+                "promotion_allowed": False,
+                "status": "not_approved",
+                "approval_reason": ("Schwarm-Holdout ist keine 5-Gate-Freigabe; "
+                                    "keine Orderfreigabe."),
                 "source": "strategy_swarm",
                 "run_id": swarm_snapshot.get("id"),
                 "data_until": item.get("data_until"),
@@ -192,7 +205,7 @@ class ChampionStore:
             current = markets.get(symbol)
             if verified and (current is None or score > float(current.get("score_eur", 0)) + 0.01):
                 markets[symbol] = {**candidate, "updated_at": time()}
-                promotions.append(candidate)
+                candidates.append(candidate)
             else:
                 if not passed_at_25:
                     reason = "nicht bei 25 € bestanden"
@@ -206,10 +219,6 @@ class ChampionStore:
                     reason = "nicht besser als Champion"
                 rejections.append({**candidate, "reason": reason})
 
-        saved_promotions = (
-            (list(state.get("promotions") or []) + promotions)[-20:]
-            if promotions else list(state.get("promotions") or [])[-20:]
-        )
         saved_rejections = rejections[:40] if rejections else list(state.get("rejections") or [])[-40:]
         payload = {
             "version": 1,
@@ -217,12 +226,39 @@ class ChampionStore:
             "source_report_ts": state.get("source_report_ts"),
             "source_swarm_run_id": swarm_snapshot.get("id"),
             "markets": markets,
-            "promotions": saved_promotions,
+            # Never call a swarm candidate a promotion.  The approved flag is
+            # the only promotion signal and is false without the live gates.
+            "promotions": list(state.get("promotions") or [])[-20:],
+            "candidates": candidates[-20:],
             "rejections": saved_rejections,
         }
         self._save(payload)
-        return {"promotions": promotions, "rejections": rejections,
-                "champions": len(markets), "best": self.best(payload)}
+        return {"promotions": [], "candidates": candidates, "rejections": rejections,
+                "champions": len([item for item in markets.values()
+                                  if item.get("qualified") is True]),
+                "candidates_count": len(candidates), "best": self.best(payload)}
+
+    @staticmethod
+    def public_candidate(item):
+        """Return a candidate with an explicit, non-promotable approval state.
+
+        Older ``champions.json`` files can still contain ``qualified=true``
+        from a swarm run.  Normalising on read prevents that stale flag from
+        making the dashboard look as if an order was approved.
+        """
+        if not isinstance(item, dict):
+            return None
+        result = dict(item)
+        if result.get("source") == "strategy_swarm":
+            result["holdout_passed"] = bool(result.get("holdout_passed", result.get("qualified")))
+            result["qualified"] = False
+            result["status"] = "not_approved"
+            result["approval_reason"] = ("Schwarm-Holdout ist keine 5-Gate-Freigabe; "
+                                         "keine Orderfreigabe.")
+        result["approved"] = False
+        result["live_ready"] = False
+        result["promotion_allowed"] = False
+        return result
 
     @staticmethod
     def best(payload=None):
@@ -230,16 +266,25 @@ class ChampionStore:
         if not markets:
             return None
         symbol, item = max(markets.items(), key=lambda pair: float(pair[1].get("score_eur", 0)))
-        return {"symbol": symbol, **item}
+        public = ChampionStore.public_candidate(item) or {}
+        return {"symbol": symbol, **public}
 
     def summary(self, live=None):
         payload = self._load()
-        markets = payload.get("markets") or {}
+        raw_markets = payload.get("markets") or {}
+        markets = {symbol: (self.public_candidate(item) or item)
+                   for symbol, item in raw_markets.items() if isinstance(item, dict)}
         result = {
-            "champions": len(markets),
+            "champions": len([item for item in markets.values()
+                              if item.get("qualified") is True]),
+            "candidates": len([item for item in markets.values()
+                               if item.get("source") == "strategy_swarm"]),
             "markets": markets,
             "best": self.best(payload),
-            "last_promotions": payload.get("promotions") or [],
+            "last_promotions": [self.public_candidate(item) for item in (payload.get("promotions") or [])
+                                if self.public_candidate(item)],
+            "last_candidates": [self.public_candidate(item) for item in (payload.get("candidates") or [])
+                                if self.public_candidate(item)],
             "last_rejections": payload.get("rejections") or [],
             "updated_at": payload.get("updated_at"),
         }

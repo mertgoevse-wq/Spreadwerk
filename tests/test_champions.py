@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -57,7 +58,7 @@ class ChampionTests(TestCase):
         self.assertTrue(result["discriminative"])
         self.assertEqual(result["status"], "CANDIDATE")
 
-    def test_evaluate_swarm_run_promotes_verified_and_records_rejections(self):
+    def test_evaluate_swarm_run_records_nonapproved_candidate_and_rejections(self):
         swarm_snapshot = {
             "id": "run123",
             "status": "COMPLETE",
@@ -116,18 +117,46 @@ class ChampionTests(TestCase):
             ],
         }
         result = self.store.evaluate_swarm_run(swarm_snapshot)
-        self.assertEqual(result["champions"], 1)
-        self.assertEqual(len(result["promotions"]), 1)
-        self.assertEqual(result["promotions"][0]["symbol"], "BTCEUR")
-        self.assertEqual(result["promotions"][0]["source"], "strategy_swarm")
+        self.assertEqual(result["champions"], 0)
+        self.assertEqual(result["promotions"], [])
+        self.assertEqual(result["candidates_count"], 1)
+        self.assertEqual(result["candidates"][0]["symbol"], "BTCEUR")
         self.assertEqual(result["best"]["symbol"], "BTCEUR")
+        self.assertFalse(result["best"]["qualified"])
+        self.assertFalse(result["best"]["approved"])
+        self.assertFalse(result["best"]["promotion_allowed"])
+        self.assertTrue(result["best"]["holdout_passed"])
+        self.assertEqual(result["best"]["status"], "not_approved")
         self.assertEqual(len(result["rejections"]), 2)
         reasons = {row["symbol"]: row["reason"] for row in result["rejections"]}
         self.assertIn("Stress-Test", reasons["ETHEUR"])
         self.assertIn("nicht bei 25", reasons["SOLEUR"])
         summary = self.store.summary()
         self.assertIn("BTCEUR", summary["markets"])
+        self.assertEqual(summary["champions"], 0)
+        self.assertEqual(summary["candidates"], 1)
         self.assertEqual(summary["markets"]["BTCEUR"]["source"], "strategy_swarm")
+        self.assertFalse(summary["best"]["approved"])
+        self.assertFalse(summary["last_candidates"][0]["approved"])
+
+    def test_legacy_swarm_qualified_flag_is_exposed_as_not_approved(self):
+        self.store.path.write_text(json.dumps({
+            "version": 1,
+            "markets": {
+                "BREVEUR": {
+                    "symbol": "BREVEUR", "score_eur": 35.65, "source": "strategy_swarm",
+                    "qualified": True, "passed_at_25": True,
+                },
+            },
+            "promotions": [],
+        }), encoding="utf-8")
+        summary = self.store.summary()
+        self.assertEqual(summary["champions"], 0)
+        self.assertEqual(summary["candidates"], 1)
+        self.assertFalse(summary["best"]["qualified"])
+        self.assertFalse(summary["best"]["promotion_allowed"])
+        self.assertTrue(summary["best"]["holdout_passed"])
+        self.assertEqual(summary["best"]["status"], "not_approved")
 
     def test_evaluate_swarm_run_supports_top_candidates_and_skips_incomplete_runs(self):
         incomplete = self.store.evaluate_swarm_run({"status": "CANCELLED", "top_candidates": []})
@@ -144,5 +173,7 @@ class ChampionTests(TestCase):
                 "passed_at_25": True,
             }],
         })
-        self.assertEqual(res["champions"], 1)
+        self.assertEqual(res["champions"], 0)
+        self.assertEqual(res["candidates_count"], 1)
         self.assertEqual(res["best"]["symbol"], "XRPEUR")
+        self.assertFalse(res["best"]["approved"])

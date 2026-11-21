@@ -26,6 +26,7 @@ from pathlib import Path
 from random import Random
 from statistics import fmean
 
+from cache_freshness import inspect_cache
 from probability import benjamini_hochberg, block_bootstrap_probability
 from time import sleep
 from urllib.request import Request, urlopen
@@ -43,6 +44,9 @@ DEFAULT_COSTS_BPS = 20.0
 PLACEBO_DRAWS = 500
 PLACEBO_SEED = 42
 PLACEBO_ALPHA = 0.10
+# EDGAR filings do not change retroactively, but a stale cache can miss a new
+# earnings release.  Seven days forces an explicit refresh before a run.
+MAX_CACHE_AGE = 7 * 24 * 3600
 
 
 class EdgarError(ValueError):
@@ -136,10 +140,18 @@ def fetch_events(symbols, *, tickers=None, submissions=None, sleep_seconds=0.15)
 
 
 def load_events(data_dir) -> dict:
+    path = Path(data_dir) / "global" / CACHE_NAME
     try:
-        return json.loads((Path(data_dir) / "global" / CACHE_NAME).read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"events": {}, "errors": {}, "source": None}
+        payload = {"events": {}, "errors": {}, "source": None}
+    if not isinstance(payload, dict):
+        payload = {"events": {}, "errors": {}, "source": None}
+    payload["freshness"] = inspect_cache(
+        path, max_age_seconds=MAX_CACHE_AGE,
+        expected_source="sec-edgar-8k-item-2.02",
+    )
+    return payload
 
 
 def save_events(data_dir, payload):
@@ -420,6 +432,8 @@ def evaluate(symbol, bars, events, market_bars, *, hold=HOLD_BARS,
 def review(data_dir, data, world, *, symbols=None, hold=HOLD_BARS,
            costs_bps=DEFAULT_COSTS_BPS):
     cache = load_events(data_dir)
+    freshness = cache.get("freshness") or {}
+    fresh = bool(freshness.get("fresh"))
     events = cache.get("events") or {}
     market_bars = world.series("^GSPC")
     chosen = symbols or [symbol for symbol in data if symbol in events]
@@ -476,7 +490,8 @@ def review(data_dir, data, world, *, symbols=None, hold=HOLD_BARS,
                     and (placebo.get("p_value") is not None
                          and placebo["p_value"] <= PLACEBO_ALPHA)
                     and len(holdout_positive) > len(evaluated) / 2)
-    pooled["candidate"] = bool(pooled["exploratory_candidate"] and survives)
+    pooled["candidate"] = bool(pooled["exploratory_candidate"] and survives and fresh)
+    pooled["data_fresh"] = fresh
     robustness = {
         "non_overlapping": {"rows": len(non_overlap), "net": none_metrics,
                             "excess": none_excess, "clustered": _pooled(non_overlap),
@@ -493,6 +508,8 @@ def review(data_dir, data, world, *, symbols=None, hold=HOLD_BARS,
     }
     return {"mode": "PAPER_ONLY", "source": cache.get("source"),
             "fetched_at": cache.get("fetched_at"),
+            "freshness": freshness, "data_fresh": fresh,
+            "gates": {"data_present": bool(events), "data_fresh": fresh},
             "with_events": sum(1 for symbol in events if events[symbol]),
             "evaluated": len(evaluated), "insufficient": insufficient,
             "holdout_positive": holdout_positive,

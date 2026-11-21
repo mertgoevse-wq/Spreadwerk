@@ -26,6 +26,8 @@ from pathlib import Path
 from time import time
 from urllib.request import Request, urlopen
 
+from cache_freshness import inspect_cache
+
 API = ("https://data-api.ecb.europa.eu/service/data/EXR/"
        "D.USD+JPY+GBP+CHF+CNY.EUR.SP00.A?format=csvdata")
 CURRENCIES = ("USD", "JPY", "GBP", "CHF", "CNY")
@@ -135,15 +137,19 @@ class EcbFx:
 
     def refresh(self, *, force=False):
         payload = self.load()
-        now = self.clock()
-        if payload and not force and now - self.path.stat().st_mtime < self.ttl:
+        freshness = inspect_cache(self.path, max_age_seconds=self.ttl,
+                                  expected_source="ecb-exr", now=self.clock())
+        # File mtime is not evidence: copying or touching an old CSV must not
+        # reset its freshness.  Only the embedded fetch timestamp counts.
+        if payload and not force and freshness["fresh"]:
             return self.status()
         try:
             text = self.fetcher()
             rates = parse_csv(text)
         except (OSError, ValueError, TypeError) as exc:
             return {"state": "failed", "error": str(exc)[:160],
-                    "cached": bool(payload), "source": "ecb-exr"}
+                    "cached": bool(payload), "source": "ecb-exr",
+                    "freshness": freshness}
         self.directory.mkdir(parents=True, exist_ok=True)
         document = {"source": "ecb-exr", "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
                     "url": API, "rates": rates}
@@ -159,6 +165,8 @@ class EcbFx:
         if not payload:
             return {"state": "unavailable", "currencies": [], "source": "ecb-exr",
                     "message": "Kein ECB-Cache vorhanden."}
+        freshness = inspect_cache(self.path, max_age_seconds=self.ttl,
+                                  expected_source="ecb-exr", now=self.clock())
         rows = []
         for currency, values in payload["rates"].items():
             days = sorted(values)
@@ -169,8 +177,19 @@ class EcbFx:
                          "until": days[-1] if days else None,
                          "max_gap_days": max(gaps) if gaps else None,
                          "gaps_over_4_days": sum(1 for gap in gaps if gap > 4)})
-        return {"state": "ready", "source": "ecb-exr",
+        latest = max((row["until"] for row in rows if row["until"]), default=None)
+        latest_age = None
+        if latest:
+            latest_age = (datetime.fromtimestamp(self.clock(), UTC).date()
+                          - date.fromisoformat(latest)).days
+        fresh = bool(freshness["fresh"])
+        return {"state": "ready" if fresh else "stale", "source": "ecb-exr",
                 "fetched_at": payload.get("fetched_at"),
+                "fresh": fresh, "stale": not fresh,
+                "age_seconds": freshness["age_seconds"],
+                "max_age_seconds": int(self.ttl),
+                "freshness": freshness,
+                "latest_rate": latest, "latest_rate_age_days": latest_age,
                 "currencies": sorted(payload["rates"]),
                 "coverage": sorted(rows, key=lambda row: row["currency"]),
                 "reference_calendar_clean": all((row["max_gap_days"] or 0) <= MAX_AGE_DAYS

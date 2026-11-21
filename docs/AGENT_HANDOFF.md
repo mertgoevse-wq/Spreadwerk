@@ -2,7 +2,7 @@
 
 ## Neue Gates: Borrow, Auktion, Options, Ton, Qualität (21. November 2026, spät)
 
-**Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **595 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`. Der begrenzte `core`-Autopilot lief mit **8/8 Jobs, 0 Fehlern**; der vollständige `everything`-Lauf mit `all_models=true` wurde nach dem Cache-Fix neu gestartet und wird im Abschnitt „Autopilot full“ dokumentiert.
+**Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **603 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`. Der begrenzte `core`-Autopilot lief mit **8/8 Jobs, 0 Fehlern**; der vollständige `everything`-Lauf mit `all_models=true` endete am **21.11.2026 um 22:50 mit READY (12/12 Jobs, 0 Fehler)**. Details im Abschnitt „Autopilot full“.
 
 ### Was neu gebaut und gemessen ist
 
@@ -18,14 +18,22 @@
 - **Risk-Rotation neu:** 152 Perioden, 9,114 Jahre, Ø-Exposure 52,3 %, 4 Stopps; 20 bp +225,86 %, DD **24,59 %**, aber **−2.609,76 pp** gegen Gleichgewichtung; Holdout +8,82 %. `changes_failed_verdict=false`.
 - **Deflated Sharpe:** 164 Trials, Rotation **0,351**, PEAD **0,318**. Diagnose, keine Promotion.
 - **Versteckter Cache-Fehler behoben:** `WorldMarkets.refresh()` löschte jede fremde JSON-Datei unter `data/global/`; damit verschwanden SEC-Earnings, Fundamentals und ECB-Cache und PEAD war zeitweise leer. Jetzt werden nur echte Marktcaches mit `symbol`/`fetched_at`/`bars` entfernt; `test_refresh_does_not_delete_shared_research_caches` schützt die Quellen. Nach dem Fix Earnings/Fundamentals neu geladen und PEAD wiederholt.
-- **Autopilot-Bericht:** Nach `READY` zeigte `latest.json` noch `report RUNNING / cleanup QUEUED`. Der Abschlussbericht patcht jetzt nach erfolgreicher Bereinigung die terminalen Jobzustände; ein voller Lauf prüft das nochmals.
+- **Autopilot-Bericht:** Nach `READY` zeigte `latest.json` noch `report RUNNING / cleanup QUEUED`. Der Abschlussbericht patcht jetzt nach erfolgreicher Bereinigung die terminalen Jobzustände. Im vollständigen Lauf blieb zusätzlich `report` als `RUNNING` stehen, weil die Bereinigung in der `everything`-Reihenfolge **vor** dem Bericht läuft und der Bericht seinen eigenen DB-Zustand erst nach dem Schreiben erhält. `_report()` setzt den Berichtsjob im Snapshot nun ausdrücklich auf `COMPLETED`; `test_final_report_does_not_leave_report_or_cleanup_running` prüft das. Der gespeicherte Abschlussbericht wurde zusätzlich nachträglich auf **12/12 COMPLETED** normalisiert.
+- **Irreführender Schwarm-Status behoben:** Ein Holdout-Sieger (BREVEUR) wurde als `qualified=true` an API/UI geliefert, obwohl keine Promotion erlaubt ist. Jetzt: `qualified=false`, `holdout_passed=true`, `approved/live_ready/promotion_allowed=false`, `status=not_approved`; `summary.champions=0`, `summary.candidates=4` (BREVEUR, TWTEUR und zwei weitere Holdout-Kandidaten). Legacy-`champions.json` wird beim Lesen normalisiert. UI: „Bester Research-Kandidat · nicht freigegeben“; Bericht: `approval_status=not_approved`. Tests in `test_champions.py`.
+- **Warteschlangen-Nebenwirkung behoben:** Ein bloßes Öffnen von `JobQueue` (z. B. durch einen Statusleser) führte bei einer älteren Datenbank zur Wiederaufnahme des laufenden Jobs. `recover=True` ist jetzt nur noch der explizite Startpfad des Autopiloten; Beobachter öffnen ohne Recovery. Regressionstest `test_opening_queue_without_recovery_never_requeues_a_live_job`. Der laufende Trainingsprozess blieb aktiv; sein DB-Status wurde nach der Beobachtung wieder auf `RUNNING` gesetzt.
+- **Cache-Frische zentral:** `cache_freshness.py` prüft Quelle + `fetched_at`, nicht Mtime. SEC-Earnings 7 d, Fundamentals 30 d, ECB 12 h, lizenzierte Eingaben 30 d. Stale Daten bleiben Research-Historie, setzen aber `data_fresh=false` und blockieren den Kandidaten. ECB-Refresh ignoriert eine bloß berührte Datei. Tests in `test_cache_freshness.py`.
+- **Borrow-Sensitivität:** Pairs mit 0/100/300 bp p. a. auf dem Short-Leg: jeweils 64 Kandidaten, 41 mit Trades, **0 bestanden**; Summe der Einzelpaar-Endstände −303,26 / −319,94 / −352,95 pp. Das negative Urteil ist stabil.
 
-### Autopilot full (Stand 21:41)
+### Autopilot full: READY (21.11.2026, 21:30–22:50)
 
-- **Start:** `scope=everything`, `all_models=true`, `continuous=false`, `wait_for_quotes=false`, Zyklus `225d6a3eee9745d9834d6fe9d3b03b1e`.
-- **Fortschritt:** 2/12 Jobs abgeschlossen (`data_check`, `train_core`), `train` läuft bei 10,8 % im LightGBM-/Archivschritt über **1.050 Märkte**. Keine Job-Fehler; der Bericht ist noch nicht erreicht.
-- **Laufzeit:** Start 21:30, Beobachtung bis 21:42; die volle Breite ist bewusst nicht auf 60 Märkte gekürzt. Der Lauf bleibt im Dienst aktiv; ein Abschluss wird erst als Erfolg bezeichnet, wenn `READY` und der finale Bericht vorliegen.
-- **Status:** `RUNNING`, kein Modell qualifiziert, keine Promotion, `PAPER_ONLY`.
+- **Zyklus:** `225d6a3eee9745d9834d6fe9d3b03b1e`, `scope=everything`, `all_models=true`, `continuous=false`, `wait_for_quotes=false`; Laufzeit **80 Minuten**. Alle **12/12 Jobs COMPLETED**, **0 Job-Fehler**. Der Dienst wurde danach neu gestartet, damit API und Bericht den korrigierten Code ausliefern.
+- **Training:** `train_core` auf 5 Referenzmärkten; `train` mit `scope=full_history` auf **848 Märkten mit ausreichender Historie** (der Katalog umfasst 1.050 Märkte). Trainiert wurden **LightGBM, PyTorch LSTM, FinRL/PPO und LightGBM-Orderbuch**; **10 verifizierte Ledger-Läufe**, Rohdaten-Löschung bestätigt. Kein Modell qualifiziert (`qualified=false`).
+- **Validierung:** 848 Märkte geprüft, **0 walk-forward qualifiziert**. Die Research-Gates liefen mit 0 Fehlern; alle 13 Gate-Bereiche meldeten `ok`, aber die inhaltlichen Urteile bleiben negativ (Rotation, Risk-Rotation, Pairs, PEAD, Quality usw. bestehen nicht).
+- **Schwarm:** **555 EUR-Spotmärkte**, **275.667 geprüfte Varianten**, **2.040 Finalisten**, **3 echte Holdout-Prüfungen**, **0 bestanden**. 45 Märkte hatten zu wenig Daten und wurden als `INSUFFICIENT_DATA` übersprungen (kein Absturz). Bester Kandidat: **Bitvavo:KAIAEUR**, Endstand 22,57 € bei 25 € Start, netto **−2,43 €**, `passed_at_25=false`.
+- **Papier/Gates:** Eigenkapital **249,46 €**, P&L **−0,54 €**, **0 Trades**, Drawdown 0,14 %, `live_ready=false`, `mechanically_tested=false`. Das 5-Gate-System bleibt gesperrt; keine Promotion, keine Orderfreigabe.
+- **KI-Review:** `TUNE_FEATURES` (3 Stimmen), `STOP_STRATEGY` (1), `KEEP_PAPER` (0), `LOWER_RISK` (0); `order_permission=false`. Der Rat empfiehlt Feature-Arbeit, keine Freigabe.
+- **Kandidatenstatus:** BREVEUR bleibt **Holdout bestanden, aber nicht freigegeben** (`qualified=false`, `holdout_passed=true`, `approved=false`, `live_ready=false`, `promotion_allowed=false`, `status=not_approved`). `summary.champions=0`, `summary.candidates=4`.
+- **Status:** `READY`, `PAPER_ONLY`, keine Promotion.
 
 ### Offen
 

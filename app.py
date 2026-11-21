@@ -1752,12 +1752,11 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/swarm" or self.path.startswith("/api/swarm?"):
             self._swarm_status()
         elif self.path == "/api/autopilot/report":
-            try:
-                report = (self.server.application.data_dir / "autopilot" / "latest.json").read_bytes()
-            except OSError:
+            report = self.server.application.autopilot.latest_report()
+            if report is None:
                 self._json(404, {"message": "Noch kein Autopilot-Bericht vorhanden."})
             else:
-                self._reply(200, report, "application/json")
+                self._json(200, report)
         elif self.path == "/api/universe":
             with self.server.application.lock:
                 frame = dict(self.server.application.frame)

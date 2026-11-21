@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from statistics import fmean
 
+from cache_freshness import inspect_cache
 from probability import block_bootstrap_probability
 
 TRANSCRIPTS_FILE = "transcripts.json"
@@ -36,6 +37,8 @@ HOLD_BARS = 20
 COSTS_BPS = 20.0
 MIN_CALLS = 6
 HOLDOUT_SHARE = 0.40
+# Transcript archives are refreshed manually; stale files stay research-only.
+MAX_CACHE_AGE = 30 * 24 * 3600
 
 POSITIVE = (
     "strong", "growth", "grew", "record", "improved", "improving", "robust",
@@ -92,17 +95,20 @@ def score_text(text):
 
 def load_transcripts(data_dir):
     path = Path(data_dir) / "global" / TRANSCRIPTS_FILE
+    freshness = inspect_cache(path, max_age_seconds=MAX_CACHE_AGE)
     try:
         if path.stat().st_size > MAX_BYTES:
             raise ValueError("Transkriptdatei zu groß.")
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError) as exc:
         return {"present": False, "source": None, "rows": [],
-                "errors": {str(path): str(exc)[:160]}, "path": str(path)}
+                "errors": {str(path): str(exc)[:160]}, "path": str(path),
+                "freshness": freshness}
     raw = payload.get("transcripts") if isinstance(payload, dict) else None
     if not isinstance(raw, list):
         return {"present": False, "source": None, "rows": [],
-                "errors": {str(path): "transcripts fehlt"}, "path": str(path)}
+                "errors": {str(path): "transcripts fehlt"}, "path": str(path),
+                "freshness": freshness}
     rows, errors = [], {}
     for index, item in enumerate(raw):
         if not isinstance(item, dict):
@@ -122,7 +128,7 @@ def load_transcripts(data_dir):
                      "text": text, **score_text(text)})
     rows.sort(key=lambda row: (row["available_at"], row["symbol"]))
     return {"present": bool(rows), "source": payload.get("source"), "rows": rows,
-            "errors": errors, "path": str(path)}
+            "errors": errors, "path": str(path), "freshness": freshness}
 
 
 def _market_map(bars):
@@ -181,12 +187,15 @@ def _metrics(rows):
 
 def review(data_dir, data, world):
     loaded = load_transcripts(data_dir)
+    fresh = bool((loaded.get("freshness") or {}).get("fresh"))
     if not loaded["present"]:
         return {"status": "insufficient_data", "mode": "PAPER_ONLY",
                 "reason": "Keine punkt-in-Zeit-Transkripte vorhanden.",
                 "required_file": str(Path(data_dir) / "global" / TRANSCRIPTS_FILE),
-                "errors": loaded["errors"], "promotion_allowed": False,
-                "gates": {"data_present": False, "tone_measured": False}}
+                "errors": loaded["errors"], "freshness": loaded.get("freshness"),
+                "data_fresh": fresh, "promotion_allowed": False,
+                "gates": {"data_present": False, "data_fresh": fresh,
+                          "tone_measured": False}}
     market_bars = world.series("^GSPC")
     rows, skipped = [], {}
     for call in loaded["rows"]:
@@ -204,8 +213,10 @@ def review(data_dir, data, world):
         return {"status": "insufficient_data", "mode": "PAPER_ONLY",
                 "reason": f"Nur {len(rows)} auswertbare Calls; {MIN_CALLS} nötig.",
                 "source": loaded["source"], "observations": len(rows),
-                "skipped": skipped, "promotion_allowed": False,
-                "gates": {"data_present": True, "tone_measured": False}}
+                "skipped": skipped, "freshness": loaded.get("freshness"),
+                "data_fresh": fresh, "promotion_allowed": False,
+                "gates": {"data_present": True, "data_fresh": fresh,
+                          "tone_measured": False}}
     cut = max(1, int(len(rows) * (1 - HOLDOUT_SHARE)))
     selection, holdout = rows[:cut], rows[cut:]
     high = [row for row in rows if row["signal"] == "high_tone"]
@@ -217,14 +228,16 @@ def review(data_dir, data, world):
                   and high_metrics["mean_excess_pct"] > low_metrics["mean_excess_pct"]
                   and fmean(row["excess_pct"] for row in high_holdout)
                   > fmean(row["excess_pct"] for row in low_holdout))
+    stable = bool(stable and fresh)
     return {
         "status": "ok", "mode": "PAPER_ONLY", "source": loaded["source"],
         "observations": len(rows), "symbols": sorted({row["symbol"] for row in rows}),
         "skipped": skipped, "selection_calls": len(selection),
         "holdout_calls": len(holdout), "high": high_metrics, "low": low_metrics,
         "high_holdout": _metrics(high_holdout), "low_holdout": _metrics(low_holdout),
+        "freshness": loaded.get("freshness"), "data_fresh": fresh,
         "candidate": stable, "promotion_allowed": False,
-        "gates": {"data_present": True, "tone_measured": True},
+        "gates": {"data_present": True, "data_fresh": fresh, "tone_measured": True},
         "rows": rows,
         "note": ("Transparentes Lexikon plus explizite Guidance-Phrasen; kein "
                  "FinBERT, keine Stimmung aus einer späteren Quelle. Der "

@@ -39,10 +39,11 @@ def _iso(timestamp):
 class JobQueue:
     """Thread-safe queue. One instance per data directory."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, recover: bool = False):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = RLock()
+        self.recover = bool(recover)
         self._migrate()
 
     def _connect(self):
@@ -114,7 +115,11 @@ class JobQueue:
                     """
                 )
                 db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            self._recover_locked(db)
+            # Recovery is an explicit startup action.  Opening the database
+            # from a status reader or another worker must never requeue a job
+            # that is still executing in the owning process.
+            if self.recover:
+                self._recover_locked(db)
 
     @staticmethod
     def _recover_locked(db):

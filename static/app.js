@@ -804,9 +804,14 @@ function renderAutopilot() {
     meter.hidden = !Number.isFinite(stagePercent);
     meter.value = training && Number.isFinite(stagePercent) ? Math.max(0, Math.min(100, stagePercent)) : 0;
     const candidate = autopilot.candidate;
+    const candidateState = candidate && candidate.approved === true
+        ? "freigegeben"
+        : candidate && candidate.holdout_passed
+            ? "Holdout bestanden · nicht freigegeben"
+            : "nicht freigegeben";
     setText("candidate", candidate && candidate.symbol
-        ? `${candidate.symbol} · ${decimal.format(Number(candidate.score_eur) || 0)} € · ${candidate.qualified ? "qualifiziert" : "nicht qualifiziert"}`
-        : "Kein qualifizierter Kandidat");
+        ? `${candidate.symbol} · ${decimal.format(Number(candidate.score_eur) || 0)} € · ${candidateState}`
+        : "Kein freigegebener Kandidat");
     const log = byId("activity-log");
     if (log) {
         const events = (autopilot.events || []).slice(0, 6);

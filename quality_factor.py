@@ -37,6 +37,7 @@ from pathlib import Path
 from statistics import fmean
 from time import sleep
 
+from cache_freshness import inspect_cache
 from probability import block_bootstrap_probability
 
 FUNDAMENTALS_FILE = "fundamentals.json"
@@ -51,6 +52,9 @@ MIN_MONTHS = 24
 MIN_SYMBOLS = 6
 ANNUAL_MIN_DAYS = 300
 ANNUAL_MAX_DAYS = 430
+# Annual filings change rarely, but a month-old cache can still miss a new
+# 10-K.  Keep the refresh obligation visible instead of trusting file mtime.
+MAX_CACHE_AGE = 30 * 24 * 3600
 
 CASH_FLOW = ("NetCashProvidedByUsedInOperatingActivities",
              "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations")
@@ -203,6 +207,8 @@ def parse_companyfacts(payload, symbol):
 
 def load_fundamentals(data_dir):
     path = Path(data_dir) / "global" / FUNDAMENTALS_FILE
+    freshness = inspect_cache(path, max_age_seconds=MAX_CACHE_AGE,
+                              expected_source="sec-companyfacts-10-k")
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
         rows = payload.get("filings") if isinstance(payload, dict) else None
@@ -235,10 +241,11 @@ def load_fundamentals(data_dir):
                           and math.isfinite(float(equity)) else None})
         clean.sort(key=lambda row: (row["filed"], row["symbol"]))
         return {"present": bool(clean), "source": payload.get("source"),
-                "rows": clean, "path": str(path), "errors": {}}
+                "rows": clean, "path": str(path), "errors": {},
+                "freshness": freshness}
     except (OSError, ValueError, TypeError) as exc:
         return {"present": False, "source": None, "rows": [], "path": str(path),
-                "errors": {str(path): str(exc)[:180]}}
+                "errors": {str(path): str(exc)[:180]}, "freshness": freshness}
 
 
 def _month_key(stamp):
@@ -286,12 +293,14 @@ def _eligible(filings, symbol, cutoff_day):
 def review(data, data_dir, *, costs_bps=DEFAULT_COSTS_BPS,
            borrow_bps=DEFAULT_BORROW_BPS):
     loaded = load_fundamentals(data_dir)
+    fresh = bool((loaded.get("freshness") or {}).get("fresh"))
     if not loaded["present"]:
         return {"status": "insufficient_data", "mode": "PAPER_ONLY",
                 "reason": "Keine punkt-in-Zeit-Fundamentaldaten vorhanden.",
                 "required_file": str(Path(data_dir) / "global" / FUNDAMENTALS_FILE),
                 "refresh": "python quality_factor.py --refresh --data-dir data",
-                "errors": loaded["errors"], "promotion_allowed": False}
+                "errors": loaded["errors"], "freshness": loaded.get("freshness"),
+                "data_fresh": fresh, "promotion_allowed": False}
     by_symbol = {}
     for row in loaded["rows"]:
         by_symbol.setdefault(row["symbol"], []).append(row)
@@ -375,8 +384,10 @@ def review(data, data_dir, *, costs_bps=DEFAULT_COSTS_BPS,
                   and selection_stats and selection_stats["mean_pct"] > 0
                   and holdout_stats and holdout_stats["mean_pct"] > 0
                   and probability is not None and probability >= 0.90)
+    passed = bool(passed and fresh)
     return {
         "status": "ok", "mode": "PAPER_ONLY", "source": loaded["source"],
+        "freshness": loaded.get("freshness"), "data_fresh": fresh,
         "months": len(rows), "symbols": sorted(panels),
         "params": {"costs_bps_per_leg": costs_bps,
                    "short_borrow_bps_per_year": borrow_bps,

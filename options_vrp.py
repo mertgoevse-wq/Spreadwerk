@@ -33,6 +33,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from statistics import fmean, pstdev
 
+from cache_freshness import inspect_cache
 from probability import block_bootstrap_probability
 
 OPTIONS_FILE = "options.json"
@@ -42,6 +43,8 @@ REALIZED_WINDOW = 20
 HOLDOUT_SHARE = 0.40
 MIN_ROWS = 20
 ALPHA = 0.10
+# Licensed snapshots are refreshed manually; an old file must not look fresh.
+MAX_CACHE_AGE = 30 * 24 * 3600
 
 
 class OptionsDataError(ValueError):
@@ -104,17 +107,20 @@ def parse_snapshot(row):
 
 def load_snapshots(data_dir):
     path = Path(data_dir) / "global" / OPTIONS_FILE
+    freshness = inspect_cache(path, max_age_seconds=MAX_CACHE_AGE)
     try:
         if path.stat().st_size > MAX_BYTES:
             raise OptionsDataError("Optionsdatei zu groß.")
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError) as exc:
         return {"present": False, "source": None, "snapshots": [],
-                "errors": {str(path): str(exc)[:160]}, "path": str(path)}
+                "errors": {str(path): str(exc)[:160]}, "path": str(path),
+                "freshness": freshness}
     raw = payload.get("snapshots") if isinstance(payload, dict) else None
     if not isinstance(raw, list):
         return {"present": False, "source": None, "snapshots": [],
-                "errors": {str(path): "snapshots fehlt"}, "path": str(path)}
+                "errors": {str(path): "snapshots fehlt"}, "path": str(path),
+                "freshness": freshness}
     parsed, errors = [], {}
     for index, row in enumerate(raw):
         snapshot = parse_snapshot(row)
@@ -124,7 +130,8 @@ def load_snapshots(data_dir):
             parsed.append(snapshot)
     parsed.sort(key=lambda item: (item["date"], item["symbol"], item["expiry"]))
     return {"present": bool(parsed), "source": payload.get("source"),
-            "snapshots": parsed, "errors": errors, "path": str(path)}
+            "snapshots": parsed, "errors": errors, "path": str(path),
+            "freshness": freshness}
 
 
 def _nearest(contracts, target):
@@ -205,13 +212,15 @@ def _buckets(rows, key):
 
 def review(data_dir, data):
     loaded = load_snapshots(data_dir)
+    fresh = bool((loaded.get("freshness") or {}).get("fresh"))
     if not loaded["present"]:
         return {"status": "insufficient_data", "mode": "PAPER_ONLY",
                 "reason": "Keine punkt-in-Zeit-Optionskette vorhanden.",
                 "required_file": str(Path(data_dir) / "global" / OPTIONS_FILE),
-                "errors": loaded["errors"], "promotion_allowed": False,
-                "gates": {"data_present": False, "skew_measured": False,
-                          "vrp_measured": False}}
+                "errors": loaded["errors"], "freshness": loaded.get("freshness"),
+                "data_fresh": fresh, "promotion_allowed": False,
+                "gates": {"data_present": False, "data_fresh": fresh,
+                          "skew_measured": False, "vrp_measured": False}}
     rows, skipped = [], {}
     for snapshot in loaded["snapshots"]:
         entry = data.get(snapshot["symbol"])
@@ -229,9 +238,10 @@ def review(data_dir, data):
                 "reason": f"Nur {len(rows)} vollständige Beobachtungen; "
                           f"{MIN_ROWS} nötig.",
                 "source": loaded["source"], "observations": len(rows),
-                "skipped": skipped, "promotion_allowed": False,
-                "gates": {"data_present": True, "skew_measured": False,
-                          "vrp_measured": False}}
+                "skipped": skipped, "freshness": loaded.get("freshness"),
+                "data_fresh": fresh, "promotion_allowed": False,
+                "gates": {"data_present": True, "data_fresh": fresh,
+                          "skew_measured": False, "vrp_measured": False}}
     selection, holdout = _split(rows)
     skew_all = _buckets(rows, "skew_25d")
     vrp_all = _buckets(rows, "vrp")
@@ -254,9 +264,10 @@ def review(data_dir, data):
         "holdout_rows": len(holdout), "skew": skew_all,
         "vrp": vrp_all, "skew_holdout": skew_holdout,
         "vrp_holdout": vrp_holdout, "probability_forward_positive": probability,
-        "tests": len(rows), "gates": {"data_present": True, "skew_measured": True,
-                                      "vrp_measured": True},
-        "candidate": bool(skew_stable or vrp_stable),
+        "freshness": loaded.get("freshness"), "data_fresh": fresh,
+        "tests": len(rows), "gates": {"data_present": True, "data_fresh": fresh,
+                                      "skew_measured": True, "vrp_measured": True},
+        "candidate": bool((skew_stable or vrp_stable) and fresh),
         "promotion_allowed": False,
         "rows": rows,
         "note": ("25-Delta-Skew und 30-Tage-VRP sind diagnostisch; der "
