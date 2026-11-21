@@ -6,3 +6,4 @@ Lies für eine Fortsetzung zuerst [docs/AGENT_HANDOFF.md](docs/AGENT_HANDOFF.md)
 - Die Anwendung ist ein Spielgeld-System mit öffentlichen Marktdaten. Forschungsmodelle werden nicht automatisch in die Orderausführung übernommen.
 - Erhalte bei Strategieänderungen chronologische Trennung, Kostenannahmen und Baselines. Ein positiver Preisabstand ist kein ausgeführter Umlauf.
 - Committe Quellcode, Tests und abgeleitete Dokumentation. Lokale DBs, Provider-Schlüssel, Modellartefakte und Roharchive bleiben unter ignorierten Pfaden.
+- Für Quant-Änderungen zuerst `.agents/skills/spreadwerk-paper-research/SKILL.md` und die dort festgelegte Reihenfolge lesen; Quellen und Lizenzen stehen in `.agents/skills/README.md`.

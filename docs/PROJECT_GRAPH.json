@@ -1,12 +1,12 @@
 {
- "generated_at": "2026-11-21T14:29:47+00:00",
+ "generated_at": "2026-11-21T14:59:23+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 169,
-  "imports": 287,
+  "modules": 170,
+  "imports": 289,
   "endpoints": 44,
-  "tests": 69,
-  "docs": 20
+  "tests": 70,
+  "docs": 21
  },
  "nodes": [
   {
@@ -431,7 +431,7 @@
   {
    "id": "execution_reality.py",
    "kind": "module",
-   "lines": 209,
+   "lines": 214,
    "functions": [
     "_scaled",
     "impact_bps",
@@ -2258,7 +2258,7 @@
   {
    "id": "tests/test_execution_reality.py",
    "kind": "module",
-   "lines": 103,
+   "lines": 113,
    "functions": [
     "bars"
    ],
@@ -3132,6 +3132,24 @@
    ]
   },
   {
+   "id": "tests/test_strategy_lookahead.py",
+   "kind": "module",
+   "lines": 53,
+   "functions": [
+    "series"
+   ],
+   "classes": [
+    "StrategyLookaheadTests"
+   ],
+   "imports": [
+    "__future__",
+    "math",
+    "unittest",
+    "model_features",
+    "strategies"
+   ]
+  },
+  {
    "id": "tests/test_strategy_risk.py",
    "kind": "module",
    "lines": 49,
@@ -3501,10 +3519,12 @@
   {
    "id": "tools/monthly_report.py",
    "kind": "module",
-   "lines": 147,
+   "lines": 156,
    "functions": [
     "_read",
     "_money",
+    "_num",
+    "_pct",
     "build",
     "main"
    ],
@@ -5025,6 +5045,16 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_strategy_lookahead",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_strategy_lookahead",
+   "to": "strategies",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_strategy_risk",
    "to": "strategy_risk",
    "kind": "import"
@@ -5439,6 +5469,7 @@
   "tests/test_session_leadlag.py",
   "tests/test_strategies.py",
   "tests/test_strategy_bars.py",
+  "tests/test_strategy_lookahead.py",
   "tests/test_strategy_risk.py",
   "tests/test_swarm_evaluator.py",
   "tests/test_swarm_lab.py",
@@ -5457,6 +5488,7 @@
   "docs/ML_LAB.md",
   "docs/OPENCLAW.md",
   "docs/ORDERBOOK_LAB.md",
+  "docs/PROFITABILITY_PLAN.md",
   "docs/PROJECT_GRAPH.md",
   "docs/PROJEKTANALYSE_2026-11-19.md",
   "docs/ROADMAP.md",
@@ -5501,6 +5533,9 @@
    "SWARM_LAB.md"
   ],
   "docs/ORDERBOOK_LAB.md": [],
+  "docs/PROFITABILITY_PLAN.md": [
+   "../.agents/skills/README.md"
+  ],
   "docs/PROJECT_GRAPH.md": [],
   "docs/PROJEKTANALYSE_2026-11-19.md": [],
   "docs/ROADMAP.md": [],

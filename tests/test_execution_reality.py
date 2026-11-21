@@ -89,6 +89,16 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(report["orders"], 0)
         self.assertIn("adjustierten", report["dividends"])
 
+    def test_fx_weekend_bars_are_allowed_but_a_long_gap_is_not(self):
+        friday = int(datetime(2024, 1, 5, tzinfo=UTC).timestamp())
+        source = bars([1.1, 1.1, 1.1], start=friday)
+        source.append(Bar(source[-1].end + 8 * 86_400, source[-1].end + 9 * 86_400,
+                          1.1, 1.11, 1.09, 1.1, 1_000))
+        issues = calendar_issues(source, "Devisen")
+        self.assertGreater(issues["weekend_bars"], 0)
+        self.assertFalse(issues["calendar_ok"])
+        self.assertGreater(issues["max_gap_days"], 3)
+
     def test_gap_over_one_week_is_reported(self):
         source = bars([10, 11])
         source.append(Bar(source[-1].end + 12 * 86_400, source[-1].end + 13 * 86_400,

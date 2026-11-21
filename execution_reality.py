@@ -132,7 +132,9 @@ def calendar_issues(bars, category=""):
     # contain weekend bars, so the session count is seven and the weekend test
     # is not applied to them.
     sessions = 7 if category in {"Krypto", "Devisen"} else 5
-    limit_days = {"Krypto": 3, "Devisen": 10, "Indizes": 14,
+    # FX has legitimate weekend bars, but a five-to-eight-day hole is a data
+    # gap, not a weekend.  Keep the gap limit tight so it stays visible.
+    limit_days = {"Krypto": 3, "Devisen": 3, "Indizes": 14,
                   "Aktien Europa": 14, "Aktien USA": 14}.get(category, 10)
     weekend = sum(1 for bar in bars
                   if datetime.fromtimestamp(bar.start, UTC).weekday() >= 5)

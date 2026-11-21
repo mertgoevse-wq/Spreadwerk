@@ -1,0 +1,52 @@
+{
+  "installed_at": "2026-11-21",
+  "sources": [
+    {
+      "repo": "ml4t/skills",
+      "url": "https://github.com/ml4t/skills",
+      "commit": "691857537a0c8befc11dc2f2ad7a458b7c7e801c",
+      "license": "Apache-2.0",
+      "skills": [
+        "ml4t-lookahead-bias",
+        "ml4t-data-leakage",
+        "ml4t-backtest-overfitting",
+        "ml4t-survivorship-bias",
+        "ml4t-point-in-time",
+        "ml4t-transaction-costs",
+        "ml4t-calendar-ops",
+        "ml4t-define-universe",
+        "ml4t-cost-model",
+        "ml4t-sensitivity-analysis",
+        "ml4t-walk-forward-cv",
+        "ml4t-deflated-sharpe",
+        "ml4t-position-sizing",
+        "ml4t-kill-switch",
+        "ml4t-meta-labels",
+        "ml4t-triple-barrier",
+        "ml4t-model-validation",
+        "ml4t-cpcv",
+        "ml4t-purging-embargo",
+        "ml4t-risk-metrics",
+        "ml4t-shap-analysis",
+        "ml4t-run-backtest"
+      ]
+    },
+    {
+      "repo": "Kryhr/26-quant-trading-skills",
+      "url": "https://github.com/Kryhr/26-quant-trading-skills",
+      "commit": "80c2f860f322207526ce7f31901234313253f263",
+      "license": "MIT",
+      "skills": [
+        "backtest-result-authenticity-audit",
+        "backtesting-engine-selection-and-known-bugs",
+        "live-vs-backtest-drift-monitoring",
+        "lookahead-bias-detection-methodology",
+        "monte-carlo-trade-resampling-and-drawdown-distribution",
+        "paper-trading-and-forward-test-protocol",
+        "reproducibility-and-experiment-tracking"
+      ]
+    }
+  ],
+  "local": ["spreadwerk-paper-research"],
+  "note": "ML4T-YAML-Abhängigkeiten wurden auf die installierten ml4t-*-Namen umgestellt; Fließtext-Links behalten die Upstream-Namen."
+}
