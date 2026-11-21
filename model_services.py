@@ -73,6 +73,7 @@ class ModelServices:
         self.suite_state_path = self.output / "train_all_state.json"
         self._last_provider_news_poll = 0.0
         self.news = deque(maxlen=32)
+        self.headline_view = {}
         self.news_thread = None
         self.news_busy = False
         self.news_paused = Event()
@@ -600,6 +601,34 @@ class ModelServices:
             suite = self.suite_snapshot()
         return {"history": history, "live": live, "sentiment": sentiment, "qwen": qwen, "suite": suite}
 
+    def news_headlines(self, limit=24):
+        """Recent headlines with their causal FinBERT score, bounded and explicit."""
+        with self.lock:
+            scores = {item.digest: item for item in self.news_scores}
+            rows = sorted((item for item in self.headline_view.values()
+                           if not str(item["source"]).startswith(("NIM/", "AI/"))),
+                          key=lambda item: item["published"], reverse=True)
+            paused = self.news_paused.is_set()
+            status = "paused" if paused else self.news_view.get("status", "idle")
+            checked = self.news_view.get("checked_at")
+            sources = dict(self.news_view.get("sources") or {})
+        items = []
+        for row in rows[:max(1, int(limit))]:
+            score = scores.get(row["digest"])
+            items.append({
+                "text": row["text"], "source": row["source"], "published": row["published"],
+                "symbols": list(row["symbols"]),
+                "score": round(score.score, 4) if score else None,
+                "confidence": round(score.confidence, 4) if score else None,
+            })
+        real_sources = {name: value for name, value in sources.items()
+                        if not str(name).startswith(("NIM/", "AI/"))}
+        return {"status": status, "paused": paused, "checked_at": checked,
+                "sources": real_sources, "items": items, "active": len(items),
+                "feeds": sum(1 for value in real_sources.values() if value in ("ok", "unchanged")),
+                "generated_excluded": sum(1 for value in sources.values() if value in ("ok", "unchanged"))
+                - sum(1 for value in real_sources.values() if value in ("ok", "unchanged"))}
+
     def _news_status(self, now):
         paused = self.news_paused.is_set()
         return {**self.news_view, "paused": paused,
@@ -656,12 +685,27 @@ class ModelServices:
                     last_prices=prices_snap,
                     recent_titles=tuple(item.text for item in stories),
                 )
-                if provider_stories:
-                    stories = tuple(stories) + tuple(provider_stories)
+                # Provider bulletins are model-generated text. They are useful as a
+                # status signal, but they are not journalism and must never become
+                # FinBERT news labels or appear in the live news band.
                 if provider_sources:
                     sources = {**sources, **provider_sources}
             except Exception:
                 pass
+        if stories:
+            with self.lock:
+                for story in stories:
+                    self.headline_view[story.digest] = {
+                        "digest": story.digest, "text": story.text, "source": story.source,
+                        "published": story.published, "symbols": list(story.symbols),
+                    }
+                cutoff = now - MAX_NEWS_AGE
+                self.headline_view = {key: value for key, value in self.headline_view.items()
+                                      if value["published"] >= cutoff}
+                if len(self.headline_view) > 60:
+                    newest = sorted(self.headline_view.values(), key=lambda item: item["published"],
+                                    reverse=True)[:60]
+                    self.headline_view = {item["digest"]: item for item in newest}
         self._resolve_reactions(now)
         with self.lock:
             self.news_view.update(sources=sources, checked_at=now)

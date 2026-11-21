@@ -193,6 +193,107 @@ def macd_signals(bars, fast=12, slow=26, signal=9):
     return out
 
 
+def _atr(bars, period=14):
+    """Wilder ATR per bar; the value at ``i`` only uses bars up to ``i``."""
+    out = [None] * len(bars)
+    ranges = []
+    for index, bar in enumerate(bars):
+        prior = bars[index - 1].close if index else bar.close
+        ranges.append(max(bar.high - bar.low, abs(bar.high - prior), abs(bar.low - prior)))
+        if index == period:
+            out[index] = fmean(ranges[1:period + 1])
+        elif index > period and out[index - 1] is not None:
+            out[index] = (out[index - 1] * (period - 1) + ranges[index]) / period
+    return out
+
+
+def supertrend_signals(bars, period=14, multiplier=3.0):
+    """ATR trailing channel (Supertrend): long while the trend is up.
+
+    The band is tightened only with information from earlier closes, so a fold
+    that starts later cannot borrow a future turning point.
+    """
+    out = {}
+    atr = _atr(bars, period)
+    upper = lower = None
+    trend = 0
+    holding = False
+    for index in range(period + 1, len(bars) - 1):
+        value = atr[index]
+        if value is None:
+            continue
+        middle = (bars[index].high + bars[index].low) / 2
+        basic_upper, basic_lower = middle + multiplier * value, middle - multiplier * value
+        if upper is None:
+            upper, lower = basic_upper, basic_lower
+        else:
+            upper = min(basic_upper, upper) if bars[index - 1].close <= upper else basic_upper
+            lower = max(basic_lower, lower) if bars[index - 1].close >= lower else basic_lower
+        close = bars[index].close
+        previous = trend
+        if close > upper:
+            trend = 1
+        elif close < lower:
+            trend = -1
+        if trend == previous:
+            continue
+        if trend == 1 and not holding:
+            out[index + 1] = BUY
+            holding = True
+        elif trend == -1 and holding:
+            out[index + 1] = SELL
+            holding = False
+    return out
+
+
+def dual_momentum_signals(bars, fast=50, slow=200, lookback=90):
+    """Absolute plus relative momentum with a slow regime filter."""
+    out = {}
+    holding = False
+    for index in range(slow, len(bars) - 1):
+        closes = [bar.close for bar in bars[index - slow + 1:index + 1]]
+        fast_mean = fmean(closes[-fast:])
+        slow_mean = fmean(closes)
+        momentum = bars[index].close / bars[index - lookback].close - 1
+        if not holding and fast_mean > slow_mean and momentum > 0:
+            out[index + 1] = BUY
+            holding = True
+        elif holding and (fast_mean < slow_mean or momentum < 0):
+            out[index + 1] = SELL
+            holding = False
+    return out
+
+
+def squeeze_breakout_signals(bars, window=20, lookback=120):
+    """Volatility squeeze: buy an upper-band break after a quiet regime."""
+    out = {}
+    holding = False
+    deviations = [0.0] * len(bars)
+    bandwidths = [None] * len(bars)
+    for index in range(window - 1, len(bars)):
+        closes = [bar.close for bar in bars[index - window + 1:index + 1]]
+        mean = fmean(closes)
+        deviation = pstdev(closes)
+        deviations[index] = deviation
+        bandwidths[index] = 2 * deviation / mean if mean > 0 else None
+    for index in range(window + 60, len(bars) - 1):
+        current = bandwidths[index]
+        prior = [value for value in bandwidths[index - lookback:index] if value is not None]
+        if current is None or len(prior) < 60:
+            continue
+        ordered = sorted(prior)
+        threshold = ordered[int(len(ordered) * 0.30)]
+        close = bars[index].close
+        mean = fmean([bar.close for bar in bars[index - window + 1:index + 1]])
+        if not holding and current <= threshold and close > mean + 2 * deviations[index]:
+            out[index + 1] = BUY
+            holding = True
+        elif holding and close < mean:
+            out[index + 1] = SELL
+            holding = False
+    return out
+
+
 def pair_signals(first, second, *, window=30, entry=1.5):
     """Relative-value pair signals on two already aligned bar series."""
     if len(first) != len(second):
@@ -222,6 +323,9 @@ SPECS = {
     "rsi_trend": Spec("rsi_trend", "RSI + Trend", "RSI-Einstieg nur oberhalb des 20/50-Trendfilters."),
     "bollinger": Spec("bollinger", "Bollinger Bands", "Unteres 20-Bar-Band kaufen, am Mittelwert schließen."),
     "macd": Spec("macd", "MACD", "MACD 12/26 kreuzt Signal 9; Ausführung am nächsten Open."),
+    "supertrend": Spec("supertrend", "ATR Supertrend", "ATR-Kanal 14/3 als Trendfolge, Ausstieg beim Drehen."),
+    "dual_momentum": Spec("dual_momentum", "Duales Momentum", "50/200-Trendfilter plus 90-Tage-Momentum."),
+    "squeeze_breakout": Spec("squeeze_breakout", "Volatilitäts-Squeeze", "Ausbruch aus dem unteren Bollinger-Bandbreiten-Quantil."),
     "pair_zscore": Spec("pair_zscore", "Statistical Arbitrage", "Relative Z-Score; benötigt zwei ausgerichtete Reihen.",
                          available=False, reason="Paar-Serie muss explizit übergeben werden."),
     "triangular": Spec("triangular", "Triangular Arbitrage", "Drei Quotes derselben Börse.",
@@ -238,6 +342,9 @@ SIGNALS = {
     "rsi_trend": rsi_trend_signals,
     "bollinger": bollinger_signals,
     "macd": macd_signals,
+    "supertrend": supertrend_signals,
+    "dual_momentum": dual_momentum_signals,
+    "squeeze_breakout": squeeze_breakout_signals,
 }
 
 

@@ -53,6 +53,9 @@ FEEDS = (
     Feed("MarketWatch", "https://news.google.com/rss/search?q=when:1h+site:marketwatch.com+(markets+OR+stocks+OR+fed)&hl=en-US&gl=US&ceid=US:en", macro=True),
     Feed("Bloomberg Markets", "https://news.google.com/rss/search?q=when:1h+site:bloomberg.com+(crypto+OR+markets+OR+fed)&hl=en-US&gl=US&ceid=US:en", macro=True),
     Feed("Binance News", "https://news.google.com/rss/search?q=when:2h+site:binance.com+(listing+OR+delisting+OR+announcement)&hl=en-US&gl=US&ceid=US:en"),
+    Feed("Rohstoffe", "https://news.google.com/rss/search?q=when:2h+(gold+OR+oil+OR+copper)+price&hl=en-US&gl=US&ceid=US:en", macro=True),
+    Feed("NVIDIA & Chips", "https://news.google.com/rss/search?q=when:1h+(NVIDIA+OR+semiconductor+OR+AI+chips)&hl=en-US&gl=US&ceid=US:en", macro=True),
+    Feed("DAX & Europa", "https://news.google.com/rss/search?q=when:1h+(DAX+OR+European+stocks+OR+ECB)&hl=en-US&gl=US&ceid=US:en", macro=True),
     Feed("Federal Reserve", "https://www.federalreserve.gov/feeds/press_monetary.xml", macro=True),
     Feed("EZB", "https://www.ecb.europa.eu/rss/press.html", macro=True),
 )
@@ -65,6 +68,15 @@ _NAMES = {
     "XLM": ("stellar lumens",), "BCH": ("bitcoin cash",),
     "ETC": ("ethereum classic",), "ZEC": ("zcash",), "XMR": ("monero",),
     "USDC": (), "USDT": ("tether",),
+    # World-market coverage: equities, indices and commodities.
+    "NVDA": ("nvidia",), "AAPL": ("apple",), "MSFT": ("microsoft",),
+    "GOOGL": ("alphabet", "google"), "AMZN": ("amazon",), "META": ("meta platforms",),
+    "TSLA": ("tesla",), "AMD": ("amd",), "AVGO": ("broadcom",), "TSM": ("tsmc", "taiwan semiconductor"),
+    "JPM": ("jpmorgan",), "XOM": ("exxon",), "LLY": ("eli lilly",), "NFLX": ("netflix",),
+    "SAP": ("sap se",), "SIE": ("siemens",), "ALV": ("allianz",), "ASML": ("asml",),
+    "GOLD": ("gold", "bullion"), "SILVER": ("silver",), "OIL": ("crude oil", "wti", "brent"),
+    "COPPER": ("copper",), "SPX": ("s&p 500", "s&p500"), "NDX": ("nasdaq",),
+    "DAX": ("dax",), "FTSE": ("ftse",), "NIKKEI": ("nikkei",), "EURO": ("euro zone", "ecb"),
 }
 _SYMBOL = re.compile(r"[A-Z0-9]{1,30}")
 _GLOBAL_CRYPTO = re.compile(r"\b(?:crypto(?:currency)?|digital[- ]asset) markets?\b", re.I)

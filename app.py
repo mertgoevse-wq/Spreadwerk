@@ -29,6 +29,7 @@ import local_ai
 import openclaw_bridge
 import openclaw_mcp
 import respan_bridge
+from global_markets import WorldMarkets
 from live_gate import LiveGate
 from market import VENUES, MarketFeed
 from model_advisor import advice, select_paper_route, training_review
@@ -52,6 +53,7 @@ STATIC = {
     "/icon-512.png": ("icon-512.png", "image/png"),
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
+    "/theme.css": ("theme.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
     "/workbench.js": ("workbench.js", "text/javascript"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
@@ -216,6 +218,7 @@ class Application:
         self.bridge = None
         self.gateway = None
         self.models = ModelServices(data_dir)
+        self.world = WorldMarkets(data_dir)
         self.lock = RLock()
         self.shutdown_event = Event()
         self.feed = MarketFeed()
@@ -331,6 +334,7 @@ class Application:
         self.gateway = respan_bridge.start(self.settings)
         self.feed.start()
         self.models.start()
+        self.world.start()
         self.autopilot.start_worker()
         Thread(target=self._loop, name="paper-engine", daemon=True).start()
 
@@ -345,6 +349,7 @@ class Application:
             self.gateway.stop()
             self.gateway = None
         self.research_cancel.set()
+        self.world.stop()
         self.feed.stop()
         self.models.stop()
         with self.lock:
@@ -1044,6 +1049,12 @@ class Application:
             self._snapshot_at = 0.0
 
     def _dispatch_command(self, path, data):
+        if path == "/api/global":
+            if data != {"action": "refresh"}:
+                return 400, {"message": "Ungültige Weltmarkt-Aktion."}
+            self.world.request_refresh()
+            return 202, {"ok": True, "message": "Weltmarkt-Aktualisierung läuft im Hintergrund.",
+                         "world": self.world.snapshot()}
         if path.startswith("/api/providers/"):
             return self.provider_command(path, data)
         if path == "/api/paper-live":
@@ -1517,6 +1528,9 @@ class Application:
                 lifecycle=self.autopilot.lifecycle.snapshot(),
                 champions=self.autopilot.champions.summary(),
                 paper_live=self.paper_live.snapshot(),
+                # The dashboard polls every second; full history stays on /api/global.
+                world={key: value for key, value in self.world.snapshot().items() if key != "markets"},
+                news=self.models.news_headlines(),
             )
             self._snapshot_cache = result
             self._snapshot_at = time.monotonic()
@@ -1684,6 +1698,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(503, {"message": "Paper-Konto momentan nicht erreichbar."})
         elif self.path == "/api/training/suite":
             self._json(200, self.server.application.models.suite_snapshot())
+        elif self.path == "/api/global":
+            self._json(200, self.server.application.world.snapshot())
+        elif self.path == "/api/news":
+            self._json(200, self.server.application.models.news_headlines(limit=40))
         elif self.path == "/api/benchmark":
             try:
                 payload = (self.server.application.data_dir / "models" / "benchmark.json").read_bytes()

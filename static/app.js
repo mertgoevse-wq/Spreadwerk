@@ -13,7 +13,7 @@ const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const historyKey = "spreadwerk.market-history.v1";
 const historySeconds = 900;
 const defaultFreshSeconds = 4;
-const lineColors = ["#d8f682", "#aab8ff", "#ffa6ae", "#7fe3d5", "#eec695", "#dcb4ff"];
+const lineColors = ["#2563eb", "#0d9488", "#b45309", "#7c3aed", "#be123c", "#475569"];
 const namedColors = { kraken: 1, bitstamp: 2, coinbase: 0, bitvavo: 3, binance: 4 };
 const venueNames = { kraken: "Kraken", bitstamp: "Bitstamp", coinbase: "Coinbase", bitvavo: "Bitvavo", binance: "Binance" };
 const money = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
@@ -416,7 +416,7 @@ function drawEquity(account) {
     const y = (value) => height - 8 - (value - min + padding) / (max - min + padding * 2) * (height - 16);
     if (Number.isFinite(initial)) {
         context.lineWidth = 1;
-        context.strokeStyle = "#57657e";
+        context.strokeStyle = "#cbd5e1";
         context.setLineDash([3, 4]);
         context.beginPath();
         context.moveTo(0, y(initial));
@@ -425,8 +425,8 @@ function drawEquity(account) {
         context.setLineDash([]);
     }
     context.lineWidth = 1.6;
-    context.strokeStyle = "#aab8ff";
-    context.fillStyle = "#aab8ff";
+    context.strokeStyle = "#2563eb";
+    context.fillStyle = "#2563eb";
     context.beginPath();
     let last;
     for (const point of series) {
@@ -465,11 +465,11 @@ function drawChart(now, series) {
     const y = (value) => bottom - (value - axisMin) / (axisMax - axisMin) * (bottom - top);
     chartLayout = { start, end: now, left, right };
 
-    context.font = "10px Consolas, monospace";
+    context.font = "10.5px Inter, 'Segoe UI', system-ui, sans-serif";
     context.textBaseline = "middle";
     context.lineWidth = 1;
-    context.strokeStyle = "#253643";
-    context.fillStyle = "#a6b8c5";
+    context.strokeStyle = "#eef2f7";
+    context.fillStyle = "#64748b";
     for (let index = 0; index <= 4; index += 1) {
         const ordinate = top + (bottom - top) * index / 4;
         context.beginPath();
@@ -523,7 +523,7 @@ function drawChart(now, series) {
     inspector.hidden = chartCursor === null || !series.length;
     if (!inspector.hidden) {
         const position = x(cursor);
-        context.strokeStyle = "#9badbe";
+        context.strokeStyle = "#94a3b8";
         context.lineWidth = 1;
         context.setLineDash([4, 4]);
         context.beginPath();
@@ -1013,6 +1013,78 @@ function renderSwarm() {
     renderSwarmResults(run.top_candidates, run);
 }
 
+let newsSignature = "";
+
+function renderNews() {
+    const news = state?.news || {};
+    const items = Array.isArray(news.items) ? news.items : [];
+    const track = byId("news-track");
+    if (!track) return;
+    const signature = items.slice(0, 10).map((item) => `${item.published}|${item.text}`).join("|");
+    if (signature !== newsSignature) {
+        newsSignature = signature;
+        if (!items.length) {
+            track.replaceChildren(node("span", "Noch keine Schlagzeilen empfangen.", "ticker-placeholder"));
+        } else {
+            const parts = [];
+            for (const item of items.slice(0, 10)) {
+                const tone = !Number.isFinite(item.score) ? "muted" : item.score > 0.12 ? "good" : item.score < -0.12 ? "bad" : "muted";
+                const entry = node("span", undefined, "news-item");
+                entry.dataset.tone = tone;
+                entry.title = `${item.source}${item.symbols?.length ? " · " + item.symbols.join(", ") : ""}${Number.isFinite(item.score) ? " · Stimmung " + item.score.toFixed(2) : ""}`;
+                const text = String(item.text || "").slice(0, 130);
+                entry.append(node("span", undefined, "dot"), node("span", text),
+                    node("span", `${item.source} · ${formatTime(item.published)}`, "source"));
+                parts.push(entry);
+            }
+            track.replaceChildren(...parts.flatMap((entry, index) => index ? [node("span", "|", "ticker-sep"), entry] : [entry]));
+        }
+    }
+    const feeds = Number.isFinite(news.feeds) ? news.feeds : 0;
+    const active = Number.isFinite(news.active) ? news.active : items.length;
+    setText("news-meta", `${active} Meldungen · ${feeds} Quellen`);
+}
+
+function formatWorldPrice(value) {
+    if (!Number.isFinite(value)) return "–";
+    const digits = value >= 1000 ? 0 : value >= 10 ? 2 : value >= 1 ? 3 : 5;
+    return new Intl.NumberFormat("de-DE", { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(value);
+}
+
+function renderWorld() {
+    const world = state?.world || {};
+    const list = byId("world-list");
+    if (!list) return;
+    const rows = Array.isArray(world.highlights) && world.highlights.length
+        ? world.highlights.slice(0, 14)
+        : Array.isArray(world.markets) ? world.markets.slice(0, 12) : [];
+    if (!rows.length) {
+        if (list.dataset.empty !== "1") {
+            list.dataset.empty = "1";
+            list.replaceChildren(node("li", "Noch keine Weltmarktdaten. Der Abruf startet beim Dienststart.", "empty-note"));
+        }
+        setText("world-meta", "Warte auf Tagesdaten");
+        return;
+    }
+    list.dataset.empty = "0";
+    const fragment = document.createDocumentFragment();
+    for (const item of rows) {
+        const row = node("li", undefined, "world-row");
+        const name = node("span", item.name || item.symbol, "name");
+        name.append(node("em", item.symbol));
+        const change = Number.isFinite(item.change_pct) ? item.change_pct : null;
+        const tone = change === null ? "muted" : change > 0 ? "good" : change < 0 ? "bad" : "muted";
+        row.append(name,
+            node("span", formatWorldPrice(item.price), "px"),
+            node("span", change === null ? "–" : `${change > 0 ? "+" : ""}${change.toFixed(2)} %`, "chg"));
+        row.lastChild.dataset.tone = tone;
+        row.title = `${item.category} · ${item.currency} · Trend ${item.trend || "–"} · 60 Tage ${Number.isFinite(item.change_60d_pct) ? item.change_60d_pct.toFixed(1) + " %" : "–"}`;
+        fragment.append(row);
+    }
+    list.replaceChildren(fragment);
+    setText("world-meta", `${world.count || rows.length} Märkte · ${world.rising || 0} im Plus`);
+}
+
 function render() {
     const now = nowSeconds();
     const quotes = (state?.quotes || []).filter(validQuote);
@@ -1041,6 +1113,8 @@ function render() {
     renderSuite();
     renderSwarm();
     renderVenues(quotes, freshQuotes, account);
+    renderNews();
+    renderWorld();
     renderOpportunities(new Set(freshQuotes.map((quote) => quote.venue)).size > 1 ? (state.opportunities || []) : []);
     renderTools();
     const newest = Math.max(...freshQuotes.map((quote) => quote.ts));
@@ -1275,6 +1349,8 @@ const TAB_VIEWS = {
 };
 
 function setTabView(name) {
+    const workspace = document.querySelector("main.workspace");
+    if (workspace) workspace.classList.toggle("dash-mode", name === "overview");
     for (const element of document.querySelectorAll("[data-view]")) {
         element.classList.toggle("view-active", element.dataset.view === name);
     }

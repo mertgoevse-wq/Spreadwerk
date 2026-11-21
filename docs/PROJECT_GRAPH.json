@@ -1,11 +1,11 @@
 {
- "generated_at": "2026-11-20T22:36:19+00:00",
+ "generated_at": "2026-11-20T23:57:26+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 147,
-  "imports": 240,
-  "endpoints": 42,
-  "tests": 58,
+  "modules": 152,
+  "imports": 250,
+  "endpoints": 44,
+  "tests": 60,
   "docs": 20
  },
  "nodes": [
@@ -105,7 +105,7 @@
   {
    "id": "app.py",
    "kind": "module",
-   "lines": 1879,
+   "lines": 1897,
    "functions": [
     "numeric",
     "ai_config",
@@ -153,6 +153,7 @@
     "openclaw_bridge",
     "openclaw_mcp",
     "respan_bridge",
+    "global_markets",
     "live_gate",
     "market",
     "model_advisor",
@@ -429,6 +430,41 @@
     "provider_registry",
     "providers",
     "sentiment_worker"
+   ]
+  },
+  {
+   "id": "global_markets.py",
+   "kind": "module",
+   "lines": 424,
+   "functions": [
+    "_number",
+    "_changed",
+    "parse_chart",
+    "fetch_chart",
+    "_slug",
+    "_iso",
+    "_change",
+    "_volatility"
+   ],
+   "classes": [
+    "Instrument",
+    "WorldMarketError",
+    "WorldMarkets"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "re",
+    "dataclasses",
+    "datetime",
+    "math",
+    "pathlib",
+    "statistics",
+    "threading",
+    "time",
+    "urllib.parse",
+    "urllib.request",
+    "model_features"
    ]
   },
   {
@@ -816,7 +852,7 @@
   {
    "id": "model_services.py",
    "kind": "module",
-   "lines": 1160,
+   "lines": 1204,
    "functions": [
     "ml_python"
    ],
@@ -929,7 +965,7 @@
   {
    "id": "news_feed.py",
    "kind": "module",
-   "lines": 299,
+   "lines": 311,
    "functions": [
     "_plain_text",
     "_published",
@@ -1228,6 +1264,34 @@
     "market",
     "multi_quote_live",
     "multi_quote_paper"
+   ]
+  },
+  {
+   "id": "probability.py",
+   "kind": "module",
+   "lines": 225,
+   "functions": [
+    "_pair",
+    "brier_score",
+    "log_loss",
+    "reliability",
+    "expected_calibration_error",
+    "fit_temperature",
+    "apply_temperature",
+    "mean",
+    "block_bootstrap_probability",
+    "paired_edge_probability",
+    "benjamini_hochberg",
+    "expected_value",
+    "kelly_fraction",
+    "summarize"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "math",
+    "random",
+    "statistics"
    ]
   },
   {
@@ -1556,7 +1620,7 @@
   {
    "id": "strategies.py",
    "kind": "module",
-   "lines": 286,
+   "lines": 393,
    "functions": [
     "_mean",
     "_zscore",
@@ -1570,6 +1634,10 @@
     "rsi_trend_signals",
     "_ema",
     "macd_signals",
+    "_atr",
+    "supertrend_signals",
+    "dual_momentum_signals",
+    "squeeze_breakout_signals",
     "pair_signals",
     "registry",
     "compare"
@@ -2081,6 +2149,27 @@
    ]
   },
   {
+   "id": "tests/test_global_markets.py",
+   "kind": "module",
+   "lines": 91,
+   "functions": [
+    "chart_payload"
+   ],
+   "classes": [
+    "ParseChartTests",
+    "WorldMarketsTests"
+   ],
+   "imports": [
+    "json",
+    "tempfile",
+    "time",
+    "unittest",
+    "pathlib",
+    "global_markets",
+    "model_features"
+   ]
+  },
+  {
    "id": "tests/test_history_completion.py",
    "kind": "module",
    "lines": 79,
@@ -2538,6 +2627,19 @@
     "unittest",
     "pathlib",
     "paper_live"
+   ]
+  },
+  {
+   "id": "tests/test_probability.py",
+   "kind": "module",
+   "lines": 61,
+   "functions": [],
+   "classes": [
+    "ProbabilityTests"
+   ],
+   "imports": [
+    "unittest",
+    "probability"
    ]
   },
   {
@@ -3001,6 +3103,39 @@
    ]
   },
   {
+   "id": "tools/global_backtest.py",
+   "kind": "module",
+   "lines": 332,
+   "functions": [
+    "_windows",
+    "_returns",
+    "_best_family",
+    "_edge_evidence",
+    "evaluate_markets",
+    "rotation_backtest",
+    "holdout_check",
+    "_prune",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "math",
+    "sys",
+    "datetime",
+    "pathlib",
+    "statistics",
+    "time",
+    "global_markets",
+    "model_features",
+    "probability",
+    "strategies",
+    "walk_forward"
+   ]
+  },
+  {
    "id": "tools/make_icon.py",
    "kind": "module",
    "lines": 170,
@@ -3340,7 +3475,7 @@
   {
    "id": "walk_forward.py",
    "kind": "module",
-   "lines": 255,
+   "lines": 256,
    "functions": [
     "_price",
     "simulate",
@@ -3409,6 +3544,11 @@
   {
    "from": "app",
    "to": "respan_bridge",
+   "kind": "import"
+  },
+  {
+   "from": "app",
+   "to": "global_markets",
    "kind": "import"
   },
   {
@@ -3564,6 +3704,11 @@
   {
    "from": "finbert_provider_sync",
    "to": "sentiment_worker",
+   "kind": "import"
+  },
+  {
+   "from": "global_markets",
+   "to": "model_features",
    "kind": "import"
   },
   {
@@ -4002,6 +4147,16 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_global_markets",
+   "to": "global_markets",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_global_markets",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_history_completion",
    "to": "model_services",
    "kind": "import"
@@ -4232,6 +4387,11 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_probability",
+   "to": "probability",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_provider_registry",
    "to": "provider_registry",
    "kind": "import"
@@ -4442,6 +4602,31 @@
    "kind": "import"
   },
   {
+   "from": "tools/global_backtest",
+   "to": "global_markets",
+   "kind": "import"
+  },
+  {
+   "from": "tools/global_backtest",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tools/global_backtest",
+   "to": "probability",
+   "kind": "import"
+  },
+  {
+   "from": "tools/global_backtest",
+   "to": "strategies",
+   "kind": "import"
+  },
+  {
+   "from": "tools/global_backtest",
+   "to": "walk_forward",
+   "kind": "import"
+  },
+  {
    "from": "tools/multi_quote_demo",
    "to": "broad_universe",
    "kind": "import"
@@ -4577,9 +4762,11 @@
   "/api/catalog",
   "/api/champions",
   "/api/dashboard",
+  "/api/global",
   "/api/health",
   "/api/lifecycle",
   "/api/live-gate",
+  "/api/news",
   "/api/optimize",
   "/api/paper-live",
   "/api/pipeline",
@@ -4630,6 +4817,7 @@
   "tests/test_ensemble_benchmark_tool.py",
   "tests/test_finbert_auto.py",
   "tests/test_finbert_integration.py",
+  "tests/test_global_markets.py",
   "tests/test_history_completion.py",
   "tests/test_jobs.py",
   "tests/test_lifecycle.py",
@@ -4653,6 +4841,7 @@
   "tests/test_paper_ensemble.py",
   "tests/test_paper_fixture.py",
   "tests/test_paper_live.py",
+  "tests/test_probability.py",
   "tests/test_provider_registry.py",
   "tests/test_providers.py",
   "tests/test_qualification.py",

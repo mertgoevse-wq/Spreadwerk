@@ -1,5 +1,48 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
+## Weltmärkte, neue Strategien und ein ehrlicher Profitabilitätstest (20. November 2026, spät)
+
+**Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **406 Tests, 2 übersprungen, OK**.
+Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`.
+
+### Was neu gebaut ist
+
+- **`global_markets.py` – 56 Instrumente aus aller Welt.** US-Megacaps (NVIDIA, Apple, Microsoft, Alphabet, Amazon, Meta, Tesla, AMD, Broadcom, TSMC, JPMorgan, Exxon, Lilly, Visa, Mastercard, Walmart, Costco, Netflix, Oracle), europäische Werte (SAP, Siemens, Allianz, ASML, LVMH, Nestlé, Novartis, Novo Nordisk, AstraZeneca, Shell), Indizes (S&P 500, Nasdaq 100, Dow, DAX, Euro Stoxx 50, FTSE 100, CAC 40, Nikkei 225, Hang Seng), Rohstoffe (Gold, Silber, Platin, WTI, Brent, Erdgas, Kupfer, Mais, Weizen), Devisen (EUR/USD, EUR/JPY, EUR/GBP, EUR/CHF, EUR/CNY) und Krypto-Referenzen in USD. Quelle: öffentliche Yahoo-Finance-Tagescharts, ohne Schlüssel.
+- **Bounded Cache.** Ein kompakter JSON-Bestand je Instrument unter `data/global/` (maximal 2.100 Tageskerzen, acht Jahre, split-/dividendenbereinigt über `adjclose`). 56 Dateien, **10 MB**, TTL 6 h, Hintergrundaktualisierung alle 30 min, verwaiste Dateien werden gelöscht. Kein Roharchiv, keine Bilder, keine Duplikate.
+- **Drei neue, kausale Strategiefamilien** in `strategies.py`: `supertrend` (ATR-Kanal 14/3), `dual_momentum` (50/200-Trend plus 90-Tage-Momentum), `squeeze_breakout` (Ausbruch aus dem unteren 30-%-Bollinger-Bandbreiten-Quantil). Alle Signale nutzen nur Bars `<= i` und werden am nächsten Open ausgeführt.
+- **`probability.py` – Wahrscheinlichkeitsrechnung statt Bauchgefühl.** Brier-Score, Log-Loss, Reliability-Bins, Expected Calibration Error, Temperatur-Kalibrierung, Moving-Block-Bootstrap, gepaarte Edge-Wahrscheinlichkeit, Erwartungswert, gedeckelte Kelly-Fraktion und **Benjamini-Hochberg-FDR-Korrektur** für viele gleichzeitige Strategietests.
+- **`tools/global_backtest.py`** – vollständiger Weltmarkt-Backtest mit identischen Kosten (10 bp Gebühr, 5 bp Slippage, doppelte Kosten je Stress-Fold), Bootstrap-Wahrscheinlichkeit, FDR-Korrektur, unberührtem 25-%-Holdout und einer **Cross-Asset-Rotationsstrategie** (Top 5 nach 120-Tage-Momentum, monatliche Umschichtung, Gebühr je Umschichtung).
+- **API:** `GET /api/global`, `POST /api/global {"action":"refresh"}`, `GET /api/news`. Das Dashboard enthält `world` (kompakt, ohne die 60-Zeilen-Vollliste) und `news` (24 echte Schlagzeilen mit Quelle, Zeit, Stimmung).
+- **Oberfläche:** neues `static/theme.css` – helles, ruhiges Graphit-/Weiß-Design ohne Neon, ein Bildschirm ohne Seitenscrollen ab 1180 px, kompakte KPI-Leiste, Chart und Börsen rechts, Weltmarkt-Rail mit 14 Instrumenten, Live-Finanznews-Band unter dem Kursband. Alle bisherigen IDs und Funktionen bleiben erhalten.
+- **Nachrichten-Integrität:** Drei echte Feeds ergänzt (Rohstoffe, NVIDIA & Chips, DAX & Europa), insgesamt **14 echte RSS-Quellen**. KI-generierte „Bulletins" der Anbieter werden **nicht** mehr in den FinBERT-Nachrichtenarchiv- und Label-Pfad gemischt und erscheinen nicht im News-Band. Sie waren zuvor als Schlagzeilen sichtbar und hätten die Stimmungstrainingsdaten verfälscht.
+
+### Gemessene Weltmarkt-Backtests (echte Daten, 20.11.2026)
+
+Lauf: `python -X utf8 tools/global_backtest.py --refresh --folds 3 --min-bars 500`, **56 Märkte**, 672 Familienauswertungen (12 Familien je Markt), Laufzeit 62 s (Daten) bzw. 74 s (Auswertung):
+
+- **0 Märkte nach FDR qualifiziert.** Rohe Testsieger: LVMH (`momentum`, 3/3 Folden positiv und 3/3 über Passiv, 26,25 % Medianrendite, 21,4 % DD, P(Edge) 0,98, q 0,63), XRP (`bollinger`, P 0,98, aber 74,4 % DD) und Novo Nordisk (`macd`, P 0,97, q 0,63). Nach Benjamini-Hochberg (56 Tests, α = 0,10) ist **keiner** signifikant.
+- **Unberührtes Holdout (letzte 25 %, nie zur Auswahl benutzt):**
+  - LVMH: `bollinger` **16,25 € gegen Passiv 17,66 €**, DD 38,0 %, P(Edge) 0,3145 → **nicht bestanden**.
+  - XRP: `rsi_trend` 12,08 € gegen Passiv 10,90 €, DD 60,9 %, P 0,442 → **nicht bestanden**.
+  - Novo Nordisk: `mean_reversion` 14,34 € gegen Passiv 9,55 €, DD 44,4 %, P 0,657 → **nicht bestanden**.
+- **Rotation:** 74 Monate, **+215,42 %**, CAGR **+20,48 %**, maximaler Drawdown **64,1 %**, Bootstrap-P(positiv) **0,9395**. Die Rendite ist real gerechnet, aber der Drawdown ist für Echtgeld nicht vertretbar; die Strategie ist deshalb **kein Freigabekandidat**.
+- **Gold und NVIDIA** sind eingebunden und wurden mit allen Familien geprüft: Gold `momentum` 3/3 Folden, 15,92 % Medianrendite, 22,5 % DD, P(Edge) 0,35; NVIDIA erreichte keine positive Kante. Ein schöner Einzelmarktbefund ist kein Systemvorteil.
+
+**Fazit:** Profitabilität nach Kosten ist **nicht** nachgewiesen. Der Modus bleibt `PAPER_ONLY`; die 5-Gate-Schleuse bleibt zu. Die drei Scheinsieger scheitern genau an der Prüfung, die man für Echtgeld braucht.
+
+### Betrieb und Aufräumen
+
+- Dienst neu gestartet (Port `8766`, Datenordner `data`), Papier-Ticks und Arbitrage-Papierkonto aktiv. Papierkonto unverändert: 99,5323 € eingezahlt, Cash 0,26 €, 60 Positionen, Equity ≈ 98,43 €. Neue Käufe bleiben durch das Exposure-Limit blockiert, bis Positionen schließen.
+- `data/global` 10 MB, `data/backtests` 384 KB (eine `world-latest.json` plus höchstens drei datierte Snapshots). Keine Roharchive, kein Trainingsmüll.
+- Das Native-Desktop-Fenster wurde für den Neustart beendet; `Spreadwerk.cmd` erkennt den Dienst über `/api/health`.
+
+### Nächste belastbare Schritte
+
+1. **Anchored Walk-Forward über 10 Jahre** mit monatlicher Wiederanpassung und Handelsfenster außerhalb der Auswahl; erst danach über Echtgeld sprechen.
+2. **Ausführungsschicht für Weltmärkte** (echte Börsenkurse, FX-Umrechnung, Handelszeiten, Dividenden) – der Backtest rechnet in Landeswährung.
+3. **Risikomaß für die Rotation** (Volatilitätsziel, Trendfilter, Drawdown-Stopp) und erneute Holdout-Prüfung, bevor der 64-%-Drawdown akzeptabel wird.
+4. **Qwen** ist bewusst nicht eingebunden (Ollama läuft nicht, Training auf Colab). Die Suite meldet den Schritt ehrlich als nicht verfügbar, statt ihn zu erfinden.
+
 ## Autonomer Lauf: Suite, Schwarm, Stablecoin-Sperre (20. November 2026, nachts)
 
 **Arbeitsbaum:** `main`, kein Push. Gesamtsuite danach grün (393 Tests, 2 übersprungen).

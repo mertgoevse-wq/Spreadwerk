@@ -3,8 +3,8 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="color-scheme" content="dark">
-    <meta name="theme-color" content="#0d151d">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#f3f5f8">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,6 +14,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
     <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">
     <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/theme.css">
     <script src="/app.js" defer></script>
     <script src="/workbench.js" defer></script>
 </head>
@@ -55,6 +56,18 @@
             <button type="button" class="ticker-control" id="ticker-control" aria-pressed="false" aria-label="Kursband anhalten">
                 <span aria-hidden="true"></span>
             </button>
+        </div>
+    </div>
+
+    <div class="ticker-band news-band" aria-label="Finanznachrichten">
+        <div class="shell ticker-inner">
+            <span class="ticker-label"><i aria-hidden="true"></i>FINANZ-NEWS</span>
+            <div class="ticker-window" id="news-window">
+                <div class="ticker-track" id="news-track">
+                    <span class="ticker-placeholder">Lade Schlagzeilen aus Börse, Rohstoffen und Notenbanken …</span>
+                </div>
+            </div>
+            <span class="news-meta" id="news-meta">–</span>
         </div>
     </div>
 
@@ -138,6 +151,19 @@
             <div class="terminal-candidate">
                 <span>Bester validierter Kandidat</span>
                 <strong id="candidate">Kein qualifizierter Kandidat</strong>
+            </div>
+
+            <div class="world-mini panel" id="world-mini">
+                <div class="world-head">
+                    <div>
+                        <h3>Weltmärkte</h3>
+                        <p id="world-meta">Tagesdaten werden geladen …</p>
+                    </div>
+                    <button type="button" class="icon-button" id="world-refresh" title="Weltmärkte neu laden" aria-label="Weltmärkte neu laden">↻</button>
+                </div>
+                <ul class="world-list" id="world-list">
+                    <li class="empty-note">Noch keine Tagesdaten im Zwischenspeicher.</li>
+                </ul>
             </div>
 
             <details class="terminal-log">

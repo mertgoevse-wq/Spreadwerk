@@ -4,8 +4,6 @@ Lokaler Papierhandel und Krypto-Forschung für Windows. Spreadwerk zeigt öffent
 
 Ein Knopf startet die **Trainings-Suite**: FinBERT, LightGBM, PyTorch LSTM, FinRL/PPO, Orderbuch-Mikrostruktur, Qwen Lokal und den KI-Trainer nacheinander. Ein Dock im Kopf und eine Modellliste zeigen jederzeit, was gerade trainiert und wie weit der Lauf ist.
 
-![Spreadwerk-Übersicht mit Spielgeld, Training und öffentlichen Kursen](docs/images/overview.png)
-
 | Bereich | Funktion |
 | --- | --- |
 | Märkte | Öffentliche EUR-Kurse von Binance, Bitstamp, Bitvavo, Coinbase und Kraken |
@@ -15,6 +13,22 @@ Ein Knopf startet die **Trainings-Suite**: FinBERT, LightGBM, PyTorch LSTM, FinR
 | Benchmark | LightGBM, LSTM und PPO gegen Passiv und 20/80-Trend, je Markt und als `benchmark.json` über `/api/benchmark` |
 | KI-Anbieter | Schnellauswahl für geprüfte Paper-Routen, Trainer für Ergebnisse, Analyst für manuelle Marktanalysen |
 | Strategietest | Bis zu 300.000 Parameterkombinationen, getrennte Prüffenster und Kostenstress für eingefrorene Finalisten |
+
+## Weltmärkte, neue Strategien und Wahrscheinlichkeit
+
+Spreadwerk beobachtet neben den EUR-Kryptobörsen **56 Instrumente weltweit**: US- und europäische Aktien (u. a. NVIDIA, Apple, SAP, ASML, LVMH), Indizes (S&P 500, Nasdaq 100, DAX, Nikkei), Rohstoffe (Gold, Silber, Öl, Kupfer) und Devisen. Die Tagesdaten kommen ohne Schlüssel von Yahoo Finance, liegen split- und dividendenbereinigt in einem begrenzten lokalen Zwischenspeicher (`data/global`, 10 MB) und sind über `GET /api/global` abrufbar.
+
+Drei kausale Strategiefamilien sind neu – **ATR-Supertrend**, **duales Momentum** und **Volatilitäts-Squeeze** –, dazu eine monatliche **Cross-Asset-Rotation**. `tools/global_backtest.py` prüft alle zwölf Familien auf allen Märkten mit identischen Kosten, Stresskosten, Block-Bootstrap und **Benjamini-Hochberg-Korrektur**, damit die schönste Zufallsrendite nicht als Können durchgeht. Zusätzlich wird ein unberührtes 25-%-Holdout getestet.
+
+Der gemessene Lauf (20.11.2026) ergab **0 nach FDR qualifizierte Märkte**. LVMH, XRP und Novo Nordisk erreichten rohe P-Werte von 0,97–0,98, scheiterten aber im Holdout (LVMH 16,25 € gegen Passiv 17,66 €, Novo mit 44,4 % Drawdown, XRP mit 60,9 %). Die Rotation erzielte über 74 Monate +215,42 % bei 64,1 % Drawdown – keine Echtgeldbasis. Details stehen in der [Übergabe](docs/AGENT_HANDOFF.md).
+
+```powershell
+.\\.venv\\Scripts\\python.exe -X utf8 tools\\global_backtest.py --refresh
+curl.exe http://127.0.0.1:8766/api/global
+curl.exe http://127.0.0.1:8766/api/news
+```
+
+**Oberfläche:** Ruhiges helles Design ohne Neon, ab 1180 px ein einziger Bildschirm ohne Seitenscrollen. Links Kontostand, Training und Weltmärkte, rechts Kurschart und Börsen, darunter ein Live-Band mit echten Finanzschlagzeilen aus 14 RSS-Quellen. KI-generierte Bulletins werden bewusst weder als Nachricht noch als FinBERT-Trainingslabel verwendet.
 
 ## Start
 

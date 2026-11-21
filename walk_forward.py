@@ -174,7 +174,8 @@ def evaluate_basket(markets, *, budget, cutoff, end, interval=86400, calibration
     selection_grid = range(start, cutoff, interval)
     holdout_grid = range(cutoff, end, interval)
     families = ("momentum", "mean_reversion", "breakout", "rsi_reversion",
-                "rsi_trend", "bollinger", "macd")
+                "rsi_trend", "bollinger", "macd", "supertrend",
+                "dual_momentum", "squeeze_breakout")
     selected = {}
     missing_calibration = []
     stress_costs = costs.stressed()
