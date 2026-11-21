@@ -40,6 +40,8 @@ class ChampionTests(TestCase):
         better = self.store.evaluate_report(report(31, True))
         self.assertEqual(len(better["promotions"]), 1)
         self.assertAlmostEqual(better["best"]["score_eur"], 31.0)
+        self.assertFalse(better["promotions"][0]["approved"])
+        self.assertEqual(better["promotions"][0]["status"], "not_approved")
 
     def test_hold_only_is_not_discriminative(self):
         result = ChampionStore.discrimination({

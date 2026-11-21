@@ -820,14 +820,9 @@ class Autopilot:
                 # finished, so its job table would otherwise still say
                 # "report RUNNING / cleanup QUEUED" after a READY cycle.  Patch
                 # the final terminal state only after cleanup itself succeeded.
-                final_jobs = []
-                for item in self.queue.jobs(cycle_id=job["cycle_id"], limit=100):
-                    row = {key: item.get(key) for key in _JOB_SNAPSHOT_FIELDS}
-                    if row["kind"] == "cleanup":
-                        row.update(state=COMPLETED, progress=100,
-                                   message="Bereinigung und Backup abgeschlossen.",
-                                   finished_at=row.get("finished_at") or time())
-                    final_jobs.append(row)
+                final_jobs = self._job_rows(
+                    self.queue.jobs(cycle_id=job["cycle_id"], limit=100),
+                    "cleanup", "Bereinigung und Backup abgeschlossen.")
                 report["jobs"] = final_jobs
                 report["ready"] = all(row["state"] == COMPLETED for row in final_jobs)
                 target.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -853,18 +848,10 @@ class Autopilot:
                         value = None
                 results[item["kind"]] = value
         candidate = self.champions.summary().get("best")
-        paper = results.get("paper_evaluate") or {}
-        promotion_allowed = bool(paper.get("promotion_allowed"))
-        job_rows = [{key: item.get(key) for key in
-                     ("kind", "state", "progress", "message", "error")}
-                    for item in jobs]
         # The report is written from inside its own handler.  Its database row
         # is still RUNNING at this instant; the snapshot must nevertheless show
         # the terminal state it is about to receive, exactly like cleanup does.
-        for row in job_rows:
-            if row.get("kind") == "report":
-                row.update(state=COMPLETED, progress=100.0,
-                           message="Zyklusbericht gespeichert.", error=None)
+        job_rows = self._job_rows(jobs, "report", "Zyklusbericht gespeichert.")
         report = {
             "version": 2,
             "cycle_id": cycle_id,
@@ -873,19 +860,12 @@ class Autopilot:
             "scope": cycle.get("scope"),
             "all_models": bool(cycle.get("all_models")),
             "synthetic": False,
-            # Training readiness is not strategy approval.  A swarm holdout
-            # candidate stays explicitly unapproved until all live gates pass.
-            "approval_status": "approved" if promotion_allowed else "not_approved",
-            "promotion_allowed": promotion_allowed,
-            "candidate": candidate,
-            "candidate_status": ((candidate or {}).get("status")
-                                 or "none"),
             "jobs": job_rows,
             "results": results,
             "ready": all(item["state"] == COMPLETED for item in jobs
                          if item.get("kind") != "report") if jobs else False,
         }
-        self._apply_approval_boundary(report, candidate, promotion_allowed)
+        self._normalize_report(report, fallback_candidate=candidate)
         directory = self.output / "cycles"
         directory.mkdir(parents=True, exist_ok=True)
         target = directory / f"{cycle_id}.json"
@@ -920,52 +900,66 @@ class Autopilot:
         payload = _read_json(self.output / "latest.json")
         if not isinstance(payload, dict):
             return None
-        candidate = self.champions.summary().get("best")
-        paper = (payload.get("results") or {}).get("paper_evaluate") or {}
-        promotion_allowed = bool(paper.get("promotion_allowed"))
-        self._apply_approval_boundary(payload, candidate, promotion_allowed)
-        return payload
+        return self._normalize_report(payload)
 
     @staticmethod
-    def _apply_approval_boundary(payload, candidate, promotion_allowed):
-        """Make every candidate reference in a report say the same thing.
+    def _job_rows(jobs, completed_kind, message):
+        """Snapshot jobs and show the handler's own job as terminal."""
+        rows = []
+        for item in jobs:
+            row = {key: item.get(key) for key in _JOB_SNAPSHOT_FIELDS}
+            if row.get("kind") == completed_kind:
+                row.update(state=COMPLETED, progress=100.0, message=message,
+                           error=None, finished_at=row.get("finished_at") or time())
+            rows.append(row)
+        return rows
 
-        Old reports can carry a stale ``qualified=true`` inside
-        ``paper_evaluate.candidate`` and ``validate.champion.best`` even when the
-        top-level report was already corrected.  Those nested values are what a
-        reader or another tool is likely to inspect, so normalise them as well.
+    @staticmethod
+    def _normalize_report(payload, fallback_candidate=None):
+        """Apply the approval boundary without rewriting historical evidence.
+
+        Reports written before the candidate-status fix can contain a stale
+        ``qualified=true`` in their nested candidate fields.  Normalize each
+        candidate where it was recorded, keep the recorded candidate identity,
+        and derive the top-level approval fields from the paper gate.
         """
-        # A report flag alone must never approve an unapproved candidate.
-        # Both the paper gate and the candidate itself have to agree.
-        promotion_allowed = bool(promotion_allowed) and bool(
-            (candidate or {}).get("approved"))
-        results = payload.setdefault("results", {})
+        results = payload.get("results")
+        if not isinstance(results, dict):
+            results = payload["results"] = {}
         paper = results.get("paper_evaluate")
-        if isinstance(paper, dict):
-            paper["candidate"] = candidate
-            paper["candidate_status"] = ((candidate or {}).get("status")
-                                         or "none")
-            paper["promotion_allowed"] = bool(promotion_allowed)
-            paper["approved"] = False
-            paper["live_ready"] = False
-            paper["qualified"] = False
-            paper["holdout_passed"] = bool((candidate or {}).get("holdout_passed"))
-            paper["historically_qualified"] = bool(
-                (candidate or {}).get("holdout_passed"))
+        paper = paper if isinstance(paper, dict) else {}
         validate = results.get("validate")
-        if isinstance(validate, dict):
-            validate["candidate"] = candidate
-            champion = validate.get("champion")
-            if isinstance(champion, dict):
-                champion["best"] = candidate
-                champion["champions"] = 0
-                champion["candidates"] = 1 if candidate else 0
+        validate = validate if isinstance(validate, dict) else {}
+        champion = validate.get("champion")
+        champion = champion if isinstance(champion, dict) else {}
+
+        paper_candidate = ChampionStore.public_candidate(paper.get("candidate"))
+        champion_candidate = ChampionStore.public_candidate(champion.get("best"))
+        if paper_candidate:
+            paper["candidate"] = paper_candidate
+        if champion_candidate:
+            champion["best"] = champion_candidate
+
+        candidate = (ChampionStore.public_candidate(payload.get("candidate"))
+                     or paper_candidate or champion_candidate
+                     or ChampionStore.public_candidate(fallback_candidate))
+        promotion_allowed = bool(paper.get("promotion_allowed")) and bool(
+            (candidate or {}).get("approved"))
+        if paper:
+            paper["promotion_allowed"] = promotion_allowed
+        if champion:
+            markets = champion.get("markets")
+            champion["champions"] = ChampionStore.qualified_count(
+                markets if isinstance(markets, dict) else {})
+            if isinstance(markets, dict):
+                champion["candidates"] = sum(
+                    1 for item in markets.values()
+                    if isinstance(item, dict) and item.get("source") == "strategy_swarm")
         payload["approval_status"] = ("approved" if promotion_allowed
                                        else "not_approved")
-        payload["promotion_allowed"] = bool(promotion_allowed)
+        payload["promotion_allowed"] = promotion_allowed
         payload["candidate"] = candidate
-        payload["candidate_status"] = ((candidate or {}).get("status")
-                                       or "none")
+        payload["candidate_status"] = ((candidate or {}).get("status") or "none")
         return payload
 
     # -------------------------------------------------------------- snapshot

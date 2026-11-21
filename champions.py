@@ -13,6 +13,10 @@ from statistics import median
 from time import time
 
 
+_SWARM_REASON = "Schwarm-Holdout ist keine 5-Gate-Freigabe; keine Orderfreigabe."
+_NO_ORDER_REASON = "Keine 5-Gate-Freigabe; keine Orderfreigabe."
+
+
 def _ending(fold):
     for item in fold.get("results") or ():
         if item.get("case") == "base":
@@ -57,7 +61,7 @@ class ChampionStore:
                 continue
             score = round(median(endings), 4)
             qualified = bool(market.get("qualified")) and score > float(report.get("initial_eur", 25))
-            candidate = {
+            candidate = self.public_candidate({
                 "symbol": symbol,
                 "score_eur": score,
                 "fold_endings": [round(value, 4) for value in endings],
@@ -66,7 +70,7 @@ class ChampionStore:
                 "report_ts": report.get("ts"),
                 "data_until": report.get("data_until"),
                 "cleanup_verified": bool((report.get("cleanup") or {}).get("verified")),
-            }
+            })
             current = markets.get(symbol)
             if qualified and (current is None or score > float(current.get("score_eur", 0)) + 0.01):
                 markets[symbol] = {**candidate, "updated_at": time()}
@@ -84,7 +88,7 @@ class ChampionStore:
         }
         self._save(payload)
         return {"promotions": promotions, "rejections": rejections,
-                "champions": len(markets), "best": self.best(payload)}
+                "champions": self.qualified_count(markets), "best": self.best(payload)}
 
     @staticmethod
     def _swarm_symbol(raw):
@@ -104,8 +108,7 @@ class ChampionStore:
         status = swarm_snapshot.get("status")
         if status is not None and status not in {"COMPLETE", "PARTIAL"}:
             return {"promotions": [], "candidates": [], "rejections": [],
-                    "champions": len([item for item in markets.values()
-                                      if item.get("qualified") is True]),
+                    "champions": self.qualified_count(markets),
                     "candidates_count": 0, "best": self.best(state)}
 
         candidates_by_market = {}
@@ -173,10 +176,9 @@ class ChampionStore:
             )
             score = round(ending_eur, 4)
             # A swarm holdout result is research evidence, not the five-gate
-            # live approval.  Keep the two concepts separate in the public
-            # payload so the dashboard cannot turn a candidate into a
-            # misleading "qualified" champion.
-            candidate = {
+            # live approval.  public_candidate() applies the single approval
+            # boundary; only the swarm-specific field mapping stays here.
+            candidate = self.public_candidate({
                 "symbol": symbol,
                 "market": raw_market,
                 "score_eur": score,
@@ -191,17 +193,10 @@ class ChampionStore:
                 "parameters": item.get("parameters"),
                 "passed_at_25": passed_at_25,
                 "holdout_passed": verified,
-                "qualified": False,
-                "approved": False,
-                "live_ready": False,
-                "promotion_allowed": False,
-                "status": "not_approved",
-                "approval_reason": ("Schwarm-Holdout ist keine 5-Gate-Freigabe; "
-                                    "keine Orderfreigabe."),
                 "source": "strategy_swarm",
                 "run_id": swarm_snapshot.get("id"),
                 "data_until": item.get("data_until"),
-            }
+            })
             current = markets.get(symbol)
             if verified and (current is None or score > float(current.get("score_eur", 0)) + 0.01):
                 markets[symbol] = {**candidate, "updated_at": time()}
@@ -234,9 +229,13 @@ class ChampionStore:
         }
         self._save(payload)
         return {"promotions": [], "candidates": candidates, "rejections": rejections,
-                "champions": len([item for item in markets.values()
-                                  if item.get("qualified") is True]),
+                "champions": self.qualified_count(markets),
                 "candidates_count": len(candidates), "best": self.best(payload)}
+
+    @staticmethod
+    def qualified_count(markets):
+        return sum(1 for item in (markets or {}).values()
+                   if isinstance(item, dict) and item.get("qualified") is True)
 
     @staticmethod
     def public_candidate(item):
@@ -252,20 +251,22 @@ class ChampionStore:
         if result.get("source") == "strategy_swarm":
             result["holdout_passed"] = bool(result.get("holdout_passed", result.get("qualified")))
             result["qualified"] = False
-            result["status"] = "not_approved"
-            result["approval_reason"] = ("Schwarm-Holdout ist keine 5-Gate-Freigabe; "
-                                         "keine Orderfreigabe.")
+            result["approval_reason"] = _SWARM_REASON
+        result.setdefault("approval_reason", _NO_ORDER_REASON)
         result["approved"] = False
         result["live_ready"] = False
         result["promotion_allowed"] = False
+        result["status"] = "not_approved"
         return result
 
     @staticmethod
     def best(payload=None):
         markets = (payload or {}).get("markets") or {}
-        if not markets:
+        entries = [(symbol, item) for symbol, item in markets.items()
+                   if isinstance(item, dict)]
+        if not entries:
             return None
-        symbol, item = max(markets.items(), key=lambda pair: float(pair[1].get("score_eur", 0)))
+        symbol, item = max(entries, key=lambda pair: float(pair[1].get("score_eur", 0)))
         public = ChampionStore.public_candidate(item) or {}
         return {"symbol": symbol, **public}
 
@@ -275,21 +276,27 @@ class ChampionStore:
         markets = {symbol: (self.public_candidate(item) or item)
                    for symbol, item in raw_markets.items() if isinstance(item, dict)}
         result = {
-            "champions": len([item for item in markets.values()
-                              if item.get("qualified") is True]),
-            "candidates": len([item for item in markets.values()
-                               if item.get("source") == "strategy_swarm"]),
+            "champions": self.qualified_count(markets),
+            "candidates": sum(1 for item in markets.values()
+                              if item.get("source") == "strategy_swarm"),
             "markets": markets,
-            "best": self.best(payload),
-            "last_promotions": [self.public_candidate(item) for item in (payload.get("promotions") or [])
-                                if self.public_candidate(item)],
-            "last_candidates": [self.public_candidate(item) for item in (payload.get("candidates") or [])
-                                if self.public_candidate(item)],
-            "last_rejections": payload.get("rejections") or [],
+            "best": self.best({"markets": markets}),
+            "last_promotions": self._public_list(payload.get("promotions")),
+            "last_candidates": self._public_list(payload.get("candidates")),
+            "last_rejections": self._public_list(payload.get("rejections")),
             "updated_at": payload.get("updated_at"),
         }
         if live is not None:
             result["not_discriminative"] = self.discrimination(live)
+        return result
+
+    @classmethod
+    def _public_list(cls, items):
+        result = []
+        for item in items or ():
+            public = cls.public_candidate(item)
+            if public:
+                result.append(public)
         return result
 
     @staticmethod

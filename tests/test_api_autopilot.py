@@ -82,7 +82,7 @@ class AutopilotApiTests(unittest.TestCase):
         self.assertFalse(candidate["promotion_allowed"])
         self.assertEqual(candidate["status"], "not_approved")
 
-    def test_autopilot_report_endpoint_marks_legacy_candidate_not_approved(self):
+    def test_autopilot_report_endpoint_preserves_historical_candidate_identity(self):
         models = self.data_dir / "models"
         models.mkdir(parents=True)
         (models / "champions.json").write_text(json.dumps({
@@ -102,7 +102,7 @@ class AutopilotApiTests(unittest.TestCase):
                     "qualified": True,
                 }, "promotion_allowed": True},
                 "validate": {"champion": {"best": {
-                    "symbol": "BREVEUR", "source": "strategy_swarm",
+                    "symbol": "TWTEUR", "source": "strategy_swarm",
                     "qualified": True,
                 }, "champions": 4}},
             },
@@ -113,12 +113,13 @@ class AutopilotApiTests(unittest.TestCase):
         self.assertEqual(report["approval_status"], "not_approved")
         self.assertFalse(report["promotion_allowed"])
         self.assertFalse(report["candidate"]["approved"])
+        self.assertEqual(report["candidate"]["symbol"], "BREVEUR")
         paper = report["results"]["paper_evaluate"]
         self.assertFalse(paper["candidate"]["qualified"])
         self.assertTrue(paper["candidate"]["holdout_passed"])
-        self.assertFalse(paper["approved"])
         self.assertFalse(paper["promotion_allowed"])
         validate = report["results"]["validate"]
+        self.assertEqual(validate["champion"]["best"]["symbol"], "TWTEUR")
         self.assertFalse(validate["champion"]["best"]["qualified"])
         self.assertEqual(validate["champion"]["champions"], 0)
 

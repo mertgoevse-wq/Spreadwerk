@@ -153,6 +153,88 @@ class AutopilotTests(TestCase):
         self.assertEqual(len(history), 2)
         self.assertNotEqual(second["cycle"]["id"], snapshot["cycle"]["id"])
 
+    def test_latest_report_normalizes_history_without_replacing_its_candidate(self):
+        models = self.data / "models"
+        models.mkdir(exist_ok=True)
+        (models / "champions.json").write_text(json.dumps({
+            "version": 1,
+            "markets": {"XRPEUR": {
+                "symbol": "XRPEUR", "score_eur": 99.0,
+                "source": "strategy_swarm", "qualified": True,
+            }},
+        }), encoding="utf-8")
+        output = self.data / "autopilot"
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "latest.json").write_text(json.dumps({
+            "version": 1, "ready": True,
+            "results": {
+                "paper_evaluate": {
+                    "candidate": {
+                        "symbol": "BREVEUR", "source": "strategy_swarm",
+                        "qualified": True, "holdout_passed": True,
+                    },
+                    "promotion_allowed": True, "trades": 0,
+                },
+                "validate": {"champion": {
+                    "best": {
+                        "symbol": "TWTEUR", "source": "strategy_swarm",
+                        "qualified": True,
+                    },
+                    "champions": 4, "candidates": 4,
+                }},
+            },
+        }), encoding="utf-8")
+
+        first = self.autopilot.latest_report()
+        self.assertEqual(first, self.autopilot.latest_report())
+        self.assertEqual(first["approval_status"], "not_approved")
+        self.assertFalse(first["promotion_allowed"])
+        self.assertEqual(first["candidate"]["symbol"], "BREVEUR")
+        self.assertFalse(first["candidate"]["qualified"])
+        self.assertFalse(first["candidate"]["approved"])
+        paper = first["results"]["paper_evaluate"]
+        self.assertEqual(paper["candidate"]["symbol"], "BREVEUR")
+        self.assertFalse(paper["candidate"]["qualified"])
+        self.assertTrue(paper["candidate"]["holdout_passed"])
+        self.assertFalse(paper["promotion_allowed"])
+        self.assertEqual(paper["trades"], 0)
+        validate = first["results"]["validate"]
+        self.assertEqual(validate["champion"]["best"]["symbol"], "TWTEUR")
+        self.assertFalse(validate["champion"]["best"]["qualified"])
+        self.assertEqual(validate["champion"]["champions"], 0)
+
+    def test_cycle_report_shows_current_candidate_as_not_approved_and_terminal(self):
+        models = self.data / "models"
+        models.mkdir(exist_ok=True)
+        (models / "champions.json").write_text(json.dumps({
+            "version": 1,
+            "markets": {"BREVEUR": {
+                "symbol": "BREVEUR", "score_eur": 35.65,
+                "source": "strategy_swarm", "qualified": True,
+                "holdout_passed": True,
+            }},
+        }), encoding="utf-8")
+
+        self.autopilot.enable(scope="core", all_models=False, continuous=False)
+        self._wait_ready()
+        report = json.loads((self.data / "autopilot" / "latest.json").read_text(encoding="utf-8"))
+        candidate = report["candidate"]
+        self.assertEqual(candidate["symbol"], "BREVEUR")
+        self.assertFalse(candidate["qualified"])
+        self.assertTrue(candidate["holdout_passed"])
+        self.assertFalse(candidate["approved"])
+        self.assertEqual(candidate["status"], "not_approved")
+        self.assertEqual(report["approval_status"], "not_approved")
+        self.assertFalse(report["promotion_allowed"])
+        paper = report["results"]["paper_evaluate"]
+        self.assertEqual(paper["candidate"]["symbol"], "BREVEUR")
+        self.assertFalse(paper["promotion_allowed"])
+        jobs = {job["kind"]: job["state"] for job in report["jobs"]}
+        self.assertTrue(jobs)
+        self.assertNotIn("RUNNING", jobs.values())
+        self.assertEqual(jobs["report"], "COMPLETED")
+        self.assertEqual(jobs["cleanup"], "COMPLETED")
+
     def test_final_report_does_not_leave_report_or_cleanup_running(self):
         self.autopilot.enable(scope="core", all_models=False, continuous=False)
         self._wait_ready()
