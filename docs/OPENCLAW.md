@@ -12,7 +12,7 @@ Unter **KI-Anbieter** (`#providers`) im Dashboard verwaltet `provider_registry.p
 
 | Preset / Anbieter | Standard-Basisadresse | Besonderheiten |
 | --- | --- | --- |
-| **FreeLLMAPI** (`freellmapi`) | `http://localhost:3001/v1` | Editierbare URL (lokal `localhost:3001` oder eigene HTTPS-Adresse), empfohlenes Modell `auto`, Schlüssel optional (meist `freellmapi-...`). |
+| **FreeLLMAPI** (`freellmapi`) | `http://127.0.0.1:31415/v1` | Lokale FreeLLMAPI-Software; URL editierbar (auch eigene HTTPS-Adresse), empfohlenes Modell `auto`, Schlüssel beginnt mit `freellmapi-`. |
 | **OpenRouter** (`openrouter`) | `https://openrouter.ai/api/v1` | Erkennt Gratis-Modelle (`:free` / `openrouter/free` / Preis `0`) beim Modellabruf automatisch. |
 | **OpenClaw Gateway (Lokal)** (`openclaw`) | `http://localhost:18789/v1` | Editierbare URL, vorgeschlagen `qwen3:4b-instruct-2507-q4_K_M`. |
 | **Ollama** (`ollama`) | `http://localhost:11434/v1` | Editierbare URL, empfohlen für i5-1240U / 16 GB RAM: `qwen3:4b-instruct-2507-q4_K_M`. |

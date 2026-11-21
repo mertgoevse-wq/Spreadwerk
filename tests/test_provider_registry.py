@@ -221,7 +221,7 @@ class RegistryTests(unittest.TestCase):
     def test_freellmapi_and_openrouter_presets_and_free_tagging(self):
         presets = {preset["id"]: preset for preset in self.registry.snapshot()["presets"]}
         self.assertIn("freellmapi", presets)
-        self.assertEqual(presets["freellmapi"]["base_url"], "http://localhost:3001/v1")
+        self.assertEqual(presets["freellmapi"]["base_url"], "http://127.0.0.1:31415/v1")
         self.assertFalse(presets["freellmapi"]["key_required"])
         self.assertEqual(presets["freellmapi"]["suggested"], "auto")
 

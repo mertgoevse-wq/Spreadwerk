@@ -26,6 +26,9 @@ MIN_MONTHS = 60
 MIN_IMPROVEMENT = 0.03
 CASH_RESERVE = 0.20
 MIN_TICKET_EUR = 1.0
+# A fresh checkout has no ignored data/ report.  This committed snapshot keeps
+# the sizing card reproducible and is labelled as a snapshot in the UI.
+SNAPSHOT_PATH = Path(__file__).resolve().parent / "docs" / "bot_roster_snapshot.json"
 
 # The models are trained on BTC/EUR and headlines, not on the 56 world markets.
 # They review a sleeve in the lab, but they must not silently size or veto an
@@ -161,6 +164,8 @@ def compute(report, *, budget_eur=100.0, cash_reserve=CASH_RESERVE,
     if affordable < len(selected):
         selected = selected[:max(1, affordable)]
     amount = round(investable / len(selected), 2) if selected else 0.0
+    wiring = _model_wiring(bots, list(candidates))
+    paths = (wiring or {}).get("families", {})
     rows = []
     for family in selected:
         row = candidates[family]
@@ -170,6 +175,7 @@ def compute(report, *, budget_eur=100.0, cash_reserve=CASH_RESERVE,
             "sharpe": row["sharpe"], "cagr_pct": row["cagr_pct"],
             "max_drawdown_pct": row["max_drawdown_pct"],
             "probability_positive": row["probability_positive"],
+            "review_models": list(paths.get(family, ())),
         })
     roster = {
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -185,19 +191,45 @@ def compute(report, *, budget_eur=100.0, cash_reserve=CASH_RESERVE,
         "note": ("Optimale Sleeve-Zahl aus Korrelation und marginalem Sharpe; "
                  "kein Echtgeldauftrag. Eine positive Vergangenheit ist kein Versprechen."),
     }
-    wiring = _model_wiring(bots, list(candidates))
     if wiring:
         roster["model_wiring"] = wiring
     return roster
 
 
-def load_sizing(data_dir):
-    path = Path(data_dir) / "models" / "bot_roster.json"
+def _read(path):
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def _recompute(data_dir, budget_eur=100.0):
+    """Rebuild the roster from the anchored report when the live file is gone."""
+    report = _read(Path(data_dir) / "backtests" / "anchored-latest.json")
+    if not report:
+        return None
+    try:
+        from bot_inventory import inventory
+        bots = inventory(data_dir).get("bots")
+    except Exception:
+        bots = None
+    roster = compute(report, budget_eur=budget_eur, bots=bots)
+    if not roster.get("optimal_count"):
+        return None
+    return {**roster, "source": "recomputed_from_report"}
+
+
+def load_sizing(data_dir):
+    """Read the live roster, rebuild it from the report, or use the snapshot."""
+    live = _read(Path(data_dir) / "models" / "bot_roster.json")
+    if live:
+        return {**live, "source": live.get("source") or "local_report"}
+    rebuilt = _recompute(data_dir)
+    if rebuilt:
+        return rebuilt
+    snapshot = _read(SNAPSHOT_PATH)
+    return {**snapshot, "source": "committed_snapshot"} if snapshot else None
 
 
 def main():
@@ -211,6 +243,7 @@ def main():
     report = json.loads(report_path.read_text(encoding="utf-8"))
     from bot_inventory import inventory
     roster = compute(report, budget_eur=args.budget, bots=inventory(args.data_dir).get("bots"))
+    roster["source"] = "local_report"
     out = args.out or args.data_dir / "models" / "bot_roster.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     pending = out.with_suffix(".tmp")

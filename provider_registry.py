@@ -32,8 +32,8 @@ class Preset:
 
 
 PRESETS = {preset.id: preset for preset in (
-    Preset("freellmapi", "FreeLLMAPI", "http://localhost:3001/v1", False,
-           "Lokaler oder eigener FreeLLMAPI-Endpunkt (Standard http://localhost:3001/v1, editierbar). Schlüssel startet meist mit freellmapi-.",
+    Preset("freellmapi", "FreeLLMAPI", "http://127.0.0.1:31415/v1", False,
+           "Lokale FreeLLMAPI-Software (Standard http://127.0.0.1:31415/v1, editierbar). Schlüssel startet mit freellmapi-.",
            "auto"),
     Preset("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", True,
            "OpenRouter-Gateway mit Gratis- (:free) und Cloud-Modellen.",

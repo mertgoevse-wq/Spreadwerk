@@ -80,7 +80,9 @@ def barrier_sample(bars, signals, first, last):
             target_bps=TARGET_BPS, stop_bps=STOP_BPS, max_bars=MAX_BARS,
         )
         labels.append({"index": index, "label": label, "bars": held})
-    successes = sum(1 for row in labels if row["label"] == BUY)
+    # ``triple_barrier`` returns the strings "BUY"/"SELL"/"HOLD"; the signal
+    # constants are integers, so comparing them here silently counted zero hits.
+    successes = sum(1 for row in labels if row["label"] == "BUY")
     return {"entries": len(labels), "targets": successes,
             "hit_rate_pct": round(100 * successes / len(labels), 2) if labels else 0.0}
 

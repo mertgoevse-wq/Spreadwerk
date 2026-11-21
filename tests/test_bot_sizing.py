@@ -68,6 +68,8 @@ class SizingTests(unittest.TestCase):
         self.assertFalse(next(model for model in wiring["models"]
                               if model["key"] == "finbert")["artifact_exists"])
         self.assertEqual(wiring["families"]["a"], ["lightgbm", "finbert"])
+        self.assertEqual([row["review_models"] for row in roster["selected"]],
+                         [["lightgbm", "finbert"], ["lightgbm", "finbert"]])
 
     def test_roster_file_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -77,7 +79,31 @@ class SizingTests(unittest.TestCase):
                 json.dumps({"optimal_count": 2, "selected": []}), encoding="utf-8")
             view = load_sizing(tmp)
             self.assertEqual(view["optimal_count"], 2)
-            self.assertIsNone(load_sizing(Path(tmp) / "missing"))
+            self.assertEqual(view["source"], "local_report")
+
+    def test_roster_is_rebuilt_from_the_report_when_the_data_file_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            backtests = Path(tmp) / "backtests"
+            backtests.mkdir()
+            (backtests / "anchored-latest.json").write_text(
+                json.dumps(report({
+                    "a": [0.01 + 0.02 * math.sin(index / 3) for index in range(120)],
+                    "b": [0.01 + 0.02 * math.cos(index / 3) for index in range(120)],
+                })), encoding="utf-8")
+            view = load_sizing(tmp)
+            self.assertIsNotNone(view)
+            self.assertEqual(view["source"], "recomputed_from_report")
+            self.assertGreater(view["optimal_count"], 0)
+            self.assertEqual({row["family"] for row in view["selected"]}, {"a", "b"})
+
+    def test_committed_snapshot_keeps_the_card_after_a_fresh_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            view = load_sizing(tmp)
+        self.assertIsNotNone(view)
+        self.assertEqual(view["source"], "committed_snapshot")
+        self.assertGreater(view["optimal_count"], 0)
+        self.assertTrue(view.get("selected"))
+        self.assertTrue(all(row.get("review_models") for row in view["selected"]))
 
 
 if __name__ == "__main__":

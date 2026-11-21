@@ -1,11 +1,11 @@
 {
- "generated_at": "2026-11-21T00:47:22+00:00",
+ "generated_at": "2026-11-21T14:29:47+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 156,
-  "imports": 258,
+  "modules": 169,
+  "imports": 287,
   "endpoints": 44,
-  "tests": 62,
+  "tests": 69,
   "docs": 20
  },
  "nodes": [
@@ -299,12 +299,15 @@
   {
    "id": "bot_sizing.py",
    "kind": "module",
-   "lines": 183,
+   "lines": 264,
    "functions": [
     "_pearson",
     "_sharpe",
     "_drawdown",
+    "_model_wiring",
     "compute",
+    "_read",
+    "_recompute",
     "load_sizing",
     "main"
    ],
@@ -423,6 +426,58 @@
     "types",
     "app",
     "app"
+   ]
+  },
+  {
+   "id": "execution_reality.py",
+   "kind": "module",
+   "lines": 209,
+   "functions": [
+    "_scaled",
+    "impact_bps",
+    "execution_costs",
+    "calendar_issues",
+    "audit",
+    "main"
+   ],
+   "classes": [
+    "FxConverter"
+   ],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "bisect",
+    "datetime",
+    "math",
+    "pathlib",
+    "statistics",
+    "global_markets",
+    "model_features",
+    "walk_forward"
+   ]
+  },
+  {
+   "id": "explain.py",
+   "kind": "module",
+   "lines": 100,
+   "functions": [
+    "decision",
+    "explain",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "pathlib",
+    "model_features",
+    "regime",
+    "strategies",
+    "walk_forward"
    ]
   },
   {
@@ -715,6 +770,34 @@
     "model_data",
     "model_features",
     "research_staging"
+   ]
+  },
+  {
+   "id": "meta_labeling.py",
+   "kind": "module",
+   "lines": 265,
+   "functions": [
+    "features",
+    "barrier_label",
+    "training_samples",
+    "fit",
+    "score",
+    "walk_forward_gate",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "math",
+    "pathlib",
+    "statistics",
+    "model_features",
+    "strategies",
+    "strategy_validation",
+    "walk_forward"
    ]
   },
   {
@@ -2066,7 +2149,7 @@
   {
    "id": "tests/test_bot_sizing.py",
    "kind": "module",
-   "lines": 68,
+   "lines": 111,
    "functions": [
     "report"
    ],
@@ -2173,6 +2256,44 @@
    ]
   },
   {
+   "id": "tests/test_execution_reality.py",
+   "kind": "module",
+   "lines": 103,
+   "functions": [
+    "bars"
+   ],
+   "classes": [
+    "ConversionTests",
+    "CostTests",
+    "AuditTests"
+   ],
+   "imports": [
+    "__future__",
+    "unittest",
+    "datetime",
+    "execution_reality",
+    "global_markets",
+    "model_features"
+   ]
+  },
+  {
+   "id": "tests/test_explain.py",
+   "kind": "module",
+   "lines": 53,
+   "functions": [],
+   "classes": [
+    "DecisionTests",
+    "SeriesTests"
+   ],
+   "imports": [
+    "__future__",
+    "unittest",
+    "explain",
+    "model_features",
+    "walk_forward"
+   ]
+  },
+  {
    "id": "tests/test_finbert_auto.py",
    "kind": "module",
    "lines": 160,
@@ -2210,6 +2331,26 @@
     "sys",
     "tempfile",
     "unittest"
+   ]
+  },
+  {
+   "id": "tests/test_global_backtest_selection.py",
+   "kind": "module",
+   "lines": 95,
+   "functions": [
+    "make_bars"
+   ],
+   "classes": [
+    "FakeWorld",
+    "HoldoutIsolationTests"
+   ],
+   "imports": [
+    "__future__",
+    "unittest",
+    "datetime",
+    "global_markets",
+    "model_features",
+    "tools.global_backtest"
    ]
   },
   {
@@ -2352,6 +2493,29 @@
    ]
   },
   {
+   "id": "tests/test_meta_labeling.py",
+   "kind": "module",
+   "lines": 85,
+   "functions": [
+    "make_bars"
+   ],
+   "classes": [
+    "FeatureTests",
+    "LabelTests",
+    "ModelTests",
+    "SampleTests"
+   ],
+   "imports": [
+    "__future__",
+    "unittest",
+    "datetime",
+    "meta_labeling",
+    "model_features",
+    "strategies",
+    "walk_forward"
+   ]
+  },
+  {
    "id": "tests/test_model_advisor.py",
    "kind": "module",
    "lines": 79,
@@ -2403,6 +2567,20 @@
     "providers",
     "research_staging",
     "strategy_lab"
+   ]
+  },
+  {
+   "id": "tests/test_monthly_report.py",
+   "kind": "module",
+   "lines": 43,
+   "functions": [],
+   "classes": [
+    "MonthlyReportTests"
+   ],
+   "imports": [
+    "__future__",
+    "unittest",
+    "tools.monthly_report"
    ]
   },
   {
@@ -2805,6 +2983,23 @@
    ]
   },
   {
+   "id": "tests/test_regime_overlay.py",
+   "kind": "module",
+   "lines": 45,
+   "functions": [
+    "monthly"
+   ],
+   "classes": [
+    "OverlayTests"
+   ],
+   "imports": [
+    "__future__",
+    "unittest",
+    "math",
+    "tools.regime_overlay"
+   ]
+  },
+  {
    "id": "tests/test_research.py",
    "kind": "module",
    "lines": 219,
@@ -2883,6 +3078,26 @@
     "unittest.mock",
     "providers",
     "router"
+   ]
+  },
+  {
+   "id": "tests/test_session_leadlag.py",
+   "kind": "module",
+   "lines": 63,
+   "functions": [
+    "make_bars"
+   ],
+   "classes": [
+    "AlignmentTests",
+    "EffectTests"
+   ],
+   "imports": [
+    "__future__",
+    "unittest",
+    "datetime",
+    "math",
+    "model_features",
+    "tools.session_leadlag"
    ]
   },
   {
@@ -3028,7 +3243,7 @@
   {
    "id": "tests/test_walk_forward.py",
    "kind": "module",
-   "lines": 107,
+   "lines": 115,
    "functions": [
     "bars_from"
    ],
@@ -3070,7 +3285,7 @@
   {
    "id": "tools/anchored_walk_forward.py",
    "kind": "module",
-   "lines": 421,
+   "lines": 425,
    "functions": [
     "month_key",
     "month_points",
@@ -3207,12 +3422,13 @@
   {
    "id": "tools/global_backtest.py",
    "kind": "module",
-   "lines": 347,
+   "lines": 405,
    "functions": [
     "_windows",
     "_returns",
     "_best_family",
-    "_edge_evidence",
+    "_selection_evidence",
+    "prepared_dataset",
     "evaluate_markets",
     "rotation_backtest",
     "holdout_check",
@@ -3229,6 +3445,7 @@
     "pathlib",
     "statistics",
     "time",
+    "execution_reality",
     "global_markets",
     "model_features",
     "probability",
@@ -3279,6 +3496,26 @@
     "pathlib",
     "sys",
     "typing"
+   ]
+  },
+  {
+   "id": "tools/monthly_report.py",
+   "kind": "module",
+   "lines": 147,
+   "functions": [
+    "_read",
+    "_money",
+    "build",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "datetime",
+    "pathlib"
    ]
   },
   {
@@ -3384,6 +3621,30 @@
    ]
   },
   {
+   "id": "tools/regime_overlay.py",
+   "kind": "module",
+   "lines": 177,
+   "functions": [
+    "_metrics",
+    "overlay",
+    "kelly_overlay",
+    "run",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "datetime",
+    "math",
+    "pathlib",
+    "statistics",
+    "probability"
+   ]
+  },
+  {
    "id": "tools/respan_smoke.py",
    "kind": "module",
    "lines": 139,
@@ -3408,6 +3669,37 @@
     "respan_bridge",
     "model_advisor",
     "providers"
+   ]
+  },
+  {
+   "id": "tools/session_leadlag.py",
+   "kind": "module",
+   "lines": 199,
+   "functions": [
+    "_returns",
+    "_gaps",
+    "_intraday",
+    "_previous",
+    "align",
+    "_pearson",
+    "_p_value",
+    "evaluate",
+    "run",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "bisect",
+    "math",
+    "pathlib",
+    "statistics",
+    "execution_reality",
+    "global_markets",
+    "probability"
    ]
   },
   {
@@ -3576,7 +3868,7 @@
   {
    "id": "walk_forward.py",
    "kind": "module",
-   "lines": 256,
+   "lines": 258,
    "functions": [
     "_price",
     "simulate",
@@ -3783,6 +4075,41 @@
    "kind": "import"
   },
   {
+   "from": "execution_reality",
+   "to": "global_markets",
+   "kind": "import"
+  },
+  {
+   "from": "execution_reality",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "execution_reality",
+   "to": "walk_forward",
+   "kind": "import"
+  },
+  {
+   "from": "explain",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "explain",
+   "to": "regime",
+   "kind": "import"
+  },
+  {
+   "from": "explain",
+   "to": "strategies",
+   "kind": "import"
+  },
+  {
+   "from": "explain",
+   "to": "walk_forward",
+   "kind": "import"
+  },
+  {
    "from": "finbert_provider_sync",
    "to": "news_feed",
    "kind": "import"
@@ -3840,6 +4167,26 @@
   {
    "from": "mass_data",
    "to": "research_staging",
+   "kind": "import"
+  },
+  {
+   "from": "meta_labeling",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "meta_labeling",
+   "to": "strategies",
+   "kind": "import"
+  },
+  {
+   "from": "meta_labeling",
+   "to": "strategy_validation",
+   "kind": "import"
+  },
+  {
+   "from": "meta_labeling",
+   "to": "walk_forward",
    "kind": "import"
   },
   {
@@ -4253,6 +4600,36 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_execution_reality",
+   "to": "execution_reality",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_execution_reality",
+   "to": "global_markets",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_execution_reality",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_explain",
+   "to": "explain",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_explain",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_explain",
+   "to": "walk_forward",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_finbert_auto",
    "to": "model_services",
    "kind": "import"
@@ -4260,6 +4637,16 @@
   {
    "from": "tests/test_finbert_auto",
    "to": "news_feed",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_global_backtest_selection",
+   "to": "global_markets",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_global_backtest_selection",
+   "to": "model_features",
    "kind": "import"
   },
   {
@@ -4315,6 +4702,26 @@
   {
    "from": "tests/test_mass_data",
    "to": "research_staging",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_meta_labeling",
+   "to": "meta_labeling",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_meta_labeling",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_meta_labeling",
+   "to": "strategies",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_meta_labeling",
+   "to": "walk_forward",
    "kind": "import"
   },
   {
@@ -4598,6 +5005,11 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_session_leadlag",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_strategies",
    "to": "model_features",
    "kind": "import"
@@ -4744,6 +5156,11 @@
   },
   {
    "from": "tools/global_backtest",
+   "to": "execution_reality",
+   "kind": "import"
+  },
+  {
+   "from": "tools/global_backtest",
    "to": "global_markets",
    "kind": "import"
   },
@@ -4798,6 +5215,11 @@
    "kind": "import"
   },
   {
+   "from": "tools/regime_overlay",
+   "to": "probability",
+   "kind": "import"
+  },
+  {
    "from": "tools/respan_smoke",
    "to": "respan_bridge",
    "kind": "import"
@@ -4810,6 +5232,21 @@
   {
    "from": "tools/respan_smoke",
    "to": "providers",
+   "kind": "import"
+  },
+  {
+   "from": "tools/session_leadlag",
+   "to": "execution_reality",
+   "kind": "import"
+  },
+  {
+   "from": "tools/session_leadlag",
+   "to": "global_markets",
+   "kind": "import"
+  },
+  {
+   "from": "tools/session_leadlag",
+   "to": "probability",
    "kind": "import"
   },
   {
@@ -4958,8 +5395,11 @@
   "tests/test_coinbase_history.py",
   "tests/test_desktop_icon.py",
   "tests/test_ensemble_benchmark_tool.py",
+  "tests/test_execution_reality.py",
+  "tests/test_explain.py",
   "tests/test_finbert_auto.py",
   "tests/test_finbert_integration.py",
+  "tests/test_global_backtest_selection.py",
   "tests/test_global_markets.py",
   "tests/test_history_completion.py",
   "tests/test_jobs.py",
@@ -4967,8 +5407,10 @@
   "tests/test_local_ai.py",
   "tests/test_market.py",
   "tests/test_mass_data.py",
+  "tests/test_meta_labeling.py",
   "tests/test_model_advisor.py",
   "tests/test_model_lab.py",
+  "tests/test_monthly_report.py",
   "tests/test_multi_quote_live.py",
   "tests/test_multi_quote_paper.py",
   "tests/test_nace_drex.py",
@@ -4990,9 +5432,11 @@
   "tests/test_qualification.py",
   "tests/test_qwen_and_finbert_sync.py",
   "tests/test_regime.py",
+  "tests/test_regime_overlay.py",
   "tests/test_research.py",
   "tests/test_respan_bridge.py",
   "tests/test_router.py",
+  "tests/test_session_leadlag.py",
   "tests/test_strategies.py",
   "tests/test_strategy_bars.py",
   "tests/test_strategy_risk.py",

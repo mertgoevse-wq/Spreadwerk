@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from execution_reality import FxConverter, audit, execution_costs  # noqa: E402
 from global_markets import BY_SYMBOL, WorldMarkets  # noqa: E402
 from model_features import BUY, SELL  # noqa: E402
 from probability import (benjamini_hochberg, block_bootstrap_probability,  # noqa: E402
@@ -61,66 +62,104 @@ def _best_family(result, *, selection_folds=None):
     return max(rows, key=score)
 
 
-def _edge_evidence(bars, family, folds, costs):
-    """Daily paired bootstrap of the strategy against passive holding."""
-    windows = _windows(len(bars), 80, folds)
-    if not windows:
+def _selection_evidence(bars, family, windows, costs):
+    """Paired bootstrap on the selection window only, never on the last fold."""
+    if len(windows) < 2:
         return None
-    first, last = windows[-1]
+    first, last = windows[0][0], windows[-2][1]
     signals = SIGNALS[family](bars)
     curve, passive = [], []
     simulate(bars, signals, first, last, costs, equity=curve)
     simulate(bars, {first: BUY}, first, last, costs, equity=passive)
     strategy_returns, passive_returns = _returns(curve), _returns(passive)
     probability = paired_edge_probability(strategy_returns, passive_returns)
-    return {"fold_probability_edge": probability,
-            "fold_return_pct": round((curve[-1] / 25 - 1) * 100, 4) if curve else None,
-            "samples": len(strategy_returns)}
+    return {"probability_edge": probability,
+            "return_pct": round((curve[-1] / 25 - 1) * 100, 4) if curve else None,
+            "samples": len(strategy_returns),
+            "from_bar": first, "to_bar": last}
 
 
-def evaluate_markets(world, *, folds=3, min_bars=400, costs=None, limit=None):
-    costs = costs or Costs(10, 5)
+def prepared_dataset(world, *, min_bars, execution=False):
+    """Optionally convert every non-FX market to EUR before evaluation."""
     data = world.dataset(min_bars=min_bars)
+    if not execution:
+        return data
+    converter = FxConverter(world.series)
+    prepared = {}
+    for symbol, (bars, rules) in data.items():
+        info = BY_SYMBOL.get(symbol)
+        converted = (converter.convert(bars, info.currency, info.category)
+                     if info else bars)
+        if converted and len(converted) >= min_bars:
+            prepared[symbol] = (converted, rules)
+    return prepared
+
+
+def evaluate_markets(world, *, folds=3, min_bars=400, costs=None, limit=None,
+                     execution=False, data=None):
+    costs = costs or Costs(10, 5)
+    data = prepared_dataset(world, min_bars=min_bars, execution=execution) if data is None else data
     if limit:
         data = dict(list(data.items())[:limit])
     rows, failures = [], {}
     for symbol, (bars, rules) in data.items():
-        name = BY_SYMBOL[symbol].name if symbol in BY_SYMBOL else symbol
+        info = BY_SYMBOL.get(symbol)
+        name = info.name if info else symbol
+        market_costs = execution_costs(info, bars) if execution and info else costs
         try:
-            result = evaluate_market(symbol, bars, folds=folds, costs=costs)
+            result = evaluate_market(symbol, bars, folds=folds, costs=market_costs)
         except (ValueError, KeyError, AttributeError, TypeError) as exc:
             failures[symbol] = str(exc)[:160]
             continue
         windows = _windows(len(bars), 80, folds)
-        # 3 folds: select on the first two, test the unseen third one.
-        best = _best_family(result, selection_folds=len(windows) - 1 if len(windows) > 1 else None)
+        if len(windows) < 2:
+            failures[symbol] = "Zu wenige Folds fuer Auswahl und Holdout."
+            continue
+        # With three folds, selection uses the first two; the third is holdout.
+        selection_count = len(windows) - 1
+        best = _best_family(result, selection_folds=selection_count)
         if best is None:
             failures[symbol] = "Keine auswertbare Familie."
             continue
-        evidence = _edge_evidence(bars, best["family"], folds, costs) if windows else None
-        probability = (evidence or {}).get("fold_probability_edge")
-        info = BY_SYMBOL.get(symbol)
-        qualified = bool(best["positive_folds"] == len(best["folds"])
-                         and best["beats_passive_folds"] == len(best["folds"])
+        selection = best["folds"][:selection_count]
+        positive = sum(1 for fold in selection if fold["base"]["ending_eur"] > 25)
+        beats = sum(1 for fold in selection if fold["over_passive_eur"] > 0)
+        evidence = _selection_evidence(bars, best["family"], windows, market_costs)
+        probability = (evidence or {}).get("probability_edge")
+        # Qualification is decided on the selection folds only.  The last fold
+        # exists in the report solely as a separately requested holdout check.
+        qualified = bool(positive == selection_count and beats == selection_count
                          and probability is not None and probability >= 0.90)
         rows.append({
             "symbol": symbol, "name": name, "category": info.category if info else "?",
             "currency": info.currency if info else "?",
+            "reporting_currency": "EUR" if execution else (info.currency if info else "?"),
+            "execution_costs": {"fee_bps": market_costs.fee_bps,
+                                "slippage_bps": market_costs.slippage_bps},
             "bars": len(bars), "data_from": bars[0].start, "data_until": bars[-1].end,
-            "qualified": qualified, "walk_forward_qualified": result.get("qualified", []),
+            "qualified": qualified,
+            "selection": {"folds": selection_count,
+                          "until_bar": windows[-2][1],
+                          "holdout_from_bar": windows[-1][0]},
             "best": {"family": best["family"],
-                     "positive_folds": best["positive_folds"],
-                     "folds": len(best["folds"]),
-                     "beats_passive_folds": best["beats_passive_folds"],
+                     "positive_folds": positive,
+                     "folds": selection_count,
+                     "beats_passive_folds": beats,
                      "median_return_pct": round(median(fold["base"]["return_pct"]
-                                                        for fold in best["folds"]), 4),
-                     "max_drawdown_pct": best["max_drawdown_pct"],
+                                                        for fold in selection), 4),
+                     "max_drawdown_pct": max(fold["base"]["max_drawdown_pct"]
+                                             for fold in selection),
                      "probability_edge": probability,
                      "evidence": evidence},
-            "families": [{"family": row["family"], "qualified": bool(row.get("qualified")),
-                          "positive_folds": row.get("positive_folds"),
-                          "beats_passive_folds": row.get("beats_passive_folds"),
-                          "max_drawdown_pct": row.get("max_drawdown_pct")}
+            "families": [{"family": row["family"],
+                          "positive_folds": sum(1 for fold in row["folds"][:selection_count]
+                                                if fold["base"]["ending_eur"] > 25),
+                          "folds": selection_count,
+                          "beats_passive_folds": sum(1 for fold in row["folds"][:selection_count]
+                                                     if fold["over_passive_eur"] > 0),
+                          "max_drawdown_pct": max(fold["base"]["max_drawdown_pct"]
+                                                  for fold in row["folds"][:selection_count]),
+                          "selected": row["family"] == best["family"]}
                          for row in result.get("families", ()) if "folds" in row],
         })
     rows.sort(key=lambda row: ((row["best"]["probability_edge"] or 0),
@@ -212,28 +251,24 @@ def rotation_backtest(data, *, top=5, lookback=120, rebalance=21, fee_bps=10):
             "note": "Rotation alle 21 Kalendertage, Gebühr je Umschichtung; keine Echtgeldorder."}
 
 
-def holdout_check(bars, *, costs=None):
-    """Select a family on the first 75 % and test it once on the last 25 %.
+def holdout_check(bars, family, first, *, costs=None):
+    """Test one already selected family on the unseen final fold.
 
-    The earlier folds chose the family; this window never takes part in that
-    choice.  It is still one historical window, not a promise about tomorrow.
+    No family choice happens here: the caller passes the family that was
+    selected on the earlier folds.  This function is the only place where the
+    last fold is read, and its result never feeds back into qualification.
     """
     costs = costs or Costs(10, 5)
-    cut = max(320, int(len(bars) * 0.75))
-    if len(bars) - cut < 120:
+    if family not in SIGNALS or not 0 < first < len(bars) - 120:
         return None
-    selection = evaluate_market("selection", bars[:cut], folds=3, costs=costs)
-    best = _best_family(selection)
-    if best is None:
-        return None
-    signals = SIGNALS[best["family"]](bars)
+    signals = SIGNALS[family](bars)
     curve, passive = [], []
-    base = simulate(bars, signals, cut, len(bars) - 1, costs, equity=curve)
-    reference = simulate(bars, {cut: BUY}, cut, len(bars) - 1, costs, equity=passive)
+    base = simulate(bars, signals, first, len(bars) - 1, costs, equity=curve)
+    reference = simulate(bars, {first: BUY}, first, len(bars) - 1, costs, equity=passive)
     probability = paired_edge_probability(_returns(curve), _returns(passive))
     return {
-        "family": best["family"],
-        "from": datetime.fromtimestamp(bars[cut].start, UTC).date().isoformat(),
+        "family": family,
+        "from": datetime.fromtimestamp(bars[first].start, UTC).date().isoformat(),
         "until": datetime.fromtimestamp(bars[-1].end, UTC).date().isoformat(),
         "strategy_eur": base["ending_eur"], "passive_eur": reference["ending_eur"],
         "over_passive_eur": round(base["ending_eur"] - reference["ending_eur"], 4),
@@ -265,6 +300,8 @@ def main():
     parser.add_argument("--offline", action="store_true", help="Nur den lokalen Zwischenspeicher nutzen")
     parser.add_argument("--keep", type=int, default=KEEP_REPORTS)
     parser.add_argument("--no-rotate", action="store_true", help="Rotationsstrategie überspringen")
+    parser.add_argument("--local-currency", action="store_true",
+                        help="Ohne EUR-Umrechnung und ohne marktspezifische Ausführungskosten rechnen")
     args = parser.parse_args()
 
     world = WorldMarkets(args.data_dir)
@@ -275,36 +312,57 @@ def main():
         status = world.refresh(force=args.refresh, sleep_seconds=0.15)
         print(status["message"], flush=True)
     started = time()
-    rows, failures, correction = evaluate_markets(world, folds=max(2, args.folds),
-                                                  min_bars=max(250, args.min_bars),
-                                                  limit=args.limit or None)
-    data = world.dataset(min_bars=max(250, args.min_bars))
+    execution = not args.local_currency
+    data = prepared_dataset(world, min_bars=max(250, args.min_bars), execution=execution)
     if args.limit:
         data = dict(list(data.items())[:args.limit])
+    rows, failures, correction = evaluate_markets(
+        world, folds=max(2, args.folds), min_bars=max(250, args.min_bars),
+        limit=args.limit or None, execution=execution, data=data)
     watchlist = [row for row in rows if row["watchlist"]]
-    for row in watchlist:
+    # Even without a P(Edge) >= 0.90 candidate, the three strongest selection
+    # results get the separate holdout check.  This is the only place the last
+    # fold is read, and it never feeds back into qualification.
+    holdout_rows = rows[:3]
+    for row in holdout_rows:
         entry = data.get(row["symbol"])
         if entry is None:
             continue
-        row["holdout"] = holdout_check(entry[0])
+        info = BY_SYMBOL.get(row["symbol"])
+        market_costs = execution_costs(info, entry[0]) if execution and info else None
+        row["holdout"] = holdout_check(entry[0], row["best"]["family"],
+                                       row["selection"]["holdout_from_bar"],
+                                       costs=market_costs)
     rotation = None if args.no_rotate else rotation_backtest(data)
     report = {
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "mode": "PAPER_ONLY", "source": "Yahoo Finance Tagesdaten, Landeswährung",
-        "costs": {"fee_bps": 10, "slippage_bps": 5, "stress": "doppelte Kosten in jedem Fold"},
+        "mode": "PAPER_ONLY",
+        "source": ("Yahoo Finance Tagesdaten, adjustiert, in EUR mit Vortagesschluss"
+                   if execution else "Yahoo Finance Tagesdaten, Landeswährung"),
+        "costs": ({"model": "pro Markt: 10 bp Gebühr + halber Spread + Square-Root-Impact",
+                   "stress": "doppelte Kosten in jedem Fold"}
+                  if execution else
+                  {"fee_bps": 10, "slippage_bps": 5, "stress": "doppelte Kosten in jedem Fold"}),
         "universe": len(BY_SYMBOL), "evaluated": len(rows), "failed": failures,
         "qualified": [row["symbol"] for row in rows if row["qualified"]],
         "watchlist": [row["symbol"] for row in rows if row["watchlist"]],
+        "holdout_candidates": [row["symbol"] for row in holdout_rows],
         "holdout_passed": [row["symbol"] for row in rows
                            if (row.get("holdout") or {}).get("passed")],
         "multiple_testing": {"method": "Benjamini-Hochberg", "alpha": correction["alpha"],
                              "tests": correction["tests"], "rejected": len(correction["rejected"])},
         "probability_threshold": 0.90, "folds": args.folds,
+        "selection_rule": ("P(Edge) und Qualifikation nur aus den ersten N-1 Folds; "
+                           "der letzte Fold erscheint ausschliesslich im Holdout-Block."),
+        "selection_folds": max(1, args.folds - 1), "holdout_folds": 1,
         "duration_s": round(time() - started, 2), "refresh": status,
         "markets": rows, "leaders": rows[:12], "rotation": rotation,
         "note": ("Kein Ergebnis ist eine Echtgeldorder. Positiv heißt: nach Gebühren, "
                  "Slippage und Stresskosten über Passiv, mit Bootstrap-Wahrscheinlichkeit."),
     }
+    if execution:
+        report["execution"] = {key: value for key, value in audit(data).items()
+                               if key != "rows"}
     directory = args.data_dir / "backtests"
     directory.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M")
@@ -328,7 +386,7 @@ def main():
               f"{best['median_return_pct']:>9.2f}%{best['max_drawdown_pct']:>7.1f}%"
               f"{(best['probability_edge'] if best['probability_edge'] is not None else float('nan')):>9.2f}"
               f"{row['q_value']:>7.2f}")
-    for row in watchlist:
+    for row in holdout_rows:
         check = row.get("holdout")
         if check:
             print(f"Holdout {row['name']}: {check['family']} {check['strategy_eur']:.2f} € gegen "

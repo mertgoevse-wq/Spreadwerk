@@ -326,6 +326,10 @@ def main():
         latest = json.loads((args.data_dir / "backtests" / "world-latest.json")
                             .read_text(encoding="utf-8"))
         watchlist = list(latest.get("watchlist") or ())
+        # The world report keeps the strongest selection result separate even
+        # when it does not reach P(Edge) >= 0.90.  Show it here, not as passed.
+        watchlist += [symbol for symbol in latest.get("holdout_candidates") or ()
+                      if symbol not in watchlist]
     except (OSError, ValueError):
         pass
     watch_rows = [row for row in markets if row["symbol"] in watchlist]

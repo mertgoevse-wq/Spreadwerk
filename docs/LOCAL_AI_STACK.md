@@ -128,11 +128,12 @@ umgetauscht.
   das Gateway nur mit dem Denkprotokoll; `providers.chat_completion` setzt den
   Parameter für alle `:free`-Modelle und fällt zusätzlich auf `reasoning` bzw.
   `reasoning_content` zurück. Das behebt die früheren „ungültige Antwort“-Fehler.
-- **Rollen:** `fast_decision` = FreeLLMAPI `auto` (lokal, geprüft),
-  `trainer` = NVIDIA NIM `nvidia/nemotron-3.5-lightning-30b-a3b` (freier Endpunkt),
-  `analyst` = Kilo Free `nvidia/nemotron-3.5-lightning:free`. Der Rat antwortet
-  damit 4/4 (Research, Risiko, Trainer, Kritiker) und der lokale Koordinator
-  liefert zusätzlich einen validierten Plan (kalt ca. 26–42 s).
+- **Rollen (Stand 21.11.2026):** `fast_decision` = Ollama `spreadwerk-qwen:latest`
+  (lokal, offline), `trainer` = NVIDIA NIM `nvidia/nemotron-3.5-lightning-30b-a3b`
+  (freier Endpunkt), `analyst` = **FreeLLMAPI** `auto` auf
+  `http://127.0.0.1:31415/v1` (lokal, Token per DPAPI gespeichert). Kilo Free
+  bleibt als freies Profil ohne Rolle erhalten. Keine dieser Rollen darf Orders
+  auslösen.
 - **OmniRoute (blockiert):** CLI 3.8.53 und Dienst auf `127.0.0.1:20128` sind
   vorhanden, der Modellkatalog antwortet aber mit `catalog_build_timeout`. Die
   CLI meldet, dass `STORAGE_ENCRYPTION_KEY` fehlt, während

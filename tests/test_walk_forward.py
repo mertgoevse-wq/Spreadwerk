@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import walk_forward
-from model_features import BUY, SELL
+from model_features import BUY, SELL, Bar
 from model_portfolio import Risk, replay
 
 
@@ -73,6 +73,14 @@ class EvaluateTest(unittest.TestCase):
         self.assertEqual(len(result["folds"]), 3)
         self.assertGreaterEqual(result["barrier_entries"], 0)
         self.assertGreaterEqual(result["barrier_targets"], 0)
+
+    def test_a_target_touch_is_counted_as_a_success(self):
+        bars = [Bar(i, i + 1, 100, 100, 100, 100, 1_000) for i in range(30)]
+        bars[1] = Bar(1, 2, 100, 104, 99, 103, 1_000)
+        result = walk_forward.barrier_sample(bars, {0: BUY}, 0, 29)
+        self.assertEqual(result["entries"], 1)
+        self.assertEqual(result["targets"], 1)
+        self.assertEqual(result["hit_rate_pct"], 100.0)
 
     def test_barriers_only_use_buy_signals_with_full_horizon_in_fold(self):
         result = walk_forward.barrier_sample(self.bars, {10: BUY, 11: SELL, 29: BUY}, 5, 30)

@@ -1,0 +1,211 @@
+"""Execution reality for world-market research.
+
+A price ratio in the local currency is not the return a euro investor earns.
+This module adds the missing layer before any "edge" is believed:
+
+* convert local-currency bars into EUR with the FX rate known *before* the bar,
+* use the observed trading days as the exchange calendar and report gaps,
+* treat Yahoo's adjusted close as dividend-inclusive (no separate coupon),
+* charge an asset-class spread plus a volume-dependent impact,
+* mark the survivorship gap explicitly instead of pretending it is closed.
+
+Nothing here places an order.  The costs are a written-down model, not a
+measurement of a real fill.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from bisect import bisect_left
+from datetime import UTC, datetime
+from math import sqrt
+from pathlib import Path
+from statistics import median
+
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from global_markets import BY_SYMBOL, WorldMarkets  # noqa: E402
+from model_features import Bar  # noqa: E402
+from walk_forward import Costs  # noqa: E402
+
+# Half-spread in basis points by asset class.  Equity spreads widen outside the
+# US mega caps; crypto venues are wider still.
+SPREAD_BPS = {
+    "Aktien USA": 3.0, "Aktien Europa": 6.0, "Indizes": 2.0,
+    "Rohstoffe": 6.0, "Devisen": 1.0, "Krypto": 10.0,
+}
+FX_SYMBOL = {"USD": "EURUSD=X", "JPY": "EURJPY=X", "GBP": "EURGBP=X",
+             "CHF": "EURCHF=X", "CNY": "EURCNY=X"}
+# The Hong Kong dollar is pegged inside a narrow band; the Danish krone inside
+# ERM II.  Using the written band midpoint avoids inventing a daily series.
+PEGGED = {"HKD": ("USD", 7.80), "DKK": ("EUR", 7.46)}
+MAX_RATE_AGE = 10 * 86_400
+FEE_BPS = 10.0
+IMPACT_CAP_BPS = 40.0
+
+
+def _scaled(bars, factor):
+    return [Bar(bar.start, bar.end, bar.open * factor, bar.high * factor,
+                bar.low * factor, bar.close * factor, bar.volume) for bar in bars]
+
+
+class FxConverter:
+    """Convert local bars to EUR using only the previous FX close."""
+
+    def __init__(self, series):
+        self._lookup = series
+        self._cache = {}
+
+    def _series(self, currency):
+        if currency in self._cache:
+            return self._cache[currency]
+        bars = []
+        base = FX_SYMBOL.get(currency)
+        if base and base in BY_SYMBOL:
+            bars = list(self._lookup(base) or ())
+        elif currency in PEGGED:
+            other, factor = PEGGED[currency]
+            if other == "EUR":
+                # A constant peg needs no dates; reuse any calendar below.
+                bars = []
+            else:
+                source = FX_SYMBOL.get(other)
+                bars = _scaled(list(self._lookup(source) or ()), factor) if source else []
+        self._cache[currency] = bars
+        return bars
+
+    def convert(self, bars, currency, category):
+        """Return EUR bars, or ``None`` when no causal rate exists."""
+        if category == "Devisen":
+            return bars
+        if currency == "EUR":
+            return bars
+        if currency in PEGGED and PEGGED[currency][0] == "EUR":
+            return _scaled(bars, 1 / PEGGED[currency][1])
+        rates = self._series(currency)
+        if not rates:
+            return None
+        starts = [bar.start for bar in rates]
+        out = []
+        for bar in bars:
+            index = bisect_left(starts, bar.start) - 1
+            if index < 0:
+                continue
+            moment = starts[index]
+            if bar.start - moment > MAX_RATE_AGE:
+                continue
+            rate = rates[index].close
+            if rate <= 0:
+                continue
+            out.append(Bar(bar.start, bar.end, bar.open / rate, bar.high / rate,
+                           bar.low / rate, bar.close / rate, bar.volume))
+        return out or None
+
+
+def impact_bps(bars):
+    """Square-root market-impact model on the median traded value."""
+    values = [bar.close * bar.volume for bar in bars[-60:] if bar.volume > 0]
+    if not values:
+        return 5.0
+    advanced = median(values)
+    return round(min(IMPACT_CAP_BPS, max(0.5, 20.0 / sqrt(max(advanced, 1.0) / 1_000_000))), 2)
+
+
+def execution_costs(info, bars):
+    """Per-market Costs: fee plus half-spread plus volume impact per side."""
+    spread = SPREAD_BPS.get(getattr(info, "category", ""), 10.0)
+    slippage = round(spread / 2 + impact_bps(bars), 2)
+    return Costs(FEE_BPS, slippage)
+
+
+def calendar_issues(bars, category=""):
+    """Observed sessions; holidays are gaps, not invented bars.
+
+    Crypto trades seven days a week, FX opens on Sunday evening, and equity
+    exchanges close for long holidays (Nikkei at New Year).  The check flags
+    unexpected sessions or a break longer than the asset class tolerates.
+    """
+    # Crypto trades all week; FX opens on Sunday evening.  Both legitimately
+    # contain weekend bars, so the session count is seven and the weekend test
+    # is not applied to them.
+    sessions = 7 if category in {"Krypto", "Devisen"} else 5
+    limit_days = {"Krypto": 3, "Devisen": 10, "Indizes": 14,
+                  "Aktien Europa": 14, "Aktien USA": 14}.get(category, 10)
+    weekend = sum(1 for bar in bars
+                  if datetime.fromtimestamp(bar.start, UTC).weekday() >= 5)
+    duplicates = len(bars) - len({bar.start for bar in bars})
+    gaps = [bars[index].start - bars[index - 1].start for index in range(1, len(bars))]
+    max_gap = round(max(gaps) / 86_400, 1) if gaps else None
+    return {"weekend_bars": weekend, "expected_sessions": sessions,
+            "duplicate_days": duplicates, "max_gap_days": max_gap,
+            "calendar_ok": (duplicates == 0 and (weekend == 0 or sessions == 7)
+                            and (not gaps or max_gap <= limit_days))}
+
+
+def audit(data):
+    """Describe the execution assumptions for a prepared world dataset."""
+    rows, currencies = [], set()
+    for symbol, (bars, _rules) in data.items():
+        info = BY_SYMBOL.get(symbol)
+        if info is None:
+            continue
+        costs = execution_costs(info, bars)
+        issues = calendar_issues(bars, info.category)
+        currencies.add(info.currency)
+        rows.append({
+            "symbol": symbol, "name": info.name, "category": info.category,
+            "currency": info.currency,
+            # FX pairs are already quoted in EUR terms; converting them again
+            # would be wrong.
+            "converted_to_eur": info.currency != "EUR" and info.category != "Devisen",
+            "spread_bps": round(costs.slippage_bps - impact_bps(bars), 2),
+            "impact_bps": impact_bps(bars),
+            "round_trip_bps": round(2 * (costs.fee_bps + costs.slippage_bps), 2),
+            **issues,
+        })
+    rows.sort(key=lambda row: row["round_trip_bps"], reverse=True)
+    return {
+        "markets": len(rows), "currencies": sorted(currencies),
+        "highest_cost": rows[:5], "calendar_issue_count": sum(1 for row in rows if not row["calendar_ok"]),
+        "dividends": "im adjustierten Yahoo-Close enthalten; kein separater Coupon",
+        "survivorship_bias": True,
+        "delisted_titles": "nicht im heutigen Katalog; die Long-Bias-Lücke bleibt offen",
+        "fx_rule": "EUR-Umrechnung mit dem letzten FX-Close strikt vor dem Handelsbar",
+        "cost_rule": "10 bp Gebühr + halber Spread + Square-Root-Impact je Seite",
+        "mode": "PAPER_ONLY", "orders": 0,
+        "note": ("Kosten und FX sind ein schriftlich fixiertes Modell, kein gemessener "
+                 "Fill. Delistete Titel fehlen; ein positiver Papierwert ist kein Alpha."),
+        "rows": rows,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description="FX-, Kalender- und Kostenrealität der Weltmärkte")
+    parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
+    parser.add_argument("--min-bars", type=int, default=900)
+    parser.add_argument("--offline", action="store_true")
+    args = parser.parse_args()
+    world = WorldMarkets(args.data_dir)
+    if not args.offline and not any(world.directory.glob("*.json")):
+        world.refresh(sleep_seconds=0.1)
+    data = world.dataset(min_bars=args.min_bars)
+    report = audit(data)
+    directory = args.data_dir / "backtests"
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / "execution-reality.json"
+    pending = target.with_suffix(".tmp")
+    pending.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    pending.replace(target)
+    print(f"{report['markets']} Märkte · {report['calendar_issue_count']} Kalenderauffälligkeiten "
+          f"· höchste Kosten:")
+    for row in report["highest_cost"]:
+        print(f"  {row['name'][:22]:<23}{row['currency']:<5}{row['round_trip_bps']:>7.1f} bp "
+              f"· Impact {row['impact_bps']:.1f} bp · {row['max_gap_days']} T Lücke")
+    print(f"Bericht: {target}")
+
+
+if __name__ == "__main__":
+    main()

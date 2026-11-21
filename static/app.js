@@ -13,7 +13,7 @@ const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const historyKey = "spreadwerk.market-history.v1";
 const historySeconds = 900;
 const defaultFreshSeconds = 4;
-const lineColors = ["#2563eb", "#0d9488", "#b45309", "#7c3aed", "#be123c", "#475569"];
+const lineColors = ["#0d5c52", "#a6572a", "#3f5a7a", "#7a3f5a", "#6b6a2e", "#57534a"];
 const namedColors = { kraken: 1, bitstamp: 2, coinbase: 0, bitvavo: 3, binance: 4 };
 const venueNames = { kraken: "Kraken", bitstamp: "Bitstamp", coinbase: "Coinbase", bitvavo: "Bitvavo", binance: "Binance" };
 const money = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
@@ -442,8 +442,8 @@ function drawEquity(account) {
         context.setLineDash([]);
     }
     context.lineWidth = 1.6;
-    context.strokeStyle = "#2563eb";
-    context.fillStyle = "#2563eb";
+    context.strokeStyle = "#0d5c52";
+    context.fillStyle = "#0d5c52";
     context.beginPath();
     let last;
     for (const point of series) {
@@ -907,25 +907,34 @@ function renderSuite() {
         const sizing = suite.sizing || null;
         sizingBox.hidden = !sizing;
         if (sizing) {
-            setText("suite-sizing-copy", `${sizing.optimal_count} von ${sizing.qualified_families} positiven Familien · Ø-Korrelation ${decimal.format(sizing.average_correlation)} · effektive Breite ${decimal.format(sizing.effective_breadth)} · ${money.format(sizing.budget_eur)} Budget, ${money.format(sizing.cash_eur)} Reserve`);
+            const provenance = sizing.source === "committed_snapshot"
+                ? ` · Momentaufnahme ${String(sizing.generated_at || "").slice(0, 10)} (committed)`
+                : sizing.source === "recomputed_from_report"
+                    ? " · aus dem anchored-Bericht neu berechnet"
+                    : "";
+            setText("suite-sizing-copy", `${sizing.optimal_count} von ${sizing.qualified_families} positiven Familien · Ø-Korrelation ${decimal.format(sizing.average_correlation)} · effektive Breite ${decimal.format(sizing.effective_breadth)} · ${money.format(sizing.budget_eur)} Budget, ${money.format(sizing.cash_eur)} Reserve${provenance}`);
+            const wiring = sizing.model_wiring;
+            const modelLabels = Object.fromEntries((wiring?.models || []).map((model) =>
+                [model.key, `${model.label}${model.artifact_exists ? "" : " (fehlt)"}`]));
             byId("suite-sizing-list").replaceChildren(...(sizing.selected || []).map((row) => {
                 const li = node("li", undefined, "suite-model");
                 const text = node("span", undefined, "suite-model-text");
-                text.append(node("strong", row.family),
-                    node("small", `${money.format(row.amount_eur)} · Sharpe ${decimal.format(row.sharpe)} · CAGR ${decimal.format(row.cagr_pct)} % · DD ${decimal.format(row.max_drawdown_pct)} %`));
+                const review = (row.review_models || []).map((key) => modelLabels[key] || key);
+                const detail = [
+                    `${money.format(row.amount_eur)} · Sharpe ${decimal.format(row.sharpe)} · CAGR ${decimal.format(row.cagr_pct)} % · DD ${decimal.format(row.max_drawdown_pct)} %`,
+                    review.length ? `Prüfpfad ${review.join(" → ")} · kein Orderrecht` : "",
+                ].filter(Boolean).join(" · ");
+                text.append(node("strong", row.family), node("small", detail));
                 const pill = node("span", `${decimal.format(row.weight_pct)} %`, "pill suite-model-pill");
                 pill.dataset.tone = row.sharpe > 0 ? "good" : "muted";
                 li.append(text, pill);
                 return li;
             }));
-            const wiring = sizing.model_wiring;
             const wiringNode = byId("suite-sizing-models");
             if (wiringNode) {
-                const labels = (wiring?.models || []).map((model) =>
-                    `${model.label}${model.artifact_exists ? "" : " (fehlt)"}`);
-                wiringNode.hidden = !labels.length;
-                if (labels.length) {
-                    setText("suite-sizing-models", `KI-Prüfpfad: ${labels.join(" · ")} · nur Prüfung, kein Orderrecht`);
+                wiringNode.hidden = !wiring;
+                if (wiring) {
+                    setText("suite-sizing-models", "KI-Prüfpfad je Sleeve · Modelle nur Prüfung, kein Orderrecht");
                 }
             }
         }

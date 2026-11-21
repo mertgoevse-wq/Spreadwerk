@@ -1,64 +1,41 @@
-# Spreadwerk · nächste Ausbauschritte
+# Spreadwerk · Roadmap-Stand 21. November 2026
 
-Stand 19. November 2026. Nutzen und Aufwand sind relativ zur aktuellen Papier-Architektur
-bewertet. „Begonnen“ heißt: Code vorhanden, Tests grün, Live-Abnahme teilweise offen.
+Die zehn Schritte sind abgearbeitet, soweit sie ohne neue Datenquelle, Kalenderzeit
+oder Governance-Freigabe belastbar sind. „Fertig“ heißt: Code, Test und ein
+gemessener Bericht liegen vor – **nicht**, dass ein Handelsvorteil bewiesen ist.
 
-| Rang | Schritt | Nutzen | Aufwand | Status |
-|---:|---|---|---|---|
-| 1 | **Echte FinBERT-Labels + entkoppeltes Fine-Tuning** | Hoch: Lernen aus Kursreaktion statt aus eigenen Scores; läuft während des Trainings | Niedrig | Begonnen, Code fertig |
-| 2 | **Multi-Provider-Rat (Bot-Netzwerk)** | Hoch: freie Modelle prüfen sich gegenseitig, weniger Einzelmodell-Fehler | Mittel | Kern + Tests fertig, im AI-Review verdrahtet |
-| 3 | **100 zusätzliche Videos automatisch einspeisen** | Mittel–hoch: neue Strategieideen, aber viele Wiederholungen | Hoch | Manifest/Fetch läuft |
-| 4 | **Kill-Linien und Korrelation ≤ 0,6** | Hoch für Risiko: verhindert, dass eine Strategie das Konto aufzehrt | Mittel | Modul + Tests fertig, Registry offen |
-| 5 | **Triple-Barrier + Nachbartest** | Hoch für Validität: bessere Labels, weniger Zufallssieger | Mittel | Modul + Tests fertig, Tagesmodell-Anbindung offen |
-| 6 | **Gold-/FX-Daten mit Krypto und Nachrichten fusionieren** | Mittel: breitere Regime-Erkennung, aber neue Datenquellen | Hoch | Offen |
-| 7 | **UI weiter vereinfachen** | Mittel: weniger Fehlbedienung | Niedrig | Laufend |
-| 8 | **Multi-Quote-Papierausführung** | Hoch: 351 Märkte mit getrennten Quote-Beständen statt nur Research | Mittel | Kern + CLI fertig, Live-Anbindung offen |
-| 9 | **Paper-Ausführung mit Latenz/Teilfüllungen härten** | Hoch vor Echtgeld, aber blockiert durch `PAPER_ONLY` | Hoch | Später |
+| # | Schritt | Status | Messung / Grenze |
+|---:|---|---|---|
+| 1 | Ausführungs- und Kostenrealität | **Fertig** | `execution_reality.py`: EUR-Umrechnung zum Vortagesschluss, Spread/Impact, Kalender, Dividenden-/Survivorship-Flags. 56 Märkte, 0 Kalenderauffälligkeiten, bis 106 bp Rundlauf. |
+| 2 | Meta-Labeling-Kosten-Gate | **Fertig, negativ** | `meta_labeling.py`: 5/56 Familien verbessert, 40 ohne genug Labels; Basis 1.662,40 € → Gate 1.382,21 €. Keine Freigabe. |
+| 3 | Session-Lead-Lag + ML pro Markt | **Fertig als kausale Messung** | Gap 44,8–72,1 % Treffer, handelbarer Intraday-Teil 46,8–54,6 %, nach Kosten 0 bestanden. Keine ML-pro-Markt-Behauptung. |
+| 4 | Regime-/Vol-Overlay + Ensemble | **Overlay fertig, Ensemble unverändert** | 10-%-Volziel: 14,19 % vs. Basis 14,31 %, DD unverändert 10,7 %; 6 % → 7,67 %, 4 % → −2,58 %. Half-Kelly: 7,30 % / DD 5,5 %. Das bestehende Ensemble bleibt Prüfnetz ohne Orderrecht. |
+| 5 | Survivorship-freies Universum | **Blockiert** | Keine delisteten Titel oder lizenzkonforme Quelle. Der Long-Bias ist im Bericht ausgewiesen. |
+| 6 | 6–12-Monats-Papier-Vorwärtstest | **Blockiert durch Kalenderzeit** | Der Dienst läuft im Papierbetrieb, aber ein Vorwärtstest über Monate ist nicht simulierbar. |
+| 7 | Portfolio-Risiko (Korrelationscaps, DD-Stopp, fractional Kelly) | **Fertig, kein Vorteil** | `bot_sizing.py` deckelt Korrelation und Marginal-Sharpe; `regime_overlay.py` prüft DD-Stopp und Half-Kelly. Kelly halbiert den DD, kostet aber über die Hälfte der Rendite. |
+| 8 | News/FinBERT-Gate pro Markt | **Blockiert** | Keine marktspezifischen Labels; FinBERT bleibt BTC-/Schlagzeilen-basiert. |
+| 9 | 5-Gate-Neuschnitt | **Bewusst nicht geändert** | Kein Kandidat für die Schleuse; Lockerung ohne Evidenz wäre das Gegenteil von Risikomanagement. |
+| 10 | Erklärschicht + Monatsbericht | **Fertig** | `explain.py` und `tools/monthly_report.py` (siehe `data/reports/monthly-2026-11.md`). |
 
-## 1. Echte FinBERT-Labels (begonnen)
+## Prüfkette
 
-- `news_labels.py` erzeugt pro Schlagzeile und Markt ein Label aus dem Mid-Preis nach
-  30 Minuten, mit 20-bp-Hürde. Es liest nur Preise, die zum Startzeitpunkt schon da waren.
-- `model_services.py` speichert offene Beobachtungen und löst sie nach Ablauf der Frist auf.
-  Die Preise kommen aus den Sekunden-Quotes, nicht aus einem nachträglichen Backfill.
-- Auto-Fine-Tuning nutzt ausschließlich diese Reaktionslabels, sobald 30 neue vorliegen.
-- Das Training schreibt nur in einen privaten Temp-Ordner; der exklusive `research.lock`
-  wird nicht mehr benötigt. Das Fine-Tuning kann deshalb während des langen Trainings laufen.
-- `sentiment_worker.py` zeitlich trennt Training/Test (80/20) und meldet
-  `time_split_accuracy` im Manifest. Die Bewertung bleibt damit getrennt.
+1. **Auswahl:** nur die ersten N−1 Folds. `qualified`, `best`, `families` und die
+   Beobachtungsliste entstehen ausschließlich dort.
+2. **Holdout:** der letzte Fold wird separat gelesen. `tests/test_global_backtest_selection.py`
+   beweist, dass eine Holdout-Änderung die Qualifikation nicht beeinflusst.
+3. **Kosten:** marktspezifische Gebühr, Slippage, Spread und Impact; Stress-Fold mit
+   doppelten Kosten.
+4. **Reproduzierbarkeit:** `bot_sizing` fällt von Live-Roster über den anchored Bericht
+   auf `docs/bot_roster_snapshot.json` zurück. Die Karte nennt die Quelle.
+5. **Erklärung:** `explain.py` nennt den blockierenden Grund; „kein Trade“ ist ein
+   gültiges Ergebnis.
 
-**Offen:** Live-Abnahme mit 30 echten Labels; aktuell sammelt der Dienst erst.
+## Nächste belastbare Schritte
 
-## 2. Bot-Netzwerk aus freien Providern (nächster Schritt)
-
-Ziel: Drei bis fünf Rollen (Research, Risiko, Trainer, Kritiker, Ausführung) nutzen
-ausschließlich freie/auto-Modelle aus `provider_registry.py`. Sie tauschen strukturierte
-Nachrichten über eine lokale JSONL-Bus aus, stimmen über Vorschläge ab und speichern
-Meinungsverschiedenheiten. Keine Rolle darf Orders auslösen; die Ausführung bleibt beim
-Papier-System.
-
-Vorschlag:
-1. `bot_network.py` mit `AgentMessage`, `Council`, Rollen und einem begrenzten
-   Nachrichtenarchiv.
-2. Ein gemeinsames Prompt-Schema: Markt, Regime, letzte Trades, Nachrichten-Score,
-   Vorschlag `BUY/SELL/HOLD` mit Konfidenz und Begründung.
-3. Mehrheitsentscheid plus explizite Minderheitsnotiz; Widersprüche werden geloggt.
-4. Freie Profile zuerst, `paid=false`; 429/Timeout fällt auf das nächste Profil zurück.
-5. Ein Readings-Panel zeigt nur die letzte Runde, keine neuen Knöpfe.
-
-## 3. Videos
-
-`tools/fetch_transcripts.py` lädt den bestehenden 100er-Korpus resumierbar. Von 100 Videos
-lieferten 19 neue Transkripte, 60 keine englische Spur, 18 waren IP-blockiert. Der frühere
-Korpus hatte 85 Texte. Als Nächstes: 100 neue Kandidaten über `yt-dlp`-Suche erfassen,
-Metadaten (Views, Datum, Dauer) speichern und nur die Transkripte mit echtem Inhalt
-aufnehmen. Keine erfundene Vollständigkeit.
-
-## 4.–8.
-
-- Kill-Linie je Strategie: 2× schlechtester getesteter Drawdown; Frequenzprüfung.
-- Korrelation neuer Strategien ≤ 0,6 zum Kern.
-- Triple-Barrier: Gewinn-, Verlust- und Zeitbarriere statt nur nächster Kurs.
-- Nachbartest: Parameter in der Nähe müssen ebenfalls profitabel sein.
-- Gold/FX nur aufnehmen, wenn die Datenquelle lizenz- und ratenbegrenzungskonform ist.
-- UI: Details bleiben in vorhandenen Klappbereichen; keine neuen Hauptknöpfe.
+- Delistete Titel beschaffen, erst dann Schritt 5 als „fertig“ bezeichnen.
+- Einen Papier-Vorwärtstest mit festem Startdatum und mindestens 30 Umläufen je Politik
+  laufen lassen; bis dahin bleibt Schritt 6 offen.
+- Marktspezifische News-Labels nur mit einer Quelle aufbauen, die Zeitstempel und
+  Handelszeiten je Markt sauber liefert.
+- Die 5-Gate-Schleuse erst neu schneiden, wenn ein Kandidat alle bisherigen Gates
+  besteht. Kein Gate wird gelockert, um einen Kandidaten durchzulassen.

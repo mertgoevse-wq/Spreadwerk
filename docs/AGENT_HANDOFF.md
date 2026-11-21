@@ -1,5 +1,41 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
+## Auswahl/Holdout, Ausführungskosten, Roster und redaktionelle Oberfläche (21. November 2026, nachmittags)
+
+**Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **462 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`.
+
+### Auswahl und Holdout sind getrennt
+
+- `tools/global_backtest.py` berechnet `P(Edge)`, `qualified`, `best`, `families` und die Beobachtungsliste **nur aus den ersten N−1 Folds** (Auswahlfenster). Der letzte Fold ist ausschließlich `holdout_check`; er darf keine Familie neu wählen.
+- `holdout_candidates` nennt die drei stärksten Auswahlkandidaten, auch wenn sie die Schwelle nicht erreichen. Der Bericht enthält `selection_folds` und `selection_rule`.
+- `tests/test_global_backtest_selection.py` beweist die Isolation: Eine drastische Änderung des letzten Folds verändert `qualified`, `best`, `families`, `q` und `watchlist` nicht. Ein zweiter Test liest den letzten Fold separat.
+- **`walk_forward.py` Triple-Barrier-Fix:** Der Vergleich nutzte Integer `BUY` gegen String `"BUY"`; Ziel-Treffer wurden dadurch nie gezählt. Jetzt korrekt, Test in `tests/test_walk_forward.py`.
+- Neuer Weltbericht: **56 Märkte, 0 FDR-qualifiziert, 0 Watchlist**, drei Holdout-Kandidaten (EUR/CHF P 0,8635, Hang Seng 0,8315, Siemens 0,6335) – **alle nicht bestanden**. Rotation: 111 Perioden à 21 Tage, +1.842,08 %, CAGR 38,49 %, DD 74,3 %.
+
+### Ausführung, Kosten und Prüfschichten
+
+- **`execution_reality.py`:** kausale EUR-Umrechnung mit Vortagesschluss (HKD/DKK-Pegs erlaubt), Spread und Impact je Anlageklasse, Handelskalender, Dividenden-/Survivorship-Flags. 56 Märkte, **0 Kalenderauffälligkeiten**, höchste Rundlaufkosten **106 bp** (Silber, Platin, Kupfer). FX und Krypto dürfen Wochenendbars haben; Aktien nicht.
+- **`meta_labeling.py`:** Triple-Barrier-Labels und logistisches Gate mit Walk-Forward-Trainingsfenster. **5 von 56 Familien verbessert, 40 ohne genug Labels**; Summe Basis 1.662,40 € gegen Gate 1.382,21 €. Das Gate bleibt Prüfwerkzeug, keine Freigabe.
+- **`tools/session_leadlag.py`:** 19 Märkte. Der Gap ist je nach Markt **44,8–72,1 %** treffsicher; der handelbare Open-to-Close-Teil nach Kosten erreicht **46,8–54,6 %**, **0 bestanden**. Eine ML-pro-Markt-Behauptung wird daraus nicht abgeleitet.
+- **`tools/regime_overlay.py`:** Volatilitätsziel 10 % (realisiert 5,94 % → Exposition 1,0), DD-Stopp, Half-Kelly. Basis 14,31 % / DD 10,7 %; Overlay 14,19 % / DD 10,7 %; Kelly 7,30 % / DD 5,5 %. Sensitivität 6 % → 7,67 % / DD 10,7 %, 4 % → −2,58 % / DD 9,7 %: **kein Drawdown-Vorteil** des Vol-Ziels.
+- **`explain.py`** erklärt je Markt und Familie den letzten Entscheid (Warmup, kein Signal, Abwesenheit eines bestätigten Trends, Kosten über 300-bp-Ziel, Meta-Gate) und liefert immer `orders=0`. **`tools/monthly_report.py`** schreibt `data/reports/monthly-YYYY-MM.md` aus den vorhandenen Berichten, inklusive „Warum kein Trade“ und Grenzen.
+
+### Roster und Oberfläche
+
+- **`bot_sizing.py`:** `load_sizing()` liest live `data/models/bot_roster.json`, sonst `data/backtests/anchored-latest.json`, sonst die committed Momentaufnahme `docs/bot_roster_snapshot.json`. Die Karte meldet `source` (`local_report`, `recomputed`, `committed_snapshot`) und zeigt je Sleeve den **Prüfpfad** (`review_models`) sowie „Modell nur Prüfung, kein Orderrecht“. Kein Sleeve hat eine ungenutzte Zuordnung.
+- **FreeLLMAPI:** Profil `FreeLLMAPI (lokal)`, `http://127.0.0.1:31415/v1`, Modell `auto`, Token per DPAPI gespeichert, Rolle `analyst`. `/v1/models` und Chat-Completion antworten HTTP 200.
+- **Redesign:** `static/theme.css` nutzt Papierpalette (`#f8f5ee`), Serifenziffern, Haarlinien und keine Karten/Pills. Geprüft bei 1440 × 900 (Seitenscroll 0, Rail 732/732, Weltmärkte enden bei 888 px) und 1280 × 800 (Scroll 0, Rail 632/632, Ende 788 px). Training-View zeigt die Sizing-Karte mit beiden Prüfpfaden; die 512-px-Screenshots sind ein Aufnahmefehler der Vorschau, die DOM-Messwerte sind maßgeblich.
+
+### Offen und bewusst nicht vorgetäuscht
+
+- **Survivorship-freies Universum:** keine delisteten Titel oder lizenzkonforme Quelle; der Long-Bias bleibt ausgewiesen.
+- **6–12-Monats-Papier-Vorwärtstest:** braucht Kalenderzeit; der laufende Dienst ersetzt ihn nicht.
+- **News/FinBERT pro Markt:** keine marktspezifischen Labels, nur BTC und Schlagzeilen.
+- **5-Gate-Neuschnitt:** kein Kandidat; eine Lockerung ohne Evidenz wäre schädlich, die Schleuse bleibt zu.
+- **Echtgeld:** keine Exchange-Keys, kein nachgewiesener Vorteil, `PAPER_ONLY`.
+
+**Fazit:** Die Prüfkette ist strenger und reproduzierbarer geworden, aber sie findet weiterhin **keinen kostenbelastbaren Vorteil**. Der ehrliche Zustand ist „nicht freigegeben“, nicht „profitabel“.
+
 ## Lesbares News-Band, ein Bildschirm und der ehrliche 10-Jahres-Test (21. November 2026)
 
 **Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **421 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`.

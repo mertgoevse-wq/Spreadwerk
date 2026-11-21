@@ -1,0 +1,196 @@
+{
+ "generated_at": "2026-11-21T14:10:29+00:00",
+ "basis": "84 gemeinsame Monate aus 56 Märkten",
+ "budget_eur": 100.0,
+ "cash_reserve_pct": 20.0,
+ "cash_eur": 20.0,
+ "universe_families": 12,
+ "qualified_families": 10,
+ "average_correlation": 0.5772,
+ "effective_breadth": 1.614,
+ "optimal_count": 2,
+ "selected": [
+  {
+   "family": "supertrend",
+   "amount_eur": 40.0,
+   "weight_pct": 40.0,
+   "sharpe": 1.133,
+   "cagr_pct": 9.5154,
+   "max_drawdown_pct": 10.9607,
+   "probability_positive": 0.998,
+   "review_models": [
+    "lightgbm",
+    "lstm",
+    "ppo",
+    "finbert"
+   ]
+  },
+  {
+   "family": "bollinger",
+   "amount_eur": 40.0,
+   "weight_pct": 40.0,
+   "sharpe": 0.823,
+   "cagr_pct": 4.7463,
+   "max_drawdown_pct": 10.3668,
+   "probability_positive": 0.99,
+   "review_models": [
+    "lightgbm",
+    "lstm",
+    "finbert"
+   ]
+  }
+ ],
+ "greedy_steps": [
+  {
+   "family": "supertrend",
+   "trial_count": 1,
+   "sharpe": 1.133,
+   "improvement": 1.133
+  },
+  {
+   "family": "momentum",
+   "trial_count": 2,
+   "sharpe": 1.1569,
+   "improvement": 0.0239
+  },
+  {
+   "family": "dual_momentum",
+   "trial_count": 2,
+   "sharpe": 1.1083,
+   "improvement": -0.0247
+  },
+  {
+   "family": "breakout",
+   "trial_count": 2,
+   "sharpe": 1.0386,
+   "improvement": -0.0944
+  },
+  {
+   "family": "bollinger",
+   "trial_count": 2,
+   "sharpe": 1.1901,
+   "improvement": 0.0571
+  },
+  {
+   "family": "rsi_reversion",
+   "trial_count": 3,
+   "sharpe": 1.1304,
+   "improvement": -0.0597
+  },
+  {
+   "family": "macd",
+   "trial_count": 3,
+   "sharpe": 1.0719,
+   "improvement": -0.1181
+  },
+  {
+   "family": "squeeze_breakout",
+   "trial_count": 3,
+   "sharpe": 1.1325,
+   "improvement": -0.0576
+  },
+  {
+   "family": "mean_reversion",
+   "trial_count": 3,
+   "sharpe": 0.9866,
+   "improvement": -0.2035
+  },
+  {
+   "family": "rsi_trend",
+   "trial_count": 3,
+   "sharpe": 1.0678,
+   "improvement": -0.1223
+  }
+ ],
+ "note": "Optimale Sleeve-Zahl aus Korrelation und marginalem Sharpe; kein Echtgeldauftrag. Eine positive Vergangenheit ist kein Versprechen.",
+ "model_wiring": {
+  "mode": "advisory_only",
+  "note": "Die KI-Modelle sind auf BTC/EUR und Schlagzeilen trainiert. Sie prüfen die Sleeves im Labor, haben aber kein Orderrecht für die 56 Weltmärkte; dafür fehlt ein Training pro Markt.",
+  "models": [
+   {
+    "key": "lightgbm",
+    "label": "LightGBM Richtungsmodell",
+    "artifact_exists": true
+   },
+   {
+    "key": "lstm",
+    "label": "PyTorch LSTM",
+    "artifact_exists": true
+   },
+   {
+    "key": "ppo",
+    "label": "FinRL / PPO Agent",
+    "artifact_exists": true
+   },
+   {
+    "key": "finbert",
+    "label": "FinBERT Stimmungsmodell",
+    "artifact_exists": true
+   }
+  ],
+  "families": {
+   "momentum": [
+    "lightgbm",
+    "lstm",
+    "ppo",
+    "finbert"
+   ],
+   "mean_reversion": [
+    "lightgbm",
+    "lstm",
+    "finbert"
+   ],
+   "breakout": [
+    "lightgbm",
+    "lstm",
+    "ppo",
+    "finbert"
+   ],
+   "rsi_reversion": [
+    "lightgbm",
+    "lstm",
+    "finbert"
+   ],
+   "rsi_trend": [
+    "lightgbm",
+    "lstm",
+    "finbert"
+   ],
+   "bollinger": [
+    "lightgbm",
+    "lstm",
+    "finbert"
+   ],
+   "macd": [
+    "lightgbm",
+    "lstm",
+    "ppo",
+    "finbert"
+   ],
+   "supertrend": [
+    "lightgbm",
+    "lstm",
+    "ppo",
+    "finbert"
+   ],
+   "dual_momentum": [
+    "lightgbm",
+    "lstm",
+    "ppo",
+    "finbert"
+   ],
+   "squeeze_breakout": [
+    "lightgbm",
+    "lstm",
+    "ppo",
+    "finbert"
+   ]
+  }
+ },
+ "source": "local_report",
+ "snapshot": {
+  "kind": "committed",
+  "note": "Klar gekennzeichnete Momentaufnahme fuer einen frischen Checkout. Wird von load_sizing nur genutzt, wenn weder data/models/bot_roster.json noch data/backtests/anchored-latest.json existieren.",
+  "origin": "data/models/bot_roster.json, erzeugt aus data/backtests/anchored-latest.json"
+ }
+}
