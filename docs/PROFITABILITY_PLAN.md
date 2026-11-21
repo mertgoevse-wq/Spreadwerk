@@ -76,7 +76,7 @@ keine Kante.
 
 - `paper-trading-and-forward-test-protocol`,
   `live-vs-backtest-drift-monitoring`, `ml4t-position-sizing`,
-  `ml4t-kill-switch`, `monte-carlo-trade-resampling-and-drawdown-distribution`
+  `ml4t-risk-metrics`, `monte-carlo-trade-resampling-and-drawdown-distribution`
 
 Fester Startzeitpunkt, feste Politik, mindestens **30 vollständige Umläufe je
 Politik**, Vergleich gegen Cash und passives Halten. Monatlicher Bericht aus

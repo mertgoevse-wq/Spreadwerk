@@ -2,7 +2,7 @@
 
 ## Auswahl/Holdout, Ausführungskosten, Roster und redaktionelle Oberfläche (21. November 2026, nachmittags)
 
-**Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **465 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`.
+**Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **466 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`.
 
 ### Auswahl und Holdout sind getrennt
 
@@ -14,7 +14,7 @@
 
 ### Ausführung, Kosten und Prüfschichten
 
-- **`execution_reality.py`:** kausale EUR-Umrechnung mit Vortagesschluss (HKD/DKK-Pegs erlaubt), Spread und Impact je Anlageklasse, Handelskalender, Dividenden-/Survivorship-Flags. 56 Märkte, **5 FX-Datenlücken (5–8 Tage)** bleiben als Kalenderauffälligkeiten sichtbar, höchste Rundlaufkosten **106 bp** (Silber, Platin, Kupfer). FX und Krypto dürfen Wochenendbars haben; Aktien nicht. Die Gap-Prüfung wurde nicht gelockert, nur die Wochenendbars von der Wochenendregel getrennt.
+- **`execution_reality.py`:** kausale EUR-Umrechnung mit Vortagesschluss (HKD/DKK-Pegs erlaubt), Spread und Impact je Anlageklasse, Handelskalender, Dividenden-/Survivorship-Flags. 56 Märkte, **5 FX-Datenlücken (5–8 Tage)** bleiben als Kalenderauffälligkeiten sichtbar, höchste Rundlaufkosten **106 bp** (Silber, Platin, Kupfer). FX und Krypto dürfen Wochenendbars haben; Aktien nicht. FX-Kurse älter als vier Tage werden verworfen; betroffene Märkte sind `data_quality=gap` und können nicht qualifizieren. Die ECB-Alternative ist in [`docs/FX_DATA.md`](FX_DATA.md) dokumentiert, aber noch nicht verdrahtet.
 - **`meta_labeling.py`:** Triple-Barrier-Labels und logistisches Gate mit Walk-Forward-Trainingsfenster. **5 von 56 Familien verbessert, 40 ohne genug Labels**; Summe Basis 1.662,40 € gegen Gate 1.382,21 €. Das Gate bleibt Prüfwerkzeug, keine Freigabe.
 - **`tools/session_leadlag.py`:** 19 Märkte. Der Gap ist je nach Markt **44,8–72,1 %** treffsicher; der handelbare Open-to-Close-Teil nach Kosten erreicht **46,8–54,6 %**, **0 bestanden**. Eine ML-pro-Markt-Behauptung wird daraus nicht abgeleitet.
 - **`tools/regime_overlay.py`:** Volatilitätsziel 10 % (realisiert 5,94 % → Exposition 1,0), DD-Stopp, Half-Kelly. Basis 14,31 % / DD 10,7 %; Overlay 14,19 % / DD 10,7 %; Kelly 7,30 % / DD 5,5 %. Sensitivität 6 % → 7,67 % / DD 10,7 %, 4 % → −2,58 % / DD 9,7 %: **kein Drawdown-Vorteil** des Vol-Ziels.
@@ -28,8 +28,8 @@
 
 ### Agent-Skills und Prüfpfad
 
-- **29 externe Quant-Skills** liegen unter `.agents/skills`: 22 aus `ml4t/skills` (Apache-2.0, inklusive der fünf Abhängigkeiten) und 7 aus `Kryhr/26-quant-trading-skills` (MIT). Quellen, Lizenzen und Reihenfolge stehen in `.agents/skills/README.md`.
-- **`spreadwerk-paper-research`** ist der lokale Einstieg: Kausalität → Universum/Kalender → Kosten → Validierung → Authentizität → Modellfilter → Risiko → Vorwärtstest → Reproduzierbarkeit. `AGENTS.md` verweist darauf.
+- **28 externe Quant-Skills** liegen unter `.agents/skills`: 21 aus `ml4t/skills` (Apache-2.0, inklusive der fünf Abhängigkeiten) und 7 aus `Kryhr/26-quant-trading-skills` (MIT). `ml4t-kill-switch` wurde entfernt, weil er auf Live-Broker und `close_all_positions` ausgelegt ist. Quellen, Lizenzen und Reihenfolge stehen in `.agents/skills/README.md`.
+- **`spreadwerk-paper-research`** ist der lokale Einstieg: Kausalität → Universum/Kalender → Kosten → Validierung → Authentizität → Modellfilter → Risiko → Vorwärtstest → Reproduzierbarkeit. `AGENTS.md` verweist darauf. Zwei Fremd-Skills wurden für die Projektregeln angepasst: `ml4t-calendar-ops` verbietet Preis-Forward-Fill, `paper-trading-and-forward-test-protocol` schreibt das interne Ledger statt einer Broker-Sandbox vor.
 - **`tests/test_strategy_lookahead.py`** prüft alle Strategiefamilien mit zwei Verfahren: Abschneiden der Zukunft und Korrumpieren aller Zukunftsbarren. Beide dürfen keinen Signalwert vor dem Schnitt verändern.
 - **FX-Kalender:** Wochenendbars sind bei FX erlaubt, 5–8-Tage-Lücken aber nicht. Der Bericht weist deshalb wieder **5 Auffälligkeiten** aus; die vorherige 0 war eine zu großzügige Lücke.
 

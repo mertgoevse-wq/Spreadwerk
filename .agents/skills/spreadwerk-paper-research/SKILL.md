@@ -30,7 +30,7 @@ Spreadwerk is **PAPER_ONLY**. A backtest is evidence, never an order or a promis
 6. **Models as filters.** Read `ml4t-meta-labels`, `ml4t-triple-barrier`.
    Meta-labeling only filters an existing primary signal. With fewer than the
    minimum resolved labels, report `insufficient_evidence`; do not invent skill.
-7. **Risk and sizing.** Read `ml4t-position-sizing`, `ml4t-kill-switch`,
+7. **Risk and sizing.** Read `ml4t-position-sizing`, `ml4t-risk-metrics`,
    `monte-carlo-trade-resampling-and-drawdown-distribution`. Size against the
    pessimistic drawdown tail, not the median. Correlation caps and a drawdown
    stop are mandatory; fractional Kelly is optional, never a guarantee.

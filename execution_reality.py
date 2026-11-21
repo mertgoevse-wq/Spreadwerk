@@ -42,7 +42,9 @@ FX_SYMBOL = {"USD": "EURUSD=X", "JPY": "EURJPY=X", "GBP": "EURGBP=X",
 # The Hong Kong dollar is pegged inside a narrow band; the Danish krone inside
 # ERM II.  Using the written band midpoint avoids inventing a daily series.
 PEGGED = {"HKD": ("USD", 7.80), "DKK": ("EUR", 7.46)}
-MAX_RATE_AGE = 10 * 86_400
+# A stale rate is worse than a missing bar.  Four days covers a normal weekend
+# plus a TARGET holiday; anything older is dropped instead of silently used.
+MAX_RATE_AGE = 4 * 86_400
 FEE_BPS = 10.0
 IMPACT_CAP_BPS = 40.0
 
@@ -147,15 +149,21 @@ def calendar_issues(bars, category=""):
                             and (not gaps or max_gap <= limit_days))}
 
 
-def audit(data):
-    """Describe the execution assumptions for a prepared world dataset."""
+def audit(data, *, quality_data=None):
+    """Describe the execution assumptions for a prepared world dataset.
+
+    ``quality_data`` holds the untouched source bars.  Calendar quality must be
+    measured there, not on bars that an unavailable FX conversion removed.
+    """
     rows, currencies = [], set()
-    for symbol, (bars, _rules) in data.items():
+    for symbol, (bars, rules) in data.items():
         info = BY_SYMBOL.get(symbol)
         if info is None:
             continue
         costs = execution_costs(info, bars)
-        issues = calendar_issues(bars, info.category)
+        quality_bars = (quality_data.get(symbol, (bars, rules))[0]
+                        if quality_data else bars)
+        issues = calendar_issues(quality_bars, info.category)
         currencies.add(info.currency)
         rows.append({
             "symbol": symbol, "name": info.name, "category": info.category,
@@ -175,7 +183,11 @@ def audit(data):
         "dividends": "im adjustierten Yahoo-Close enthalten; kein separater Coupon",
         "survivorship_bias": True,
         "delisted_titles": "nicht im heutigen Katalog; die Long-Bias-Lücke bleibt offen",
-        "fx_rule": "EUR-Umrechnung mit dem letzten FX-Close strikt vor dem Handelsbar",
+        "fx_rule": ("EUR-Umrechnung mit dem letzten FX-Close strikt vor dem Handelsbar; "
+                    "höchstens 4 Kalendertage alt, sonst wird der Bar verworfen"),
+        "fx_source": ("Yahoo-FX-Serie; ECB-EXR-Referenzkurse sind als sauberere "
+                      "Primärquelle dokumentiert, aber noch nicht verdrahtet"),
+        "fx_max_rate_age_days": 4,
         "cost_rule": "10 bp Gebühr + halber Spread + Square-Root-Impact je Seite",
         "mode": "PAPER_ONLY", "orders": 0,
         "note": ("Kosten und FX sind ein schriftlich fixiertes Modell, kein gemessener "

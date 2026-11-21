@@ -1,86 +1,14 @@
 {
- "generated_at": "2026-11-21T14:59:23+00:00",
+ "generated_at": "2026-11-21T15:21:12+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 170,
+  "modules": 162,
   "imports": 289,
   "endpoints": 44,
   "tests": 70,
-  "docs": 21
+  "docs": 22
  },
  "nodes": [
-  {
-   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/edit_app.py",
-   "kind": "module",
-   "lines": 38,
-   "functions": [],
-   "classes": [],
-   "imports": [],
-   "error": "syntax"
-  },
-  {
-   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/edit_cfg2.py",
-   "kind": "module",
-   "lines": 18,
-   "functions": [],
-   "classes": [],
-   "imports": [],
-   "error": "syntax"
-  },
-  {
-   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/edit_config.py",
-   "kind": "module",
-   "lines": 42,
-   "functions": [],
-   "classes": [],
-   "imports": [],
-   "error": "syntax"
-  },
-  {
-   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/edit_readme.py",
-   "kind": "module",
-   "lines": 23,
-   "functions": [],
-   "classes": [],
-   "imports": [],
-   "error": "syntax"
-  },
-  {
-   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/edit_registry.py",
-   "kind": "module",
-   "lines": 35,
-   "functions": [],
-   "classes": [],
-   "imports": [],
-   "error": "syntax"
-  },
-  {
-   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/edit_tool.py",
-   "kind": "module",
-   "lines": 48,
-   "functions": [],
-   "classes": [],
-   "imports": [],
-   "error": "syntax"
-  },
-  {
-   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/fix_test.py",
-   "kind": "module",
-   "lines": 27,
-   "functions": [],
-   "classes": [],
-   "imports": [],
-   "error": "syntax"
-  },
-  {
-   "id": ".freebuff/sponsored-runtime/a5f0b46b-7ecc-48b1-8d9b-08465e7053d5/tmp/respan_probe.py",
-   "kind": "module",
-   "lines": 40,
-   "functions": [],
-   "classes": [],
-   "imports": [],
-   "error": "syntax"
-  },
   {
    "id": "allocator.py",
    "kind": "module",
@@ -431,7 +359,7 @@
   {
    "id": "execution_reality.py",
    "kind": "module",
-   "lines": 214,
+   "lines": 220,
    "functions": [
     "_scaled",
     "impact_bps",
@@ -2258,7 +2186,7 @@
   {
    "id": "tests/test_execution_reality.py",
    "kind": "module",
-   "lines": 113,
+   "lines": 121,
    "functions": [
     "bars"
    ],
@@ -3440,7 +3368,7 @@
   {
    "id": "tools/global_backtest.py",
    "kind": "module",
-   "lines": 405,
+   "lines": 420,
    "functions": [
     "_windows",
     "_returns",
@@ -3623,7 +3551,7 @@
   {
    "id": "tools/project_graph.py",
    "kind": "module",
-   "lines": 131,
+   "lines": 133,
    "functions": [
     "modules",
     "module_node",
@@ -5483,6 +5411,7 @@
   "docs/ENSEMBLE_AND_NEWS.md",
   "docs/EXECUTION_LIMITS.md",
   "docs/FREEBUFF_CLAUDE_CHECKPOINT.md",
+  "docs/FX_DATA.md",
   "docs/GITHUB_RESEARCH.md",
   "docs/LOCAL_AI_STACK.md",
   "docs/ML_LAB.md",
@@ -5506,6 +5435,7 @@
    "../FREEBUFF_HANDOFF.md",
    "../TODO.md",
    "EXECUTION_LIMITS.md",
+   "FX_DATA.md",
    "GITHUB_RESEARCH.md",
    "LOCAL_AI_STACK.md",
    "ML_LAB.md",
@@ -5522,6 +5452,7 @@
   "docs/FREEBUFF_CLAUDE_CHECKPOINT.md": [
    "AGENT_HANDOFF.md"
   ],
+  "docs/FX_DATA.md": [],
   "docs/GITHUB_RESEARCH.md": [],
   "docs/LOCAL_AI_STACK.md": [],
   "docs/ML_LAB.md": [
@@ -5538,7 +5469,9 @@
   ],
   "docs/PROJECT_GRAPH.md": [],
   "docs/PROJEKTANALYSE_2026-11-19.md": [],
-  "docs/ROADMAP.md": [],
+  "docs/ROADMAP.md": [
+   "FX_DATA.md"
+  ],
   "docs/STRATEGY_RESEARCH_2026-11.md": [],
   "docs/SWARM_LAB.md": [
    "VIDEO_BPn8QK7epbs.md"

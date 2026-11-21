@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from execution_reality import FxConverter, audit, execution_costs  # noqa: E402
+from execution_reality import FxConverter, audit, calendar_issues, execution_costs  # noqa: E402
 from global_markets import BY_SYMBOL, WorldMarkets  # noqa: E402
 from model_features import BUY, SELL  # noqa: E402
 from probability import (benjamini_hochberg, block_bootstrap_probability,  # noqa: E402
@@ -96,7 +96,7 @@ def prepared_dataset(world, *, min_bars, execution=False):
 
 
 def evaluate_markets(world, *, folds=3, min_bars=400, costs=None, limit=None,
-                     execution=False, data=None):
+                     execution=False, data=None, quality_data=None):
     costs = costs or Costs(10, 5)
     data = prepared_dataset(world, min_bars=min_bars, execution=execution) if data is None else data
     if limit:
@@ -106,6 +106,10 @@ def evaluate_markets(world, *, folds=3, min_bars=400, costs=None, limit=None,
         info = BY_SYMBOL.get(symbol)
         name = info.name if info else symbol
         market_costs = execution_costs(info, bars) if execution and info else costs
+        quality_bars = (quality_data.get(symbol, (bars, rules))[0]
+                        if quality_data else bars)
+        quality = (calendar_issues(quality_bars, info.category) if execution and info
+                   else {"calendar_ok": True, "max_gap_days": None})
         try:
             result = evaluate_market(symbol, bars, folds=folds, costs=market_costs)
         except (ValueError, KeyError, AttributeError, TypeError) as exc:
@@ -129,6 +133,7 @@ def evaluate_markets(world, *, folds=3, min_bars=400, costs=None, limit=None,
         # Qualification is decided on the selection folds only.  The last fold
         # exists in the report solely as a separately requested holdout check.
         qualified = bool(positive == selection_count and beats == selection_count
+                         and quality["calendar_ok"]
                          and probability is not None and probability >= 0.90)
         rows.append({
             "symbol": symbol, "name": name, "category": info.category if info else "?",
@@ -136,6 +141,8 @@ def evaluate_markets(world, *, folds=3, min_bars=400, costs=None, limit=None,
             "reporting_currency": "EUR" if execution else (info.currency if info else "?"),
             "execution_costs": {"fee_bps": market_costs.fee_bps,
                                 "slippage_bps": market_costs.slippage_bps},
+            "data_quality": "ok" if quality["calendar_ok"] else "gap",
+            "max_gap_days": quality["max_gap_days"],
             "bars": len(bars), "data_from": bars[0].start, "data_until": bars[-1].end,
             "qualified": qualified,
             "selection": {"folds": selection_count,
@@ -172,7 +179,8 @@ def evaluate_markets(world, *, folds=3, min_bars=400, costs=None, limit=None,
         row["q_value"] = correction["q_values"][index] if index < len(correction["q_values"]) else 1.0
         row["fdr_significant"] = index in correction["rejected"]
         row["qualified"] = bool(row["qualified"]) and row["fdr_significant"]
-        row["watchlist"] = bool((row["best"]["probability_edge"] or 0) >= 0.90)
+        row["watchlist"] = bool(row["data_quality"] == "ok"
+                                and (row["best"]["probability_edge"] or 0) >= 0.90)
     return rows, failures, correction
 
 
@@ -314,11 +322,16 @@ def main():
     started = time()
     execution = not args.local_currency
     data = prepared_dataset(world, min_bars=max(250, args.min_bars), execution=execution)
+    # Quality is a property of the observed source series, not of bars removed
+    # later by an unavailable FX conversion.  Keep the raw series for that check.
+    quality_data = (world.dataset(min_bars=max(250, args.min_bars))
+                    if execution else None)
     if args.limit:
         data = dict(list(data.items())[:args.limit])
     rows, failures, correction = evaluate_markets(
         world, folds=max(2, args.folds), min_bars=max(250, args.min_bars),
-        limit=args.limit or None, execution=execution, data=data)
+        limit=args.limit or None, execution=execution, data=data,
+        quality_data=quality_data)
     watchlist = [row for row in rows if row["watchlist"]]
     # Even without a P(Edge) >= 0.90 candidate, the three strongest selection
     # results get the separate holdout check.  This is the only place the last
@@ -346,6 +359,8 @@ def main():
         "universe": len(BY_SYMBOL), "evaluated": len(rows), "failed": failures,
         "qualified": [row["symbol"] for row in rows if row["qualified"]],
         "watchlist": [row["symbol"] for row in rows if row["watchlist"]],
+        "data_quality_issues": [row["symbol"] for row in rows
+                               if row["data_quality"] != "ok"],
         "holdout_candidates": [row["symbol"] for row in holdout_rows],
         "holdout_passed": [row["symbol"] for row in rows
                            if (row.get("holdout") or {}).get("passed")],
@@ -361,7 +376,8 @@ def main():
                  "Slippage und Stresskosten über Passiv, mit Bootstrap-Wahrscheinlichkeit."),
     }
     if execution:
-        report["execution"] = {key: value for key, value in audit(data).items()
+        report["execution"] = {key: value for key, value in
+                               audit(data, quality_data=quality_data).items()
                                if key != "rows"}
     directory = args.data_dir / "backtests"
     directory.mkdir(parents=True, exist_ok=True)

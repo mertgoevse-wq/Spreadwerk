@@ -48,6 +48,14 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(len(converted), 1)
         self.assertEqual(converted[0].close, 50.0)
 
+    def test_a_rate_older_than_four_days_is_dropped_not_reused(self):
+        fx = bars([2.0], start=START)
+        fresh = bars([100], start=START + 4 * 86_400)
+        stale = bars([100], start=START + 5 * 86_400)
+        converter = FxConverter(lambda symbol: fx if symbol == "EURUSD=X" else [])
+        self.assertEqual(len(converter.convert(fresh, "USD", "Aktien USA")), 1)
+        self.assertIsNone(converter.convert(stale, "USD", "Aktien USA"))
+
     def test_danish_krone_uses_the_written_erm_peg(self):
         asset = bars([746, 746])
         converter = FxConverter(lambda symbol: [])

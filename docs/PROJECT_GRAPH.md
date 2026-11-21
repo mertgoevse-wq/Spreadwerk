@@ -1,6 +1,6 @@
 # Projektkarte (automatisch erzeugt)
 
-Stand: 2026-11-21T14:59:23+00:00 · 170 Module · 289 Import-Kanten · 44 API-Pfade · 70 Testdateien.
+Stand: 2026-11-21T15:21:12+00:00 · 162 Module · 289 Import-Kanten · 44 API-Pfade · 70 Testdateien.
 
 Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 
@@ -26,6 +26,7 @@ Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 - `docs/ENSEMBLE_AND_NEWS.md`
 - `docs/EXECUTION_LIMITS.md`
 - `docs/FREEBUFF_CLAUDE_CHECKPOINT.md`
+- `docs/FX_DATA.md`
 - `docs/GITHUB_RESEARCH.md`
 - `docs/LOCAL_AI_STACK.md`
 - `docs/ML_LAB.md`

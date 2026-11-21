@@ -6,7 +6,7 @@ gemessener Bericht liegen vor – **nicht**, dass ein Handelsvorteil bewiesen is
 
 | # | Schritt | Status | Messung / Grenze |
 |---:|---|---|---|
-| 1 | Ausführungs- und Kostenrealität | **Fertig** | `execution_reality.py`: EUR-Umrechnung zum Vortagesschluss, Spread/Impact, Kalender, Dividenden-/Survivorship-Flags. 56 Märkte, 5 FX-Datenlücken (5–8 Tage) bleiben sichtbar, bis 106 bp Rundlauf. |
+| 1 | Ausführungs- und Kostenrealität | **Fertig, FX-Quelle offen** | `execution_reality.py`: EUR-Umrechnung zum Vortagesschluss, Spread/Impact, Kalender, Dividenden-/Survivorship-Flags. 56 Märkte, 5 FX-Datenlücken (5–8 Tage) bleiben sichtbar; `data_quality=gap` blockiert die Qualifikation, FX-Kurse älter als 4 Tage werden verworfen. ECB-EXR ist als sauberere Primärquelle dokumentiert, aber noch nicht verdrahtet ([FX_DATA](FX_DATA.md)). |
 | 2 | Meta-Labeling-Kosten-Gate | **Fertig, negativ** | `meta_labeling.py`: 5/56 Familien verbessert, 40 ohne genug Labels; Basis 1.662,40 € → Gate 1.382,21 €. Keine Freigabe. |
 | 3 | Session-Lead-Lag + ML pro Markt | **Fertig als kausale Messung** | Gap 44,8–72,1 % Treffer, handelbarer Intraday-Teil 46,8–54,6 %, nach Kosten 0 bestanden. Keine ML-pro-Markt-Behauptung. |
 | 4 | Regime-/Vol-Overlay + Ensemble | **Overlay fertig, Ensemble unverändert** | 10-%-Volziel: 14,19 % vs. Basis 14,31 %, DD unverändert 10,7 %; 6 % → 7,67 %, 4 % → −2,58 %. Half-Kelly: 7,30 % / DD 5,5 %. Das bestehende Ensemble bleibt Prüfnetz ohne Orderrecht. |

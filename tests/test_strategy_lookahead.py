@@ -28,7 +28,7 @@ class StrategyLookaheadTests(unittest.TestCase):
         for family, signal in SIGNALS.items():
             full = signal(bars)
             early = signal(bars[:cut])
-            for index in range(cut - 1):
+            for index in range(cut):
                 self.assertEqual(full.get(index), early.get(index),
                                  f"{family} changed signal {index} after truncation")
 
@@ -43,7 +43,7 @@ class StrategyLookaheadTests(unittest.TestCase):
         for family, signal in SIGNALS.items():
             clean = signal(bars)
             dirty = signal(corrupted)
-            for index in range(cut - 1):
+            for index in range(cut):
                 self.assertEqual(clean.get(index), dirty.get(index),
                                  f"{family} used future bars after index {index}")
 

@@ -16,7 +16,9 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-SKIP = {".git", ".venv", ".venv-ml", "__pycache__", "data", "node_modules", "dist", "build"}
+SKIP = {".git", ".venv", ".venv-ml", "__pycache__", "data", "node_modules",
+        "dist", "build", ".freebuff", ".agents", ".pytest_cache", ".mypy_cache",
+        ".ruff_cache"}
 API = re.compile(r"""path\s*==\s*["'](/api/[^"']+)["']""")
 ENDPOINT = re.compile(r"""["'](/api/[a-zA-Z0-9_./-]+)["']""")
 DOC = re.compile(r"\[[^\]]+\]\(([^)#]+\.md)")

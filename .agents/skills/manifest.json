@@ -20,7 +20,6 @@
         "ml4t-walk-forward-cv",
         "ml4t-deflated-sharpe",
         "ml4t-position-sizing",
-        "ml4t-kill-switch",
         "ml4t-meta-labels",
         "ml4t-triple-barrier",
         "ml4t-model-validation",
@@ -48,5 +47,12 @@
     }
   ],
   "local": ["spreadwerk-paper-research"],
-  "note": "ML4T-YAML-Abhängigkeiten wurden auf die installierten ml4t-*-Namen umgestellt; Fließtext-Links behalten die Upstream-Namen."
+  "adapted": {
+    "ml4t-calendar-ops": "Preis-/FX-Forward-Fill verboten; Lücken bleiben sichtbar.",
+    "paper-trading-and-forward-test-protocol": "Internes Papier-Ledger statt Broker-Sandbox."
+  },
+  "removed": {
+    "ml4t-kill-switch": "Live-Broker-/close_all_positions-Beispiel; Spreadwerk nutzt live_gate.py."
+  },
+  "note": "ML4T-YAML-Abhängigkeiten wurden auf die installierten ml4t-*-Namen umgestellt; Fließtext-Links behalten die Upstream-Namen. Die Lizenzen liegen unter docs/SKILL_LICENSES."
 }

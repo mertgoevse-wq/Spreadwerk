@@ -5,6 +5,12 @@ description: 'Use this skill after a strategy passes backtest validation and bef
 
 # Paper Trading and Forward-Test Protocol
 
+> **Spreadwerk override (project rule, higher priority):** Paper means the internal
+> Spreadwerk ledger. Do not connect an exchange or broker, request keys, or place a
+> live order. A broker/sandbox recommendation below applies only if the user
+> explicitly authorizes a separate sandbox project. `PAPER_ONLY` and the 5-gate
+> review remain in force.
+
 ## Why this matters
 
 Every check in [overfitting-and-robustness-checks](../overfitting-and-robustness-checks/SKILL.md), [statistical-significance-and-deflated-metrics](../statistical-significance-and-deflated-metrics/SKILL.md), and [monte-carlo-trade-resampling-and-drawdown-distribution](../monte-carlo-trade-resampling-and-drawdown-distribution/SKILL.md) still operates on historical data that existed and was knowable when the strategy was built. A forward test, generating real signals on data that genuinely didn't exist yet when the strategy's rules were finalized, is qualitatively different: it's the first test that can't have been influenced, even unconsciously, by hindsight. Skipping straight from a strong backtest to live capital skips the one validation step that's actually immune to every form of overfitting the earlier steps try to detect after the fact.
@@ -25,7 +31,7 @@ Use [live-vs-backtest-drift-monitoring](../live-vs-backtest-drift-monitoring/SKI
 
 ### Run the forward test with the same execution mechanics the live strategy will actually use
 
-A forward/paper test that simulates fills at a theoretical price, ignoring the real execution mechanics from [execution-and-order-management-realism](../execution-and-order-management-realism/SKILL.md), isn't actually testing the thing that will eventually trade real capital. Where possible, run the forward test through the actual broker connection in paper mode (using a real sandbox/paper account rather than an internal simulation), so it captures real API behavior, real fill mechanics, and real data feed characteristics, not just the strategy's decision logic in isolation.
+A forward/paper test that simulates fills at a theoretical price, ignoring execution mechanics, is not testing the thing that will eventually trade real capital. For Spreadwerk, the forward test runs through the internal paper ledger with explicit spread, impact and latency assumptions. Do not connect a broker or sandbox in this repository unless the user explicitly authorizes a separate project; the missing real-fill check remains a documented limitation.
 
 ### Decide the go/no-go criteria before the forward test starts, not after seeing how it went
 
@@ -36,7 +42,7 @@ Define in advance what forward-test outcome constitutes "proceed to live capital
 - Never change a strategy's rules mid-forward-test and treat the result as a continuous test of one strategy; a rule change restarts the clock.
 - Never set forward-test duration as an arbitrary fixed calendar period without considering whether it will actually accumulate a meaningful number of trades for the strategy's actual trading frequency.
 - Never judge a forward test purely by whether it made money over the period; compare it against the backtest's resampled expected distribution using the same framework as ongoing live monitoring.
-- Never run a forward test using simplified or theoretical fill assumptions when a real paper/sandbox broker connection is available to test actual execution mechanics.
+- Never present a theoretical paper fill as a real broker fill; in Spreadwerk the internal ledger is the only allowed execution surface.
 - Never decide the go/no-go criteria for moving to live capital after already seeing the forward test's results.
 
 ## Verification checklist
@@ -44,5 +50,5 @@ Define in advance what forward-test outcome constitutes "proceed to live capital
 - [ ] The strategy's rules were fully finalized and unchanged for the entire duration of the forward test that's being used as evidence
 - [ ] The forward-test duration was set based on accumulating a meaningful number of trades for this strategy's actual frequency, not an arbitrary fixed calendar period
 - [ ] Forward-test results were evaluated against the backtest's resampled expected distribution, not just judged by whether the test period was profitable
-- [ ] The forward test ran through real paper/sandbox broker execution mechanics where available, not only a theoretical fill simulation
+- [ ] The forward test used the internal paper ledger; any missing real-fill/broker check is stated as a limitation
 - [ ] Go/no-go criteria for proceeding to live capital were decided and documented before the forward test began, not after seeing its results

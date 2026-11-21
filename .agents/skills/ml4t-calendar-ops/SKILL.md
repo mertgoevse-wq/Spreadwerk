@@ -10,6 +10,11 @@ paths: ["**/*data*.py", "**/*fetch*.py", "**/*bars*.py", "**/*universe*.py", "**
 ---
 # Calendar Operations
 
+> **Spreadwerk override (project rule, higher priority):** Never forward-fill traded
+> prices, FX rates, or returns. Missing bars stay missing and are reported as a
+> data-quality gap; forward-fill only slow-moving, point-in-time features and keep
+> the source date attached. A filled price is a fabricated fill.
+
 Using calendar days instead of trading days for a 20-day rolling window includes weekends and holidays, producing a window that covers 28 calendar days but only 20 observations - silently misaligning your features with your labels.
 
 ## The Problem
@@ -91,7 +96,7 @@ common = common_trading_days("XNYS", "XLON", "XETR", start="2020-01-01", end="20
 
 ## Holiday Forward-Fill
 
-For cross-market features that need a value every trading day, build a DataFrame of all sessions from the target calendar, left-join your data onto it, and forward-fill. This ensures no gaps without inventing data - each missing day carries the last known value.
+For cross-market features that need a value every trading day, build a DataFrame of all sessions from the target calendar, left-join your data onto it, and forward-fill **only** slow-moving features whose availability date is known (for example a monthly macro value). Never forward-fill a traded price, FX rate, volume, or return; leave those cells missing and report the gap. Spreadwerk's `execution_reality.py` follows this rule.
 
 ## Guardrails
 
@@ -105,5 +110,5 @@ For cross-market features that need a value every trading day, build a DataFrame
 - [ ] Exchange-specific calendar used (not generic business day)
 - [ ] Rolling windows count trading days, not calendar days
 - [ ] Multi-market data aligned to common sessions
-- [ ] Holidays forward-filled or excluded (not left as gaps)
+- [ ] Holidays excluded and reported; traded prices never forward-filled
 - [ ] Timezones explicit throughout the pipeline
