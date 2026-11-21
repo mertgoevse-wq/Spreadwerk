@@ -79,6 +79,25 @@ class WorldMarketsTests(unittest.TestCase):
             stored = json.loads((Path(directory) / "global" / "NVDA.json").read_text())
             self.assertLessEqual(len(stored["bars"]), MAX_BARS)
 
+    def test_refresh_does_not_delete_shared_research_caches(self):
+        def fetcher(symbol):
+            return parse_chart(chart_payload(), now=time.time() + 10 * 86_400)
+
+        with tempfile.TemporaryDirectory() as directory:
+            global_dir = Path(directory) / "global"
+            global_dir.mkdir()
+            (global_dir / "earnings.json").write_text(json.dumps({
+                "source": "sec-edgar-8k-item-2.02",
+                "events": {"NVDA": [{"date": "2025-01-02"}]},
+            }))
+            (global_dir / "old_symbol.json").write_text(json.dumps({
+                "symbol": "OLD", "fetched_at": 1, "bars": [],
+            }))
+            world = WorldMarkets(Path(directory), fetcher=fetcher, ttl=3600)
+            world.refresh(symbols=["NVDA"], sleep_seconds=0)
+            self.assertTrue((global_dir / "earnings.json").is_file())
+            self.assertFalse((global_dir / "old_symbol.json").is_file())
+
     def test_catalog_covers_the_world(self):
         categories = {item.category for item in CATALOG}
         self.assertTrue({"Aktien USA", "Aktien Europa", "Indizes", "Rohstoffe", "Devisen"} <= categories)

@@ -151,6 +151,23 @@ class AutopilotTests(TestCase):
         self.assertEqual(len(history), 2)
         self.assertNotEqual(second["cycle"]["id"], snapshot["cycle"]["id"])
 
+    def test_final_report_does_not_leave_report_or_cleanup_running(self):
+        self.autopilot.enable(scope="core", all_models=False, continuous=False)
+        self._wait_ready()
+        deadline = time.monotonic() + 5
+        report = {}
+        while time.monotonic() < deadline:
+            report = json.loads((self.data / "autopilot" / "latest.json").read_text(encoding="utf-8"))
+            jobs = {job["kind"]: job["state"] for job in report.get("jobs", ())}
+            if jobs.get("cleanup") == "COMPLETED" and jobs.get("report") == "COMPLETED":
+                break
+            time.sleep(0.05)
+        self.assertEqual(report["ready"], True)
+        self.assertEqual({job["kind"]: job["state"] for job in report["jobs"]},
+                         {kind: "COMPLETED" for kind in (
+                             "data_check", "research", "train", "validate",
+                             "paper_evaluate", "ai_review", "cleanup", "report")})
+
     def test_invalid_scope_is_rejected(self):
         with self.assertRaises(ValueError):
             self.autopilot.enable(scope="unknown")

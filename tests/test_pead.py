@@ -82,19 +82,29 @@ class EventReturnTests(unittest.TestCase):
 
 class RobustnessTests(unittest.TestCase):
     def test_non_overlapping_drops_a_later_overlapping_event(self):
-        rows = [{"symbol": "A", "entry": "2024-01-02", "entry_index": 10,
-                 "exit_index": 20},
-                {"symbol": "A", "entry": "2024-02-01", "entry_index": 19,
-                 "exit_index": 30},
-                {"symbol": "A", "entry": "2024-04-01", "entry_index": 31,
-                 "exit_index": 40},
-                {"symbol": "B", "entry": "2024-02-01", "entry_index": 19,
-                 "exit_index": 30}]
+        rows = [{"symbol": "A", "entry": "2024-01-02", "exit": "2024-02-01",
+                 "entry_index": 10, "exit_index": 20},
+                {"symbol": "A", "entry": "2024-02-02", "exit": "2024-03-01",
+                 "entry_index": 19, "exit_index": 30},
+                {"symbol": "A", "entry": "2024-04-01", "exit": "2024-05-01",
+                 "entry_index": 31, "exit_index": 40},
+                {"symbol": "B", "entry": "2024-02-02", "exit": "2024-03-01",
+                 "entry_index": 19, "exit_index": 30}]
         kept = non_overlapping_rows(rows)
         self.assertEqual([(row["symbol"], row["entry_index"]) for row in kept],
                          [("A", 10), ("B", 19), ("A", 31)])
         global_kept = global_non_overlapping_rows(rows)
-        self.assertEqual(len(global_kept), 2)
+        self.assertEqual(len(global_kept), 3)
+
+    def test_global_calendar_uses_dates_not_per_symbol_bar_indices(self):
+        # A is a long history, B starts much later.  Their first bar indices are
+        # both 1, but the dates are four years apart; the global calendar must
+        # not treat them as simultaneous.
+        rows = [{"symbol": "A", "entry": "2020-01-02", "exit": "2020-03-02",
+                 "entry_index": 1, "exit_index": 40},
+                {"symbol": "B", "entry": "2024-01-02", "exit": "2024-03-02",
+                 "entry_index": 1, "exit_index": 40}]
+        self.assertEqual(len(global_non_overlapping_rows(rows)), 2)
 
     def test_placebo_is_reproducible_and_has_a_valid_p_value(self):
         events = [{"date": iso(index)} for index in (100, 140, 180, 220, 260, 300)]

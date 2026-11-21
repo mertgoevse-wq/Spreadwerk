@@ -311,7 +311,18 @@ class WorldMarkets:
         known = {self._path(symbol).name for symbol in BY_SYMBOL}
         try:
             for path in self.directory.glob("*.json"):
-                if path.name not in known:
+                if path.name in known:
+                    continue
+                # Never delete research caches that happen to live in the same
+                # directory (SEC earnings/fundamentals, auctions, option chains,
+                # transcripts, ECB FX, curves).  Only orphaned *market* caches
+                # have the symbol/fetched_at/bars envelope written by _write().
+                try:
+                    payload = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError, TypeError):
+                    continue
+                if (isinstance(payload, dict) and "symbol" in payload
+                        and "fetched_at" in payload and "bars" in payload):
                     path.unlink(missing_ok=True)
         except OSError:
             pass

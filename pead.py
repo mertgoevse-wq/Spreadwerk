@@ -286,13 +286,21 @@ def non_overlapping_rows(rows):
 
 
 def global_non_overlapping_rows(rows):
-    """Keep a single non-overlapping event calendar across all symbols."""
+    """Keep a single non-overlapping event calendar across all symbols.
+
+    Bar indices belong to one symbol's series and are not comparable across
+    symbols with different listing histories.  Use the absolute entry/exit
+    dates (the dates already written to every event row) for the global
+    calendar.
+    """
     kept, last_exit = [], None
-    for row in sorted((row for row in rows if row.get("entry_index") is not None),
-                      key=lambda item: (item["entry_index"], item.get("symbol") or "")):
-        if last_exit is None or row["entry_index"] > last_exit:
+    ordered = sorted((row for row in rows
+                      if row.get("entry") and row.get("exit")),
+                     key=lambda item: (item["entry"], item.get("symbol") or ""))
+    for row in ordered:
+        if last_exit is None or row["entry"] > last_exit:
             kept.append(row)
-            last_exit = row["exit_index"]
+            last_exit = row["exit"]
     return kept
 
 
@@ -359,15 +367,19 @@ def placebo_test(rows, bars_by_symbol, market_bars, *, hold=HOLD_BARS,
 
 
 def drift_profile(bars, rows, *, hold=HOLD_BARS):
-    """Average cumulative abnormal path after entry, for every 5th bar."""
+    """Average cumulative move from the entry open, for every 5th bar."""
     profile = []
     for step in range(0, hold + 1, 5):
         values = []
         for row in rows:
-            entry = row["index"] + 1 + step
-            if entry >= len(bars) or bars[row["index"]].close <= 0:
+            entry = row.get("entry_index")
+            if entry is None or entry >= len(bars):
                 continue
-            values.append(bars[entry].close / bars[row["index"]].close - 1)
+            target = min(entry + step, len(bars) - 1)
+            base = bars[entry].open
+            if base <= 0:
+                continue
+            values.append(bars[target].close / base - 1)
         if values:
             profile.append({"bars_after_entry": step,
                             "mean_pct": round(fmean(values) * 100, 4)})
@@ -440,7 +452,9 @@ def review(data_dir, data, world, *, symbols=None, hold=HOLD_BARS,
         row["passed"] = bool(row["fdr_significant"]
                              and (row["all_excess"] or {}).get("mean_pct", 0) > 0
                              and (row["holdout_excess"] or {}).get("mean_pct", 0) > 0)
-    pooled["fdr_significant"] = bool(correction["rejected"])
+    # This is deliberately not called pooled FDR: the correction is applied
+    # per symbol.  A pooled event study does not inherit a per-symbol rejection.
+    pooled["any_symbol_fdr_significant"] = bool(correction["rejected"])
     pooled["overlap_warning"] = ("60-Tage-Fenster überlappen; der Block-Bootstrap "
                                  "mit Block 2 ist optimistisch. Block 10 ist konservativer.")
     pooled["exploratory_candidate"] = bool(pooled["probability_positive"] is not None

@@ -1,5 +1,33 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
+## Neue Gates: Borrow, Auktion, Options, Ton, Qualität (21. November 2026, spät)
+
+**Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **595 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`. Der begrenzte `core`-Autopilot lief mit **8/8 Jobs, 0 Fehlern**; der vollständige `everything`-Lauf mit `all_models=true` wurde nach dem Cache-Fix neu gestartet und wird im Abschnitt „Autopilot full“ dokumentiert.
+
+### Was neu gebaut und gemessen ist
+
+- **Borrow-/Short-Carry für Pairs** (`pairs_backtest.py`): 100 bp p. a. auf dem Short-Leg-Marktwert, ohne Rebate, je Haltedauer; vier Legs à 20 bp bleiben separat. Aggregate `borrow_pct_total`, `borrow_pct_mean`, `avg_short_notional_pct`. Neuer Lauf: **64 Kandidaten, 42 mit Trades, 0 bestanden**; BZ/GC +16,15 % mit nur 4 Trades, MA/MSFT +11,08 % mit 16 Trades. Borrow allein ist klein, aber die Gate-Kriterien bleiben hart. Keine Promotion.
+- **Auktions-/Overnight-Reversal** (`overnight_reversal.py`): Signal strikt vom Vortag, Entry im heutigen Close, Exit im nächsten Open; echte Auktionsprints nur aus `data/global/auctions.json`. **40.380 Proxy-Trades, 0 Auktionsfills, Mittel −0,3762 %, Treffer 27,52 %, Status `proxy_only`**. Ohne lizenzierte Auktionsdaten kann der Lauf niemals bestehen; das negative Ergebnis ist trotzdem dokumentiert, nicht als allgemeine Overnight-Widerlegung verkauft.
+- **Options-implied Skew/VRP** (`options_vrp.py`): strikter Parser für 25-Delta-Skew, Forward-Return und `available_at`; ohne `data/global/options.json` **`insufficient_data`**. Keine Black-Scholes-Erfindung.
+- **Earnings-Call-Ton/Guide** (`earnings_tone.py`): Lexikon-Ton plus Guidance, Handel erst nach `available_at`; ohne `data/global/transcripts.json` **`insufficient_data`**. Kein Ersatz durch 8-K-Überraschung.
+- **Accruals/Qualität** (`quality_factor.py`): SEC-Companyfacts, Filed/Period-End getrennt, monatlicher Long/Short mit Kosten. **230 Jahresfilings, 17/19 US-Titel, 120 Monate, Mittel −2,2761 %, kumuliert −95,912 %, P 0,0045; Holdout 48 Monate −2,079 %/Monat; `candidate=false`.** TSM/XOM fehlen weiter.
+
+### Robustheit und gefundene Fehler
+
+- **PEAD nach Cache-Reparatur:** 201 Tagescluster, +2,2981 %, P 0,9845 (Block 10 0,9625); 10/15 positiver Holdout, 0 FDR; je Symbol nicht überlappend +1,4488 %, global **−0,1691 %**; Placebo-p **0,381238**. `exploratory_candidate=true`, `candidate=false`.
+- **Risk-Rotation neu:** 152 Perioden, 9,114 Jahre, Ø-Exposure 52,3 %, 4 Stopps; 20 bp +225,86 %, DD **24,59 %**, aber **−2.609,76 pp** gegen Gleichgewichtung; Holdout +8,82 %. `changes_failed_verdict=false`.
+- **Deflated Sharpe:** 164 Trials, Rotation **0,351**, PEAD **0,318**. Diagnose, keine Promotion.
+- **Versteckter Cache-Fehler behoben:** `WorldMarkets.refresh()` löschte jede fremde JSON-Datei unter `data/global/`; damit verschwanden SEC-Earnings, Fundamentals und ECB-Cache und PEAD war zeitweise leer. Jetzt werden nur echte Marktcaches mit `symbol`/`fetched_at`/`bars` entfernt; `test_refresh_does_not_delete_shared_research_caches` schützt die Quellen. Nach dem Fix Earnings/Fundamentals neu geladen und PEAD wiederholt.
+- **Autopilot-Bericht:** Nach `READY` zeigte `latest.json` noch `report RUNNING / cleanup QUEUED`. Der Abschlussbericht patcht jetzt nach erfolgreicher Bereinigung die terminalen Jobzustände; ein voller Lauf prüft das nochmals.
+
+### Offen
+
+- **Echte Auktionsdaten** fehlen; Overnight bleibt `proxy_only`.
+- **Optionsketten und Transkripte** fehlen; beide Gates bleiben `insufficient_data`.
+- **Qualität** nur 17 US-Titel, kein breites Punkt-in-Zeit-Universum; Ergebnis negativ.
+- **Survivorship, Rohstoff-Curves, FX-Preisreihen** bleiben wie zuvor offen.
+- **Kein Echtgeld, kein Push.**
+
 ## Alle zwölf Prüfungen: Rotation, PEAD, ECB, Carry, Paare, Kosten, Vorwärtstest (21. November 2026, abends)
 
 **Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **571 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`. Vollständiger Bericht: [RESEARCH_2026-11-21.md](RESEARCH_2026-11-21.md).

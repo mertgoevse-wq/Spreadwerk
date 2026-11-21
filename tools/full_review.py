@@ -19,6 +19,10 @@ REPORTS = {
     "rotation_risk": "rotation-risk.json",
     "benchmark": "benchmark-reset.json",
     "pairs": "pairs-review.json",
+    "overnight": "overnight-reversal.json",
+    "options": "options-vrp.json",
+    "tone": "earnings-tone.json",
+    "quality": "quality-factor.json",
     "carry": "carry-review.json",
     "pead": "pead-review.json",
     "meta_gate": "meta-label-gate.json",
@@ -45,6 +49,10 @@ def summarize(directory):
     rotation_risk = loaded.get("rotation_risk") or {}
     benchmark = loaded.get("benchmark") or {}
     pairs = loaded.get("pairs") or {}
+    overnight = loaded.get("overnight") or {}
+    options = loaded.get("options") or {}
+    tone = loaded.get("tone") or {}
+    quality = loaded.get("quality") or {}
     carry = loaded.get("carry") or {}
     pead = loaded.get("pead") or {}
     leadlag = loaded.get("leadlag") or {}
@@ -58,7 +66,10 @@ def summarize(directory):
     pead_series = [value for row in (pead.get("rows") or ()) if isinstance(row, dict)
                    for value in (row.get("excess_series") or ())]
     trials = (12 + int(pead.get("tests") or 0) + int(pairs.get("tests") or 0)
-              + int(leadlag.get("tests") or 0))
+              + int(leadlag.get("tests") or 0)
+              + int(overnight.get("tests") or 0)
+              + int(bool(options.get("tests"))) + int(bool(tone.get("observations")))
+              + int(bool(quality.get("months"))))
     rotation_deflated = deflated_sharpe(rotation_series, trials) if rotation_series else None
     pead_deflated = deflated_sharpe(pead_series, trials) if pead_series else None
     return {
@@ -73,6 +84,17 @@ def summarize(directory):
             "rotation_deflated_probability": (rotation_deflated or {}).get("deflated_probability"),
             "benchmark_passes": (benchmark.get("verdict") or {}).get("passes"),
             "pairs_passed": len(pairs.get("passed") or ()),
+            "pairs_borrow_bps": (pairs.get("params") or {}).get(
+                "short_borrow_bps_per_year"),
+            "overnight_status": overnight.get("status"),
+            "overnight_auction_fills": overnight.get("auction_fills"),
+            "overnight_passed": len(overnight.get("passed") or ()),
+            "options_status": options.get("status"),
+            "options_candidate": options.get("candidate"),
+            "tone_status": tone.get("status"),
+            "tone_candidate": tone.get("candidate"),
+            "quality_status": quality.get("status"),
+            "quality_candidate": quality.get("candidate"),
             "carry_vix_status": (carry.get("vix") or {}).get("status"),
             "commodity_curves": (carry.get("commodity") or {}).get("status"),
             "pead_candidate": (pead.get("pooled") or {}).get("candidate"),

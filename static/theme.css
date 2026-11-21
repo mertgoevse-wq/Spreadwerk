@@ -356,7 +356,8 @@ code {
     padding: 6px 1px 7px;
 }
 .activity-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 11px; }
-.activity-head strong { font-family: var(--serif); font-size: 14px; font-weight: 500; }
+.activity-head strong { flex: 1; min-width: 0; font-family: var(--serif); font-size: 14px; font-weight: 500; line-height: 1.35; }
+.activity-head .status-pill { flex: 0 0 auto; white-space: nowrap; }
 .activity-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 9.5px; color: var(--faint); margin-top: 1px; }
 .terminal-activity progress { width: 100%; height: 3px; margin-top: 4px; border-radius: 0; }
 .terminal-candidate {

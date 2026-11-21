@@ -64,3 +64,12 @@ Der Lauf schreibt `data/backtests/rotation-risk.json`. Der Bericht enthält
 `preregistration.hash`, den Kostenstufenplan, Auswahl, Holdout, Exposure,
 Stopp-Perioden und `changes_failed_verdict`. Es wird nichts nachträglich
 angepasst, wenn das Ergebnis nicht gefällt.
+
+## Transparente Implementierungskorrektur
+
+Nach dem ersten Lauf wurde ein reiner Buchungsfehler korrigiert: Der Backtest
+startete mit `previous_exposure=1.0`, obwohl er in Cash beginnt. Dadurch wurde
+die erste Entry-Kostenlast nicht verbucht. Jetzt startet er mit 0.0. Das ist
+**keine** Änderung von Parametern, Endpunkten oder Regeln; die Korrektur macht
+den Lauf höchstens teurer und kann das negative Überschussurteil nicht retten.
+Der Bericht führt sie unter `implementation_correction`.

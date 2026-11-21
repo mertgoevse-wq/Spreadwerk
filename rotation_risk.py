@@ -106,7 +106,9 @@ def risk_path(data, *, top=DEFAULT_TOP, lookback=DEFAULT_LOOKBACK,
     peak = 1.0
     returns, benchmark_returns, rows = [], [], []
     previous = set()
-    previous_exposure = 1.0
+    # Start in cash.  Treating the first target as a change from 1.0 charged
+    # a phantom exposure cost (or, worse, hid the initial entry cost).
+    previous_exposure = 0.0
     stop_until = -1
     for point in points:
         day = starts[point]
@@ -218,6 +220,14 @@ def review(data, *, top=DEFAULT_TOP, lookback=DEFAULT_LOOKBACK,
                             "hash": PREREGISTRATION_HASH,
                             "no_parameter_sweep": True,
                             "promotion_allowed": False},
+        "implementation_correction": {
+            "what": "Die erste Buchung startet jetzt mit Exposure 0 statt 1.",
+            "reason": ("Ein Backtest beginnt in Cash; die alte Start-Exposure 1,0 "
+                       "verbuchte die erste Entry-Kostenlast nicht."),
+            "scope": "reine Kostenbuchung, keine Parameter-/Endpunktänderung",
+            "verdict_effect": ("Die Korrektur macht den Lauf höchstens teurer; sie "
+                               "kann das negative Überschussurteil nicht retten."),
+        },
         "params": {"top": top, "lookback": lookback, "rebalance_days": rebalance,
                    "vol_target": VOL_TARGET, "vol_window": VOL_WINDOW,
                    "drawdown_limit": DRAWDOWN_LIMIT,

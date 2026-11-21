@@ -728,6 +728,8 @@ function renderAutopilot() {
     const current = autopilot.current || {};
     const progress = autopilot.progress || {};
     const training = suiteRunning || enabled || historyRunning || autopilot.archive_running;
+    const autopilotActive = Boolean(enabled || current.kind || historyRunning
+        || autopilot.archive_running);
     const waitingForData = autopilot.waiting_for_data === true;
     const next = Number.isFinite(autopilot.next_cycle_at) && !current.kind && !historyRunning
         ? new Date(autopilot.next_cycle_at * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "";
@@ -740,10 +742,14 @@ function renderAutopilot() {
     const suiteStatus = ["complete", "stopped", "error"].includes(suite.status) ? suite.status : "";
     const suiteStatusText = suiteStatus === "complete" ? "Letzter Lauf abgeschlossen"
         : suiteStatus === "stopped" ? "Letzter Lauf gestoppt" : "Letzter Lauf fehlgeschlagen";
-    const statusText = suiteRunning ? "Training aktiv" : suiteStatus ? suiteStatusText
-        : autopilot.paused ? "Pausiert" : waitingForData ? "Wartet auf Marktdaten"
-        : next && enabled ? "Automatik aktiv" : training ? "Training aktiv" : statusLabels[cycleState] || "Bereit";
-    const statusTone = suiteRunning ? "warn" : suiteStatus === "complete" ? "good"
+    const statusText = waitingForData ? "Wartet auf Marktdaten"
+        : autopilotActive ? (autopilot.paused ? "Autopilot pausiert" : "Autopilot aktiv")
+        : suiteRunning ? "Training aktiv" : suiteStatus ? suiteStatusText
+        : autopilot.paused ? "Pausiert"
+        : next && enabled ? "Automatik aktiv" : training ? "Training aktiv"
+        : statusLabels[cycleState] || "Bereit";
+    const statusTone = waitingForData ? "warn" : autopilotActive ? "warn"
+        : suiteRunning ? "warn" : suiteStatus === "complete" ? "good"
         : suiteStatus === "stopped" ? "muted" : suiteStatus === "error" ? "bad"
         : toneForAutopilot(cycleState, training);
     present("autopilot-status", statusText, statusTone);
@@ -782,11 +788,13 @@ function renderAutopilot() {
     const modelProgress = history.progress || {};
     const trainingMessage = historyRunning && historyPhases[modelProgress.phase];
     const suiteMessage = suite.message && ["running", "complete", "stopped", "error"].includes(suite.status)
-        ? suite.message : "";
-    const message = suiteMessage
+        && (suiteRunning || !autopilot.cycle?.id) ? suite.message : "";
+    const liveMessage = current.message
         || (trainingMessage && [trainingMessage, modelProgress.current_market].filter(Boolean).join(" · "))
-        || current.message || (historyRunning && history.message)
-        || (autopilot.archive_running && state.research?.message)
+        || (historyRunning && history.message)
+        || (autopilot.archive_running && state.research?.message);
+    const message = (autopilotActive && liveMessage)
+        || suiteMessage || liveMessage
         || (waitingForData && "Automatischer Start, sobald frische Börsenkurse eintreffen.")
         || (cycleState === "FAILED" && (failed?.error || failed?.message))
         || (cycleState === "READY" ? "Trainingszyklus abgeschlossen." : cycleState === "STOPPED"

@@ -813,7 +813,20 @@ class Autopilot:
             if target.is_file():
                 report = json.loads(target.read_text(encoding="utf-8"))
                 report.setdefault("results", {})["cleanup"] = result
-                report["ready"] = True
+                # The report snapshot was written before this cleanup job
+                # finished, so its job table would otherwise still say
+                # "report RUNNING / cleanup QUEUED" after a READY cycle.  Patch
+                # the final terminal state only after cleanup itself succeeded.
+                final_jobs = []
+                for item in self.queue.jobs(cycle_id=job["cycle_id"], limit=100):
+                    row = {key: item.get(key) for key in _JOB_SNAPSHOT_FIELDS}
+                    if row["kind"] == "cleanup":
+                        row.update(state=COMPLETED, progress=100,
+                                   message="Bereinigung und Backup abgeschlossen.",
+                                   finished_at=row.get("finished_at") or time())
+                    final_jobs.append(row)
+                report["jobs"] = final_jobs
+                report["ready"] = all(row["state"] == COMPLETED for row in final_jobs)
                 target.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
                 (self.output / "latest.json").write_text(
                     json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")

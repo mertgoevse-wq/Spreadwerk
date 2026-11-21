@@ -18,11 +18,15 @@ if str(ROOT) not in sys.path:
 
 from carry import report as carry_report  # noqa: E402
 from cost_calibration import apply_to_execution, report as cost_report  # noqa: E402
+from earnings_tone import review as earnings_tone_review  # noqa: E402
+from overnight_reversal import review as overnight_review  # noqa: E402
+from options_vrp import review as options_review  # noqa: E402
+from quality_factor import review as quality_review  # noqa: E402
 from execution_reality import execution_costs  # noqa: E402
 from global_markets import BY_SYMBOL, WorldMarkets  # noqa: E402
 from leadlag import ALPHA, scan as leadlag_scan  # noqa: E402
 from news_gate import review as news_review  # noqa: E402
-from pairs_backtest import review as pairs_review  # noqa: E402
+from pairs_backtest import DEFAULT_BORROW_BPS, review as pairs_review  # noqa: E402
 from pead import review as pead_review  # noqa: E402
 from rotation_review import review as rotation_review  # noqa: E402
 from rotation_risk import review as rotation_risk_review  # noqa: E402
@@ -64,9 +68,21 @@ def run(data_dir, *, min_bars=900, write=True):
     risk = guarded("rotation_risk", lambda: rotation_risk_review(data, baseline=rotation))
     if risk:
         _write(directory / "rotation-risk.json", risk)
-    pairs = guarded("pairs", lambda: pairs_review(data))
+    pairs = guarded("pairs", lambda: pairs_review(data, borrow_bps=DEFAULT_BORROW_BPS))
     if pairs:
         _write(directory / "pairs-review.json", pairs)
+    overnight = guarded("overnight", lambda: overnight_review(data, data_dir))
+    if overnight:
+        _write(directory / "overnight-reversal.json", overnight)
+    options = guarded("options", lambda: options_review(data_dir, data))
+    if options:
+        _write(directory / "options-vrp.json", options)
+    tone = guarded("earnings_tone", lambda: earnings_tone_review(data_dir, data, world))
+    if tone:
+        _write(directory / "earnings-tone.json", tone)
+    quality = guarded("quality", lambda: quality_review(data, data_dir))
+    if quality:
+        _write(directory / "quality-factor.json", quality)
     carry = guarded("carry", lambda: carry_report(data_dir, world))
     if carry:
         _write(directory / "carry-review.json", carry)
@@ -128,7 +144,9 @@ def main():
     print(f"Status: {result['status']} · Daten {summary['data']['symbols']} Märkte · "
           f"Kalibrierung {summary['data']['calibration_active']}")
     for key in ("rotation_passes", "rotation_risk_passes", "benchmark_passes",
-                "pairs_passed", "pead_survives", "world_qualified"):
+                "pairs_passed", "pead_survives", "overnight_status",
+                "options_status", "tone_status", "quality_status",
+                "world_qualified"):
         print(f"  {key:<26}{gates.get(key)}")
     if result["errors"]:
         print("  Fehler: " + ", ".join(result["errors"]))

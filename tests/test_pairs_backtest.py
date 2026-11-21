@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 from model_features import Bar
 from pairs_backtest import (align, candidate_pairs, formation_correlation,
-                            walk_forward_pair)
+                            review, walk_forward_pair)
 
 START = int(datetime(2018, 1, 1, tzinfo=UTC).timestamp())
 
@@ -56,6 +56,33 @@ class WalkForwardTests(unittest.TestCase):
                             sum(row["gross_pct"] for row in result["rows"]))
             self.assertTrue(all(row["net_pct"] <= row["gross_pct"] for row in result["rows"]))
             self.assertEqual(result["metrics"]["trades"], len(result["rows"]))
+
+    def test_short_leg_pays_borrow_cost_and_zero_borrow_is_only_a_sensitivity(self):
+        first, second = cointegrated_bars()
+        free = walk_forward_pair(first, second, costs_bps=20, borrow_bps=0)
+        charged = walk_forward_pair(first, second, costs_bps=20, borrow_bps=500)
+        self.assertIsNotNone(free)
+        self.assertIsNotNone(charged)
+        self.assertEqual(len(free["rows"]), len(charged["rows"]))
+        if charged["rows"]:
+            for free_row, charged_row in zip(free["rows"], charged["rows"]):
+                self.assertEqual(free_row["gross_pct"], charged_row["gross_pct"])
+                self.assertGreater(charged_row["borrow_pct"], 0)
+                self.assertLess(charged_row["net_pct"], free_row["net_pct"])
+                self.assertLessEqual(charged_row["net_pct"], charged_row["gross_pct"])
+            self.assertGreater(charged["metrics"]["borrow_pct_total"], 0)
+            self.assertAlmostEqual(charged["metrics"]["borrow_pct_total"],
+                                   sum(row["borrow_pct"] for row in charged["rows"]),
+                                   places=4)
+
+    def test_borrow_is_reported_in_the_review_parameters(self):
+        first, second = cointegrated_bars()
+        other = cointegrated_bars(count=1_100, seed=11)[0]
+        data = {"NVDA": (first, {}), "AAPL": (second, {}), "MSFT": (other, {})}
+        result = review(data, costs_bps=20, borrow_bps=300, per_category=2)
+        self.assertEqual(result["params"]["short_borrow_bps_per_year"], 300)
+        self.assertEqual(result["mode"], "PAPER_ONLY")
+        self.assertIn("Borrow", " ".join(result["note"].split()))
 
     def test_too_short_a_series_returns_none(self):
         first, second = cointegrated_bars(count=200)

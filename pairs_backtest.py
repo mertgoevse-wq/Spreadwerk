@@ -27,6 +27,12 @@ STOP_Z = 3.5
 MAX_HOLD = 40
 MIN_TRADES = 8
 MAX_PAIRS_PER_CATEGORY = 12
+# Annual fee on the short leg's market value.  This is a deliberately
+# conservative placeholder for liquid large caps, not a securities-lending
+# quote: no free, point-in-time borrow tape is available.  The review exposes
+# the assumption and runs all pairs with it instead of silently setting the
+# short leg's financing to zero.
+DEFAULT_BORROW_BPS = 100.0
 
 
 def align(first_bars, second_bars):
@@ -83,10 +89,17 @@ def _metrics(trade_returns):
 
 
 def walk_forward_pair(first_bars, second_bars, *, costs_bps=20.0,
+                      borrow_bps=DEFAULT_BORROW_BPS,
                       formation=FORMATION, trade_window=TRADE_WINDOW,
                       z_window=Z_WINDOW, entry=ENTRY_Z, stop=STOP_Z,
                       max_hold=MAX_HOLD):
-    """Form, test and trade a pair in rolling, strictly separated windows."""
+    """Form, test and trade a pair in rolling, strictly separated windows.
+
+    Both legs pay entry and exit costs.  The short leg additionally accrues a
+    simple annual borrow fee for its calendar holding period; no short rebate
+    is assumed.  ``borrow_bps=0`` is kept only for a labelled sensitivity
+    comparison, never as the headline result.
+    """
     days, first, second = align(first_bars, second_bars)
     if len(days) < formation + 60:
         return None
@@ -134,10 +147,17 @@ def walk_forward_pair(first_bars, second_bars, *, costs_bps=20.0,
                         left = first[position].close / first[position - 1].close - 1
                         right = second[position].close / second[position - 1].close - 1
                         gross += state * (left - beta * right) / (1 + abs(beta))
-                    net = gross - 4 * costs_bps / 10_000
+                    holding_days = max(1.0, (second[exit_index].end
+                                             - second[entry_index].start) / 86_400)
+                    short_weight = (abs(beta) if state == 1 else 1.0) / (1 + abs(beta))
+                    borrow = short_weight * borrow_bps / 10_000 * holding_days / 365
+                    net = gross - 4 * costs_bps / 10_000 - borrow
                     trades.append({"entry": entry_index, "exit": exit_index,
                                    "direction": "long_spread" if state == 1 else "short_spread",
                                    "gross_pct": round(gross * 100, 4),
+                                   "borrow_pct": round(borrow * 100, 6),
+                                   "short_notional_pct": round(short_weight * 100, 4),
+                                   "holding_days": round(holding_days, 1),
                                    "net_pct": round(net * 100, 4),
                                    "bars": exit_index - entry_index})
                     block["trades"] += 1
@@ -149,6 +169,13 @@ def walk_forward_pair(first_bars, second_bars, *, costs_bps=20.0,
     if metrics is None:
         return {"trades": 0, "metrics": None, "blocks": blocks,
                 "reason": "Keine Cointegration in den Formationsfenstern."}
+    # Keep the short-carry visible in the aggregate, not only in the raw trade
+    # rows: a promising pair with a large borrow drag must not look free.
+    metrics["gross_pct_total"] = round(sum(row["gross_pct"] for row in trades), 4)
+    metrics["borrow_pct_total"] = round(sum(row["borrow_pct"] for row in trades), 4)
+    metrics["borrow_pct_mean"] = round(metrics["borrow_pct_total"] / len(trades), 6)
+    metrics["avg_short_notional_pct"] = round(
+        sum(row["short_notional_pct"] for row in trades) / len(trades), 4)
     return {"trades": len(trades), "metrics": metrics, "blocks": blocks,
             "cointegrated_blocks": sum(1 for block in blocks if block["cointegrated"]),
             "rows": trades}
@@ -178,7 +205,8 @@ def candidate_pairs(data, *, per_category=MAX_PAIRS_PER_CATEGORY):
     return chosen
 
 
-def review(data, *, costs_bps=20.0, per_category=MAX_PAIRS_PER_CATEGORY):
+def review(data, *, costs_bps=20.0, borrow_bps=DEFAULT_BORROW_BPS,
+           per_category=MAX_PAIRS_PER_CATEGORY):
     pairs = candidate_pairs(data, per_category=per_category)
     rows, failures = [], {}
     for pair in pairs:
@@ -187,7 +215,8 @@ def review(data, *, costs_bps=20.0, per_category=MAX_PAIRS_PER_CATEGORY):
         if first is None or second is None:
             continue
         try:
-            result = walk_forward_pair(first[0], second[0], costs_bps=costs_bps)
+            result = walk_forward_pair(first[0], second[0], costs_bps=costs_bps,
+                                       borrow_bps=borrow_bps)
         except (ValueError, KeyError, TypeError) as exc:
             failures[f"{pair['first']}/{pair['second']}"] = str(exc)[:120]
             continue
@@ -220,6 +249,7 @@ def review(data, *, costs_bps=20.0, per_category=MAX_PAIRS_PER_CATEGORY):
             "params": {"formation_bars": FORMATION, "trade_window": TRADE_WINDOW,
                        "z_window": Z_WINDOW, "entry_z": ENTRY_Z, "stop_z": STOP_Z,
                        "max_hold": MAX_HOLD, "costs_bps_per_leg": costs_bps,
+                       "short_borrow_bps_per_year": borrow_bps,
                        "min_trades": MIN_TRADES},
             "candidates": len(pairs), "evaluated": len(usable),
             "with_trades": sum(1 for row in usable if row["trades"]),
@@ -228,7 +258,9 @@ def review(data, *, costs_bps=20.0, per_category=MAX_PAIRS_PER_CATEGORY):
             "rows": sorted(rows, key=lambda row: (row.get("metrics") or {}).get("total_pct", -1e9),
                            reverse=True),
             "note": ("Formation und Handelsfenster sind getrennt; jede Seite zahlt "
-                     "Einstieg und Ausstieg. Long/Short ist Papierbuchhaltung, keine "
+                     "Einstieg und Ausstieg. Die kurze Seite zahlt zusätzlich eine "
+                     "jährliche Borrow-Annahme ohne Rebate; das ist keine "
+                     "Wertpapierleihe-Quote. Long/Short ist Papierbuchhaltung, keine "
                      "Short-Freigabe. Ohne delistete Titel bleibt Survivorship offen.")}
 
 
@@ -246,11 +278,13 @@ def main():
     parser = argparse.ArgumentParser(description="Walk-Forward-Pairs-Review")
     parser.add_argument("--data-dir", type=Path, default=root / "data")
     parser.add_argument("--costs", type=float, default=20.0)
+    parser.add_argument("--borrow-bps", type=float, default=DEFAULT_BORROW_BPS)
     parser.add_argument("--per-category", type=int, default=MAX_PAIRS_PER_CATEGORY)
     args = parser.parse_args()
     world = WorldMarkets(args.data_dir)
     data = prepared_dataset(world, min_bars=900, execution=True)
-    payload = review(data, costs_bps=args.costs, per_category=args.per_category)
+    payload = review(data, costs_bps=args.costs, borrow_bps=args.borrow_bps,
+                     per_category=args.per_category)
     out = args.data_dir / "backtests" / "pairs-review.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     pending = out.with_suffix(".tmp")
@@ -263,7 +297,8 @@ def main():
         if metrics:
             print(f"  {row['first']}/{row['second']:<12} {metrics['trades']:>3} Trades  "
                   f"{metrics['total_pct']:>8.2f}%  Treffer {metrics['hit_rate']:.0%}  "
-                  f"DD {metrics['max_drawdown_pct']:>5.1f}%  q {row['q_value']:.2f}")
+                  f"DD {metrics['max_drawdown_pct']:>5.1f}%  q {row['q_value']:.2f}  "
+                  f"Borrow {metrics.get('borrow_pct_total', 0):>6.2f}% gesamt")
     print(f"Bericht: {out}")
 
 
