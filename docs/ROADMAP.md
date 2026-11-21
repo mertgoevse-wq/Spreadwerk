@@ -1,21 +1,24 @@
 # Spreadwerk · Roadmap-Stand 21. November 2026
 
-Die zehn Schritte sind abgearbeitet, soweit sie ohne neue Datenquelle, Kalenderzeit
-oder Governance-Freigabe belastbar sind. „Fertig“ heißt: Code, Test und ein
-gemessener Bericht liegen vor – **nicht**, dass ein Handelsvorteil bewiesen ist.
+Alle zwölf Prüfungen sind implementiert und auf echten Daten gemessen.
+„Fertig“ heißt: Code, Test und Bericht liegen vor – **nicht**, dass ein
+Handelsvorteil bewiesen ist. Der vollständige Bericht steht in
+[RESEARCH_2026-11-21.md](RESEARCH_2026-11-21.md).
 
 | # | Schritt | Status | Messung / Grenze |
 |---:|---|---|---|
-| 1 | Ausführungs- und Kostenrealität | **Fertig, FX-Quelle offen** | `execution_reality.py`: EUR-Umrechnung zum Vortagesschluss, Spread/Impact, Kalender, Dividenden-/Survivorship-Flags. 56 Märkte, 5 FX-Datenlücken (5–8 Tage) bleiben sichtbar; `data_quality=gap` blockiert die Qualifikation, FX-Kurse älter als 4 Tage werden verworfen. ECB-EXR ist als sauberere Primärquelle dokumentiert, aber noch nicht verdrahtet ([FX_DATA](FX_DATA.md)). |
-| 2 | Meta-Labeling-Kosten-Gate | **Fertig, negativ** | `meta_labeling.py`: 5/56 Familien verbessert, 40 ohne genug Labels; Basis 1.662,40 € → Gate 1.382,21 €. Keine Freigabe. |
-| 3 | Session-Lead-Lag + ML pro Markt | **Fertig als kausale Messung** | Gap 44,8–72,1 % Treffer, handelbarer Intraday-Teil 46,8–54,6 %, nach Kosten 0 bestanden. Keine ML-pro-Markt-Behauptung. |
-| 4 | Regime-/Vol-Overlay + Ensemble | **Overlay fertig, Ensemble unverändert** | 10-%-Volziel: 14,19 % vs. Basis 14,31 %, DD unverändert 10,7 %; 6 % → 7,67 %, 4 % → −2,58 %. Half-Kelly: 7,30 % / DD 5,5 %. Das bestehende Ensemble bleibt Prüfnetz ohne Orderrecht. |
-| 5 | Survivorship-freies Universum | **Blockiert** | Keine delisteten Titel oder lizenzkonforme Quelle. Der Long-Bias ist im Bericht ausgewiesen. |
-| 6 | 6–12-Monats-Papier-Vorwärtstest | **Blockiert durch Kalenderzeit** | Der Dienst läuft im Papierbetrieb, aber ein Vorwärtstest über Monate ist nicht simulierbar. |
-| 7 | Portfolio-Risiko (Korrelationscaps, DD-Stopp, fractional Kelly) | **Fertig, kein Vorteil** | `bot_sizing.py` deckelt Korrelation und Marginal-Sharpe; `regime_overlay.py` prüft DD-Stopp und Half-Kelly. Kelly halbiert den DD, kostet aber über die Hälfte der Rendite. |
-| 8 | News/FinBERT-Gate pro Markt | **Blockiert** | Keine marktspezifischen Labels; FinBERT bleibt BTC-/Schlagzeilen-basiert. |
-| 9 | 5-Gate-Neuschnitt | **Bewusst nicht geändert** | Kein Kandidat für die Schleuse; Lockerung ohne Evidenz wäre das Gegenteil von Risikomanagement. |
-| 10 | Erklärschicht + Monatsbericht | **Fertig** | `explain.py` und `tools/monthly_report.py` (siehe `data/reports/monthly-2026-11.md`). |
+| 1 | Cross-Sectional-Rotation hart | **Nicht bestanden** | `rotation_review.py`: 152 Perioden, 9,109 Jahre. 10 bp +1.640,27 %, DD 74,2 %; 20 bp **−28,81 pp** gegen Gleichgewichtung; Holdout +6,95 %; Kapazität 629.563 € (nur Aktien/Krypto). Futures/Indizes wegen unbekanntem Kontraktmultiplikator ausgeschlossen. |
+| 2 | Survivorship-freies Universum | **Blockiert** | `survivorship.py` und `tools/universe_audit.py` sind fertig. Yahoo liefert delistete Ticker nicht (404), Stooq verlangt JavaScript. Register: 0 Titel, `survivorship_complete=false`. Siehe [UNIVERSE.md](UNIVERSE.md). |
+| 3 | Commodity-Carry/Term-Structure | **Kern gebaut, Quelle fehlt** | `carry.py`: Roll-Rendite, Curve-State, Kosten, Holdout. Keine Rohstoff-Terminkurven unter `data/global/curves.json` → `insufficient_data`. VIX-Terminstruktur als freie echte Kurve, Signal strikt vom Vortag: +17,07 % gegen Passiv +214,37 %, Holdout −0,47 %. Die frühere gleichtägige Variante war ein Lookahead und ist entfernt. |
+| 4 | Post-Earnings-Announcement-Drift | **Kandidat, nicht frei** | `pead.py`: SEC 8-K Item 2.02, 19 US-Titel, Einstieg nächster Open, 60 Bars, 20 bp. Gepoolt 198 Tagescluster, +2,05 % Überschuss, P 0,969 (Block 10: 0,947), 9/15 positiver Holdout, 0 Einzelmarkt-FDR. `promotion_allowed=false`. |
+| 5 | Kosten-/Ausführungsmodell | **Teilweise kalibriert** | `cost_calibration.py`: Binance-EUR-Buch, 3×8 Snapshot, medianer Krypto-Halbs-Spread **2,68 bp** statt 10 bp. Aktien/Indizes/Rohstoffe/Devisen bleiben statisch. Impact bleibt Modell. |
+| 6 | Benchmark-/Horizont-Reset | **Nicht bestanden** | `benchmark_reset.py`: 84 Monate, Beta 0,341. Passiv +221,58 %, same-beta +51,88 %, vol-matched +62,61 %, Policy +14,31 %. Alle drei Exzesse negativ; 1-Jahres-Fenster negativ. |
+| 7 | Pairs/Relative Value | **Nicht bestanden** | `pairs_backtest.py`: 46 Kandidaten, 32 mit Trades, 0 bestanden. Bestes: HG/PL +14,92 % mit 4 Trades, q 1,00. Mindestens 8 Trades und FDR verhindern Scheinsieger. |
+| 8 | ECB-FX-Integration | **Verdrahtet** | `ecb_fx.py`: ECB primär, strikt vor dem Bar, 5 Tage für TARGET-Feiertage, Yahoo-Fallback 4 Tage. 7.141 Tage je Währung, Referenzkalender sauber. Die fünf FX-**Preisreihen** bleiben lückenhaft; ECB ist kein OHLC. Siehe [FX_DATA.md](FX_DATA.md). |
+| 9 | Meta-Labeling ausweiten | **Negativ** | Einzelmarkt: 5/56 verbessert, 42 ohne Labels, Basis 1.523,06 € → Gate 1.292,13 €. Gepoolt: 0/6 Familien verbessert. Neue Merkmale und Schwellen-Sweep vorhanden; Gate bleibt Prüfwerkzeug. |
+| 10 | Intraday/Lead-Lag | **Nicht bestanden** | `leadlag.py`: 38 Tests über Lag 0/1, Gap und Intraday, 60/40-Split, Kosten je Wechsel, BH. 0 bestanden; beste Intraday-Trefferquote 52,8 %, netto −5,2 bp. |
+| 11 | News/FinBERT pro Markt | **Wirkungslos** | `news_gate.py`: 727 GDELT-Artikel, 5 Märkte mit genug Abdeckung, 51 zu dünn, 0 blockierte Einstiege. Kein marktspezifisches FinBERT; Lexikon ist ausdrücklich kein Ersatz. |
+| 12 | 6–12-Monats-Paper-Forward | **Läuft** | `forward_test.py`: registriert am 2026-11-21T16:09:08Z, 6 Monate, 30 Trades, 0/30 geschlossen. FIFO-P&L, Drawdown-Alarm, CUSUM. `promotion_allowed=false`. Siehe [FORWARD_TEST.md](FORWARD_TEST.md). |
 
 ## Prüfkette
 
@@ -24,7 +27,7 @@ gemessener Bericht liegen vor – **nicht**, dass ein Handelsvorteil bewiesen is
 2. **Holdout:** der letzte Fold wird separat gelesen. `tests/test_global_backtest_selection.py`
    beweist, dass eine Holdout-Änderung die Qualifikation nicht beeinflusst.
 3. **Kosten:** marktspezifische Gebühr, Slippage, Spread und Impact; Stress-Fold mit
-   doppelten Kosten.
+   doppelten Kosten. Krypto-Spread ist gemessen, der Rest statisch.
 4. **Reproduzierbarkeit:** `bot_sizing` fällt von Live-Roster über den anchored Bericht
    auf `docs/bot_roster_snapshot.json` zurück. Die Karte nennt die Quelle.
 5. **Erklärung:** `explain.py` nennt den blockierenden Grund; „kein Trade“ ist ein
@@ -32,10 +35,11 @@ gemessener Bericht liegen vor – **nicht**, dass ein Handelsvorteil bewiesen is
 
 ## Nächste belastbare Schritte
 
-- Delistete Titel beschaffen, erst dann Schritt 5 als „fertig“ bezeichnen.
-- Einen Papier-Vorwärtstest mit festem Startdatum und mindestens 30 Umläufen je Politik
-  laufen lassen; bis dahin bleibt Schritt 6 offen.
-- Marktspezifische News-Labels nur mit einer Quelle aufbauen, die Zeitstempel und
-  Handelszeiten je Markt sauber liefert.
-- Die 5-Gate-Schleuse erst neu schneiden, wenn ein Kandidat alle bisherigen Gates
-  besteht. Kein Gate wird gelockert, um einen Kandidaten durchzulassen.
+- **PEAD unabhängig prüfen:** eine vorab registrierte Stichprobe außerhalb der
+  bisherigen 19 Großcaps, z. B. neue Filing-Jahre oder ein lizenziertes
+  Mid-/Small-Cap-Universum. Erst dann ist der Kandidat mehr als eine Hypothese.
+- **Survivorship beschaffen:** eine lizenzierte Delisting-Quelle; ohne sie
+  bleibt Schritt 2 offen.
+- **Rohstoff-Curves beschaffen:** eine Punkt-in-Zeit-Terminkurve; ohne sie
+  bleibt Commodity-Carry `insufficient_data`.
+- **Weiterhin kein Echtgeld:** `PAPER_ONLY`, 5-Gate-Schleuse zu, kein Push.

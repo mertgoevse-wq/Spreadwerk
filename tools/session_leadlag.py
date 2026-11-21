@@ -164,6 +164,8 @@ def main():
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
     parser.add_argument("--limit", type=int, default=0)
     args = parser.parse_args()
+    from cost_calibration import apply_to_execution
+    apply_to_execution(args.data_dir)
     world = WorldMarkets(args.data_dir)
     data = world.dataset(min_bars=900)
     if args.limit:

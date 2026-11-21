@@ -1,5 +1,42 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
+## Alle zwölf Prüfungen: Rotation, PEAD, ECB, Carry, Paare, Kosten, Vorwärtstest (21. November 2026, abends)
+
+**Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **560 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`. Vollständiger Bericht: [RESEARCH_2026-11-21.md](RESEARCH_2026-11-21.md).
+
+### Neu gebaut und gemessen
+
+- **Rotation hart geprüft** (`rotation_review.py`): 152 Perioden, 9,109 Jahre. 10 bp +1.640,27 %, DD 74,2 %; 20 bp **−28,81 pp** gegen Gleichgewichtung, 30 bp −64,44 pp; Holdout +6,95 %. Kapazität **629.563 €** bei 1 % ADV, nur Aktien/Krypto/Devisen; Futures/Indizes sind wegen unbekanntem Kontraktmultiplikator ausgeschlossen. **Nicht bestanden.**
+- **Survivorship** (`survivorship.py`, `tools/universe_audit.py`): Punkt-in-Zeit-Universum, Delisted-Register und CSV-Import fertig. Beschaffung **gescheitert**: Yahoo 404 für TWTR/ATVI/SIVB/FRC, Stooq-JavaScript-Prüfung. Register 0 Titel, `survivorship_complete=false`. Siehe [UNIVERSE.md](UNIVERSE.md).
+- **Commodity-Carry/Term-Structure** (`carry.py`): Roll-Rendite, Curve-State, Kosten und Holdout fertig. Keine Rohstoff-Curves unter `data/global/curves.json` → `insufficient_data`. VIX-Terminstruktur als freie echte Kurve, Signal strikt vom Vortag: **+17,07 %** gegen Passiv **+214,37 %**, DD 28,6 %, Holdout **−0,47 %**. Die frühere gleichtägige Variante (−26,31 %) war ein Lookahead und ist entfernt. Kein Carry-Vorteil.
+- **PEAD** (`pead.py`): SEC-**8-K Item 2.02**, 19 US-Titel, Überraschung abnormal bis Filing-Close, Einstieg nächster Open, 60 Bars, 20 bp. 15 auswertbar, 9 mit positivem Holdout-Überschuss, 0 Einzelmarkt-FDR. Gepoolt: 198 Tagescluster, **+2,05 %** Überschuss, P 0,969 (Block 10: 0,947). **Kandidat, `promotion_allowed=false`.**
+- **Kosten kalibriert** (`cost_calibration.py`, `tools/cost_report.py`): Binance-EUR-`bookTicker`, 3×8 Snapshot, medianer Krypto-Halbs-Spread **2,68 bp** statt 10 bp. Aktien/Indizes/Rohstoffe/Devisen bleiben statisch. Audit und Weltbericht nutzen die Kalibrierung.
+- **Benchmark-Reset** (`benchmark_reset.py`): 84 Monate, Beta 0,341. Passiv +221,58 %, same-beta +51,88 %, vol-matched +62,61 %, Policy +14,31 %. Alle Exzesse negativ; 1-Jahres-Fenster negativ. **Nicht bestanden.**
+- **Pairs** (`pairs_backtest.py`): 46 Kandidaten, 32 mit Trades, **0 bestanden**. Bestes HG/PL +14,92 % mit 4 Trades, q 1,00; MA/MSFT 16 Trades, +5,05 %, Treffer 44 %.
+- **ECB-FX verdrahtet** (`ecb_fx.py`): ECB primär, strikt vor dem Handelsbar, 5 Tage für TARGET-Feiertage, Yahoo-Fallback 4 Tage. 7.141 Tage je Währung, Referenzkalender sauber. `fx_conversion` nennt je Währung `ecb`/`yahoo`/`peg_ecb`. Die fünf FX-**Preisreihen** bleiben lückenhaft; ECB ist kein OHLC. Siehe [FX_DATA.md](FX_DATA.md).
+- **Meta-Labeling ausgeweitet**: Einzelmarkt 5/56 verbessert, 42 ohne genug Labels, Basis 1.523,06 € → Gate 1.292,13 €. Gepoolt 0/6 Familien verbessert. Neue Merkmale und Schwellen-Sweep vorhanden; Gate bleibt Prüfwerkzeug.
+- **Lead-Lag** (`leadlag.py`, `tools/leadlag_scan.py`): 38 Tests über Lag 0/1, Gap und Intraday, 60/40-Split, Kosten je Wechsel, BH. **0 bestanden**; beste Intraday-Trefferquote 52,8 %, netto −5,2 bp.
+- **News-Gate** (`news_gate.py`): 727 GDELT-Artikel, 5 Märkte mit genug Abdeckung, 51 zu dünn, **0 blockierte Einstiege**. Kein marktspezifisches FinBERT; das Lexikon ist kein Ersatz.
+- **Paper-Forward-Test** (`forward_test.py`): vorab registriert am **2026-11-21T16:09:08Z**, 6 Monate, 30 Trades, **0/30** geschlossen. FIFO-P&L, Drawdown-Alarm, CUSUM. `promotion_allowed=false`. Siehe [FORWARD_TEST.md](FORWARD_TEST.md).
+
+### Neue Tests und Berichte
+
+- Neue Testdateien: `test_ecb_fx`, `test_survivorship`, `test_carry`, `test_cost_calibration`, `test_benchmark_reset`, `test_rotation_review`, `test_pairs_backtest`, `test_pead`, `test_meta_labeling_pooled`, `test_leadlag`, `test_news_gate`, `test_forward_test`. Suite: **560 Tests, 2 übersprungen, OK**.
+- Neue Berichte: `execution-reality.json`, `rotation-review.json`, `benchmark-reset.json`, `pairs-review.json`, `carry-review.json`, `pead-review.json`, `meta-label-gate.json`, `meta-pooled.json`, `leadlag-scan.json`, `news-gate.json`, `universe-audit.json`, `cost-report.json`, `research-summary.json`.
+- **Weltbericht neu:** 56 Märkte, **0 FDR-qualifiziert, 0 Watchlist**, 5 FX-Kalenderauffälligkeiten; Rotation 111 Perioden **+1.590,68 %**, CAGR 36,40 %, DD 74,3 %. Drei Holdouts (EUR/CHF, Hang Seng, Siemens) **nicht bestanden**.
+
+### Offen und bewusst nicht vorgetäuscht
+
+- **Survivorship:** keine lizenzkonforme Delisting-Quelle; Register leer.
+- **Commodity-Carry:** keine Punkt-in-Zeit-Terminkurven; `insufficient_data`.
+- **PEAD:** Kandidat ohne unabhängige Vorab-Stichprobe; überlappende 60-Tage-Fenster, nur US-Großcaps.
+- **Aktien-Spreads:** unkalibriert; nur Krypto ist gemessen.
+- **FX-Preisreihen:** 5 Lücken bleiben; ECB behebt die Umrechnung, nicht die Handelbarkeit.
+- **Forward-Test:** braucht Kalenderzeit; 0/30 Trades.
+- **Echtgeld:** keine Keys, kein belegter Vorteil, `PAPER_ONLY`.
+
+**Fazit:** Die Prüfkette ist breiter und strenger, findet aber weiterhin **keinen kostenbelastbaren Vorteil**. `qualified=[]`, `watchlist=[]`, 5-Gate-Schleuse zu.
+
 ## Auswahl/Holdout, Ausführungskosten, Roster und redaktionelle Oberfläche (21. November 2026, nachmittags)
 
 **Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **466 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`.

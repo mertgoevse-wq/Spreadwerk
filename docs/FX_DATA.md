@@ -5,50 +5,62 @@ Stand 21. November 2026. Die fünf FX-Instrumente im Weltmarkt-Universum sind
 Lücken von 5–8 Tagen; das sind keine Wochenendbars. Der Audit meldet sie
 ausdrücklich als `calendar_ok=false`.
 
-## Aktuelle Behandlung
+## Zwei getrennte Fragen
 
-- **Kein Forward-Fill von Preisen.** Fehlende FX-Bars bleiben fehlend. Ein
-  aufgefüllter Kurs wäre ein erfundener Fill.
-- **Keine stillen alten Kurse.** Die EUR-Umrechnung nutzt den letzten FX-Close
-  strikt vor dem Handelsbar, höchstens **4 Kalendertage** alt. Ältere Kurse werden
-  verworfen, nicht wiederverwendet (`MAX_RATE_AGE` in `execution_reality.py`).
-- **Keine Qualifikation trotz Lücke.** Ein Markt mit `data_quality="gap"` kann
-  weder `qualified` noch Watchlist werden. Das steht im Weltbericht unter
-  `data_quality_issues`.
+1. **EUR-Umrechnung:** Wie wird ein US-Aktien- oder Gold-Bar in EUR bewertet?
+   Dafür ist die ECB-Referenzkurve die bessere Quelle und ist jetzt verdrahtet.
+2. **FX als handelbares Instrument:** Haben EUR/USD & Co. saubere OHLC-Bars?
+   Nein. Die Yahoo-Reihen bleiben lückenhaft, und ECB-Referenzkurse sind keine
+   handelbaren OHLC-Kurse. Diese fünf Märkte bleiben `data_quality=gap`.
+
+Die ECB-Integration behebt also die Umrechnung, **nicht** die Handelbarkeit der
+fünf FX-Paare. Das wird im Bericht getrennt ausgewiesen.
+
+## ECB-Integration (verdrahtet)
+
+- **`ecb_fx.py`** lädt
+  `https://data-api.ecb.europa.eu/service/data/EXR/D.USD+JPY+GBP+CHF+CNY.EUR.SP00.A?format=csvdata`
+  und cached unter `data/global/ecb-fx.json` (lokal, ignoriert).
+- **Lookup-Regel:** Für einen Bar am Datum `D` wird die letzte Rate **strikt
+  vor** `D` verwendet. Die Rate, die am selben Tag um 16:00 CET veröffentlicht
+  wird, ist für diesen Bar tabu.
+- **Alter:** ECB höchstens **5 Kalendertage**. Ostern und Weihnachten erzeugen
+  bei TARGET exakt 5-Tage-Lücken; ältere Kurse werden verworfen.
+- **Yahoo-Fallback:** höchstens **4 Kalendertage**, weil die dortigen
+  5–8-Tage-Lücken echte Datenlücken sind.
+- **Quellenkennzeichnung:** `audit()["fx_conversion"]` nennt je Währung
+  `ecb`, `yahoo`, `peg_eur` oder `peg_ecb`. HKD hängt über den geschriebenen
+  7,80-Peg am ECB-USD.
+- **Status:** `ecb.status()` meldet Abdeckung je Währung, maximalen
+  Kalenderabstand und `reference_calendar_clean`. Gemessen: 7.141 Tage je
+  Währung, 1999-01-04 bis 2026-11-20, maximal 5 Tage, sauber.
+
+### Was ECB nicht ist
+
+Die EZB weist darauf hin, dass Referenzkurse nicht für Transaktionszwecke
+gedacht sind. Sie haben kein Open/High/Low, keine Handelszeiten und keine
+Liquidität. Sie ersetzen weder FX-Preisbars für Strategien noch einen
+Ausführungskurs.
+
+## Aktuelle Behandlung der fünf FX-Paare
+
+- **Kein Forward-Fill von Preisen.** Fehlende FX-Bars bleiben fehlend.
+- **Keine stillen alten Kurse.** Ältere Raten werden verworfen.
+- **Keine Qualifikation trotz Lücke.** `data_quality="gap"` blockiert
+  `qualified` und Watchlist.
 - **FX als handelbares Instrument bleibt vorläufig belastet.** Die fünf Paare
-  werden weiter bewertet, aber ihre Lücken sind sichtbar und blockieren eine
-  Freigabe. Sie werden nicht als „sauber“ umetikettiert.
+  werden weiter bewertet, aber ihre Lücken sind sichtbar.
 
-## Bessere Primärquelle: ECB-Referenzkurse
+## Offen
 
-Die Europäische Zentralbank veröffentlicht an jedem TARGET-Arbeitstag gegen
-**16:00 CET** Euro-Referenzkurse, unter anderem für USD, JPY, GBP, CHF und CNY:
+1. Eine saubere OHLC-Quelle mit Handelszeiten und Lizenz für die fünf Paare
+   beschaffen (z. B. ein Broker-/Venue-Feed). Erst dann dürfen sie wieder in
+   die Qualifikation.
+2. Die ECB-URL wird derzeit ohne `startPeriod` geladen; der Cache enthält die
+   volle Historie. Ein inkrementeller Abruf wäre billiger, ist aber nicht
+   nötig, solange die Datei klein bleibt.
+3. Ein Test für den 5-Tage-TARGET-Fall ist vorhanden
+   (`tests/test_ecb_fx.py`). Der 4-Tage-Yahoo-Fall bleibt ebenfalls getestet.
 
-```text
-https://data-api.ecb.europa.eu/service/data/EXR/D.USD+JPY+GBP+CHF+CNY.EUR.SP00.A?format=csvdata
-```
-
-Eigenschaften:
-
-- EUR ist Basis; der Wert ist Fremdwährung je 1 EUR.
-- Keine Wochenendbars; Lücken sind TARGET-Feiertage und damit erklärbar.
-- Die Rate wird erst um 16:00 CET veröffentlicht. Für einen Tagesbar am Datum D
-  ist die Rate von D-1 (letzter verfügbarer Arbeitstag) zu verwenden, nicht die
-  Rate von D. Das ist konservativ und vermeidet Lookahead.
-- Referenzkurse sind **keine handelbaren OHLC-Kurse**. Sie eignen sich für die
-  EUR-Umrechnung, nicht als Ersatz für FX-Preisbars mit High/Low für Strategien.
-  Die ECB weist ausdrücklich darauf hin, dass die Kurse nicht für
-  Transaktionszwecke gedacht sind.
-
-## Migrationsplan (noch nicht verdrahtet)
-
-1. ECB-CSV einmal täglich in `data/global/ecb-fx.json` cachen (ignored).
-2. `FxConverter` primär aus diesem Cache speisen; Yahoo nur als Fallback und
-   mit `source="yahoo_fallback"` kennzeichnen.
-3. Die fünf FX-Paare erst wieder in die Qualifikation aufnehmen, wenn eine
-   saubere OHLC-Quelle mit Handelszeiten und Lizenz vorliegt.
-4. Einen Test ergänzen, der gleiche-Tag-Nutzung, Wochenend-Forward-Fill und
-   Raten älter als vier Tage ablehnt.
-
-Bis dahin gilt: **5 offene FX-Lücken, 0 stille Fills.** Das ist schlechter als
-eine saubere Quelle, aber ehrlicher als ein geglätteter Backtest.
+Bis dahin gilt: **5 offene FX-Preisreihen, 0 stille Fills, saubere
+EUR-Umrechnung.**

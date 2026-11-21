@@ -53,6 +53,11 @@ def features(bars, index):
     losses = [max(0.0, -value) for value in returns[-14:]]
     average_gain, average_loss = fmean(gains), fmean(losses)
     rsi = 100.0 if average_loss <= 0 else 100 - 100 / (1 + average_gain / average_loss)
+    high20 = max(bar.high for bar in bars[index - 19:index + 1])
+    recent = returns[-20:]
+    longer = [closes[pos] / closes[pos - 1] - 1 for pos in range(1, len(closes))][-60:]
+    short_vol = pstdev(recent) if len(recent) > 1 else 0.0
+    long_vol = pstdev(longer) if len(longer) > 1 else 0.0
     return [
         deviation * sqrt(252),
         bars[index].close / sma50 - 1,
@@ -61,6 +66,8 @@ def features(bars, index):
         rsi / 100.0,
         bars[index].volume / average_volume if average_volume > 0 else 1.0,
         bars[index].close / bars[index - 5].close - 1,
+        bars[index].close / high20 - 1 if high20 > 0 else 0.0,
+        short_vol / long_vol if long_vol > 1e-12 else 1.0,
     ]
 
 
@@ -98,7 +105,9 @@ def training_samples(bars, signals, *, costs):
         vector = features(bars, index)
         label = barrier_label(bars, index, costs)
         if vector is not None and label is not None:
-            rows.append({"index": index, "features": vector, "label": label})
+            resolved = index + MAX_BARS + 2
+            rows.append({"index": index, "features": vector, "label": label,
+                         "resolve": bars[resolved].start if resolved < len(bars) else None})
     return rows
 
 
@@ -148,7 +157,8 @@ def score(model, vector):
     return 1 / (1 + exp(-raw))
 
 
-def walk_forward_gate(bars, family, *, folds=3, warmup=80, costs=None, threshold=THRESHOLD):
+def walk_forward_gate(bars, family, *, folds=3, warmup=80, costs=None, threshold=THRESHOLD,
+                      min_train=MIN_TRAIN, min_class=MIN_CLASS):
     """Compare the primary family with the same family behind the gate."""
     costs = costs or Costs(10, 5)
     if family not in SIGNALS:
@@ -165,7 +175,7 @@ def walk_forward_gate(bars, family, *, folds=3, warmup=80, costs=None, threshold
                 if first <= index <= last}
         entry = {"status": "ok", "train_samples": len(train), "train_positives": positives,
                  "blocked": 0}
-        if len(train) < MIN_TRAIN or positives < MIN_CLASS or len(train) - positives < MIN_CLASS:
+        if len(train) < min_train or positives < min_class or len(train) - positives < min_class:
             entry.update(status="insufficient_evidence", base=simulate(
                 bars, fold, first, last, costs), gated=None)
             outcomes.append(entry)
@@ -189,7 +199,7 @@ def walk_forward_gate(bars, family, *, folds=3, warmup=80, costs=None, threshold
     return {
         "family": family, "folds": len(outcomes), "usable_folds": len(usable),
         "status": "ok" if complete else "insufficient_evidence",
-        "threshold": threshold, "min_train": MIN_TRAIN, "min_class": MIN_CLASS,
+        "threshold": threshold, "min_train": min_train, "min_class": min_class,
         "samples": len(samples), "positives": sum(row["label"] for row in samples),
         "blocked": sum(row.get("blocked", 0) for row in outcomes),
         "base_ending_eur": round(sum(row["base"]["ending_eur"] for row in outcomes), 4)
@@ -200,6 +210,124 @@ def walk_forward_gate(bars, family, *, folds=3, warmup=80, costs=None, threshold
         "note": (f"Triple-Barrier {TARGET_BPS:.0f}/{STOP_BPS:.0f} bp, {MAX_BARS} Bars, "
                  "Training nur mit vor dem Fold aufgelösten Labels. Kein Orderrecht."),
     }
+
+
+def pooled_gate(dataset, family, *, folds=3, costs_by_symbol=None,
+                threshold=THRESHOLD, min_train=MIN_TRAIN, min_class=MIN_CLASS):
+    """Train one gate across markets, then test each market chronologically.
+
+    A single market often has too few resolved labels.  Pooling the same family
+    across markets increases the training sample without mixing a market's
+    future into its own test: every training label must resolve before the test
+    window starts, and the fold boundaries are global timestamps.
+    """
+    if family not in SIGNALS:
+        raise ValueError("Unbekannte Strategiefamilie.")
+    if len(dataset) < 2:
+        return {"status": "insufficient_evidence", "family": family,
+                "reason": "Mindestens zwei Märkte für ein gepooltes Gate."}
+    costs_by_symbol = costs_by_symbol or {}
+    prepared, resolves = {}, []
+    for symbol, (bars, _rules) in dataset.items():
+        signals = SIGNALS[family](bars)
+        costs = costs_by_symbol.get(symbol) or Costs(10, 5)
+        rows = training_samples(bars, signals, costs=costs)
+        prepared[symbol] = {"bars": bars, "signals": signals, "rows": rows}
+        resolves.extend(row["resolve"] for row in rows if row.get("resolve") is not None)
+    resolves.sort()
+    if len(resolves) < min_train * folds:
+        return {"status": "insufficient_evidence", "family": family,
+                "samples": len(resolves),
+                "reason": "Zu wenige aufgelöste Labels für ein gepooltes Gate."}
+    edges = sorted({resolves[min(len(resolves) - 1, int(len(resolves) * step / folds))]
+                    for step in range(folds + 1)})
+    outcomes = []
+    for fold in range(1, len(edges)):
+        start = edges[fold]
+        end = edges[fold + 1] if fold + 1 < len(edges) else None
+        train = [row for pack in prepared.values() for row in pack["rows"]
+                 if row.get("resolve") is not None and row["resolve"] < start]
+        positives = sum(row["label"] for row in train)
+        entry = {"fold": fold, "from": start, "to": end,
+                 "train_samples": len(train), "train_positives": positives}
+        if (len(train) < min_train or positives < min_class
+                or len(train) - positives < min_class):
+            entry["status"] = "insufficient_evidence"
+            outcomes.append(entry)
+            continue
+        model = fit(train)
+        base_total = gated_total = 0.0
+        symbols = blocked = 0
+        for symbol, pack in prepared.items():
+            bars, signals = pack["bars"], pack["signals"]
+            indices = sorted(index for index, _action in signals.items()
+                             if 0 <= index < len(bars)
+                             and bars[index].start >= start
+                             and (end is None or bars[index].start < end))
+            if not indices:
+                continue
+            first, last = min(indices), max(indices)
+            if last - first < 20:
+                continue
+            fold_signals = {index: signals[index] for index in indices}
+            gated = {}
+            count = 0
+            for index, action in fold_signals.items():
+                if action != BUY:
+                    gated[index] = action
+                    continue
+                vector = features(bars, index)
+                if vector is not None and score(model, vector) >= threshold:
+                    gated[index] = action
+                else:
+                    blocked += 1
+                    count += 1
+            costs = costs_by_symbol.get(symbol) or Costs(10, 5)
+            try:
+                base = simulate(bars, fold_signals, first, last, costs)
+                gate = simulate(bars, gated, first, last, costs)
+            except (ValueError, KeyError, TypeError):
+                continue
+            base_total += base["ending_eur"]
+            gated_total += gate["ending_eur"]
+            symbols += 1
+        entry.update(status="ok", base_ending_eur=round(base_total, 4),
+                     gated_ending_eur=round(gated_total, 4),
+                     symbols=symbols, blocked=blocked)
+        outcomes.append(entry)
+    usable = [row for row in outcomes if row["status"] == "ok"]
+    complete = bool(usable) and len(usable) == len(outcomes)
+    return {"family": family, "status": "ok" if complete else "insufficient_evidence",
+            "folds": len(outcomes), "usable_folds": len(usable),
+            "threshold": threshold, "samples": len(resolves),
+            "base_ending_eur": round(sum(row["base_ending_eur"] for row in usable), 4)
+            if usable else None,
+            "gated_ending_eur": round(sum(row["gated_ending_eur"] for row in usable), 4)
+            if usable else None,
+            "improved": bool(usable and sum(row["gated_ending_eur"]
+                                            for row in usable)
+                             > sum(row["base_ending_eur"] for row in usable)),
+            "outcomes": outcomes,
+            "note": ("Gepooltes Training über Märkte derselben Familie; jede Zeile "
+                     "löst vor ihrem Testfenster auf. Kein Orderrecht.")}
+
+
+def sweep_thresholds(bars, family, *, thresholds=(0.45, 0.50, 0.55, 0.60, 0.65),
+                     folds=3, costs=None):
+    """Show what a stricter gate blocks and what it changes."""
+    rows = []
+    for threshold in thresholds:
+        result = walk_forward_gate(bars, family, folds=folds, costs=costs,
+                                   threshold=threshold)
+        rows.append({"threshold": threshold, "status": result["status"],
+                     "base_ending_eur": result["base_ending_eur"],
+                     "gated_ending_eur": result["gated_ending_eur"],
+                     "blocked": result.get("blocked"),
+                     "improved": bool(result["gated_ending_eur"] is not None
+                                      and result["gated_ending_eur"]
+                                      > result["base_ending_eur"])})
+    return {"family": family, "folds": folds, "thresholds": rows,
+            "note": "Eine höhere Schwelle blockiert mehr Einstiege; sie erzeugt keine."}
 
 
 def main():
@@ -213,6 +341,9 @@ def main():
     from global_markets import BY_SYMBOL, WorldMarkets
     from tools.global_backtest import prepared_dataset
 
+    from cost_calibration import apply_to_execution
+
+    apply_to_execution(args.data_dir)
     report_path = args.report or args.data_dir / "backtests" / "world-latest.json"
     source = json.loads(report_path.read_text(encoding="utf-8"))
     selected = {row["symbol"]: row["best"]["family"] for row in source.get("markets", ())}

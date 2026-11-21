@@ -79,12 +79,18 @@ def _selection_evidence(bars, family, windows, costs):
             "from_bar": first, "to_bar": last}
 
 
-def prepared_dataset(world, *, min_bars, execution=False):
+def prepared_dataset(world, *, min_bars, execution=False, converter=None):
     """Optionally convert every non-FX market to EUR before evaluation."""
     data = world.dataset(min_bars=min_bars)
     if not execution:
         return data
-    converter = FxConverter(world.series)
+    if converter is None:
+        from ecb_fx import load_ecb
+        try:
+            ecb = load_ecb(world.directory.parent)
+        except (OSError, ValueError):
+            ecb = None
+        converter = FxConverter(world.series, ecb=ecb)
     prepared = {}
     for symbol, (bars, rules) in data.items():
         info = BY_SYMBOL.get(symbol)
@@ -312,6 +318,8 @@ def main():
                         help="Ohne EUR-Umrechnung und ohne marktspezifische Ausführungskosten rechnen")
     args = parser.parse_args()
 
+    from cost_calibration import apply_to_execution
+    apply_to_execution(args.data_dir)
     world = WorldMarkets(args.data_dir)
     needs_data = not any(world.directory.glob("*.json"))
     status = None
@@ -321,7 +329,13 @@ def main():
         print(status["message"], flush=True)
     started = time()
     execution = not args.local_currency
-    data = prepared_dataset(world, min_bars=max(250, args.min_bars), execution=execution)
+    from ecb_fx import load_ecb
+    ecb = load_ecb(args.data_dir) if execution else None
+    if ecb is not None and not args.offline and not ecb.load():
+        ecb.refresh()
+    converter = FxConverter(world.series, ecb=ecb) if execution else None
+    data = prepared_dataset(world, min_bars=max(250, args.min_bars), execution=execution,
+                            converter=converter)
     # Quality is a property of the observed source series, not of bars removed
     # later by an unavailable FX conversion.  Keep the raw series for that check.
     quality_data = (world.dataset(min_bars=max(250, args.min_bars))
@@ -377,8 +391,10 @@ def main():
     }
     if execution:
         report["execution"] = {key: value for key, value in
-                               audit(data, quality_data=quality_data).items()
+                               audit(data, quality_data=quality_data, fx=converter).items()
                                if key != "rows"}
+        if ecb is not None:
+            report["execution"]["ecb"] = ecb.status()
     directory = args.data_dir / "backtests"
     directory.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M")
