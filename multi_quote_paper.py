@@ -194,6 +194,13 @@ class MultiQuotePaper:
         return {"source": source, "target": target, "spent": amount, "received": received,
                 "rate": received / amount}
 
+    def position_rows(self):
+        """Every open position with its symbol, including those without a mark."""
+        with closing(sqlite3.connect(self.path)) as db, db:
+            return [{"market": market, "symbol": symbol}
+                    for market, symbol in db.execute(
+                        "SELECT market, symbol FROM positions ORDER BY market")]
+
     def snapshot(self, prices, fx=None):
         """Mark positions in EUR; ``prices`` maps market to quote price."""
         rates = dict(self.fx)

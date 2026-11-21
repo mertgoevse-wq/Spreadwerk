@@ -1,11 +1,11 @@
 {
- "generated_at": "2026-11-20T23:57:26+00:00",
+ "generated_at": "2026-11-21T00:47:22+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 152,
-  "imports": 250,
+  "modules": 156,
+  "imports": 258,
   "endpoints": 44,
-  "tests": 60,
+  "tests": 62,
   "docs": 20
  },
  "nodes": [
@@ -105,7 +105,7 @@
   {
    "id": "app.py",
    "kind": "module",
-   "lines": 1897,
+   "lines": 1902,
    "functions": [
     "numeric",
     "ai_config",
@@ -297,6 +297,29 @@
    ]
   },
   {
+   "id": "bot_sizing.py",
+   "kind": "module",
+   "lines": 183,
+   "functions": [
+    "_pearson",
+    "_sharpe",
+    "_drawdown",
+    "compute",
+    "load_sizing",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "datetime",
+    "math",
+    "pathlib",
+    "statistics"
+   ]
+  },
+  {
    "id": "broad_universe.py",
    "kind": "module",
    "lines": 182,
@@ -435,10 +458,9 @@
   {
    "id": "global_markets.py",
    "kind": "module",
-   "lines": 424,
+   "lines": 419,
    "functions": [
     "_number",
-    "_changed",
     "parse_chart",
     "fetch_chart",
     "_slug",
@@ -852,7 +874,7 @@
   {
    "id": "model_services.py",
    "kind": "module",
-   "lines": 1204,
+   "lines": 1206,
    "functions": [
     "ml_python"
    ],
@@ -878,6 +900,7 @@
     "threading",
     "time",
     "bot_inventory",
+    "bot_sizing",
     "market",
     "news_feed",
     "news_labels",
@@ -907,7 +930,7 @@
   {
    "id": "multi_quote_paper.py",
    "kind": "module",
-   "lines": 254,
+   "lines": 261,
    "functions": [
     "_positive",
     "split_budget"
@@ -1245,7 +1268,7 @@
   {
    "id": "paper_live.py",
    "kind": "module",
-   "lines": 245,
+   "lines": 281,
    "functions": [
     "prices_from_quotes",
     "sides_from_quotes",
@@ -1824,6 +1847,28 @@
    ]
   },
   {
+   "id": "tests/test_anchored_walk_forward.py",
+   "kind": "module",
+   "lines": 103,
+   "functions": [
+    "make_bars"
+   ],
+   "classes": [
+    "MonthPointTests",
+    "SelectionTests",
+    "WalkTests",
+    "SummaryTests"
+   ],
+   "imports": [
+    "__future__",
+    "unittest",
+    "datetime",
+    "math",
+    "model_features",
+    "tools.anchored_walk_forward"
+   ]
+  },
+  {
    "id": "tests/test_api_autopilot.py",
    "kind": "module",
    "lines": 440,
@@ -2016,6 +2061,25 @@
     "unittest",
     "pathlib",
     "bot_network"
+   ]
+  },
+  {
+   "id": "tests/test_bot_sizing.py",
+   "kind": "module",
+   "lines": 68,
+   "functions": [
+    "report"
+   ],
+   "classes": [
+    "SizingTests"
+   ],
+   "imports": [
+    "json",
+    "math",
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "bot_sizing"
    ]
   },
   {
@@ -2614,7 +2678,7 @@
   {
    "id": "tests/test_paper_live.py",
    "kind": "module",
-   "lines": 82,
+   "lines": 109,
    "functions": [
     "quotes"
    ],
@@ -2626,6 +2690,7 @@
     "tempfile",
     "unittest",
     "pathlib",
+    "time",
     "paper_live"
    ]
   },
@@ -3003,6 +3068,43 @@
    ]
   },
   {
+   "id": "tools/anchored_walk_forward.py",
+   "kind": "module",
+   "lines": 421,
+   "functions": [
+    "month_key",
+    "month_points",
+    "family_paths",
+    "selection_score",
+    "select_family",
+    "walk_market",
+    "summarize_monthly",
+    "yearly_returns",
+    "aggregate",
+    "market_summary",
+    "_prune",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "bisect",
+    "datetime",
+    "math",
+    "pathlib",
+    "statistics",
+    "time",
+    "global_markets",
+    "model_features",
+    "probability",
+    "strategies",
+    "walk_forward"
+   ]
+  },
+  {
    "id": "tools/basket_backtest.py",
    "kind": "module",
    "lines": 51,
@@ -3105,7 +3207,7 @@
   {
    "id": "tools/global_backtest.py",
    "kind": "module",
-   "lines": 332,
+   "lines": 347,
    "functions": [
     "_windows",
     "_returns",
@@ -3122,7 +3224,6 @@
     "__future__",
     "argparse",
     "json",
-    "math",
     "sys",
     "datetime",
     "pathlib",
@@ -3798,6 +3899,11 @@
   },
   {
    "from": "model_services",
+   "to": "bot_sizing",
+   "kind": "import"
+  },
+  {
+   "from": "model_services",
    "to": "market",
    "kind": "import"
   },
@@ -4032,6 +4138,11 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_anchored_walk_forward",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_api_autopilot",
    "to": "app",
    "kind": "import"
@@ -4104,6 +4215,11 @@
   {
    "from": "tests/test_bot_network_coordinator",
    "to": "bot_network",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_bot_sizing",
+   "to": "bot_sizing",
    "kind": "import"
   },
   {
@@ -4567,6 +4683,31 @@
    "kind": "import"
   },
   {
+   "from": "tools/anchored_walk_forward",
+   "to": "global_markets",
+   "kind": "import"
+  },
+  {
+   "from": "tools/anchored_walk_forward",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tools/anchored_walk_forward",
+   "to": "probability",
+   "kind": "import"
+  },
+  {
+   "from": "tools/anchored_walk_forward",
+   "to": "strategies",
+   "kind": "import"
+  },
+  {
+   "from": "tools/anchored_walk_forward",
+   "to": "walk_forward",
+   "kind": "import"
+  },
+  {
    "from": "tools/basket_backtest",
    "to": "mass_data",
    "kind": "import"
@@ -4800,6 +4941,7 @@
  ],
  "tests": [
   "tests/test_allocator_live_gate.py",
+  "tests/test_anchored_walk_forward.py",
   "tests/test_api_autopilot.py",
   "tests/test_api_compat.py",
   "tests/test_arbitrage.py",
@@ -4810,6 +4952,7 @@
   "tests/test_bot_inventory.py",
   "tests/test_bot_network.py",
   "tests/test_bot_network_coordinator.py",
+  "tests/test_bot_sizing.py",
   "tests/test_broad_universe.py",
   "tests/test_champions.py",
   "tests/test_coinbase_history.py",

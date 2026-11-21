@@ -1,5 +1,46 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
+## Lesbares News-Band, ein Bildschirm und der ehrliche 10-Jahres-Test (21. November 2026)
+
+**Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **421 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`.
+
+### Oberfläche
+
+- **News-Band:** zwei vollständige Schlagzeilen statisch statt zehn abgeschnittener Marquee-Einträge; 24 echte Meldungen aus 14 RSS-Quellen bleiben im Modell, KI-Bulletins sind weiterhin ausgeschlossen.
+- **1440 × 900:** Seitenscroll 0, Rail 732/732, Weltmärkte enden bei 888 px, KPI 65 px, zwei News-Einträge, Konsole leer.
+- **1280 × 800:** Seitenscroll 0, Rail 632/632, Weltmärkte enden bei 788 px, KPI 48 px, zwei News-Einträge, Konsole leer.
+- **Stablecoin-Aktion:** Der Knopf wanderte aus dem Kapitalstreifen in die einzeilige Statusleiste (20 px hoch). Dadurch bleibt der Kapitalstreifen bei 81 px und die Weltmärkte passen auch mit sichtbarem Knopf. Footer ist im Dashboard aus; `flex: 0 0 auto` verhindert KPI-Schrumpfung. Die schwarze Canvas-Fläche im Screenshot ist transparente Canvas-Komposition, kein UI-Fehler (20.803 helle Pixel gemessen).
+
+### Papierkonto
+
+- Der KPI kommt jetzt aus dem **Tick-Konto** (`paper_live`, 98,2 €); das Arbitrage-Konto bleibt als „Zweitkonto Arbitrage“ sichtbar (249,2 €). Die frühere Verwechslung 98 €/249 € ist damit erklärt, nicht versteckt.
+- **`close_cash_like`:** 7 geerbte Stablecoins verkauft, 5 ohne frischen Quote übersprungen. Cash 0,21 → 14,22 €, danach eröffnete der Tick-Bot 14 neue Positionen (62 → 76), Cash wieder 0,22 €. `funding_rows=1`, Startkapital 99,5323 € unverändert; Einzahlungs- und Handelshistorie bleiben getrennt.
+- Der Button „Geerbte Stablecoins schließen“ bleibt sichtbar, solange `cash_like_count > 0`; ein zweiter Lauf überspringt Positionen ohne frischen Quote statt sie zu schätzen.
+
+### Anchored 10-Jahres-Walk-Forward
+
+`tools/anchored_walk_forward.py`: 260 Bars Warmup, 504 Bars Training, monatlich höchster 252-Tage-Sharpe bei positivem 504-Tage-Ergebnis und ≥3 Entries, sonst Cash; 30 bp Wechselkosten, 15 bp Cash-Exit. 56 Märkte, 84 Monate außerhalb der Auswahl (2019-12 … 2026-11):
+
+- **Portfolio +15,02 %**, CAGR **2,02 %**, DD **10,6 %**, P(positiv) 0,874, **P(Edge) 0,0**.
+- **Passiv +224,64 %**, CAGR **18,32 %**, DD 17,3 % – die Auswahl verliert deutlich gegen einfaches Halten.
+- Beobachtungsliste: LVMH +38,58 % gegen Passiv +8,43 % (P 0,56); XRP −76,99 %; Novo Nordisk −51,06 %; **alle `passed=false`**.
+- Feste Familien als Benchmark: `supertrend` **+88,94 %** (CAGR 9,52 %, DD 10,96 %, P 0,998), `momentum` +85,15 %, `bollinger` +38,35 %. Das sind In-Sample-Beschreibungen, kein Vorteilsnachweis.
+- **Zuletzt schwächer:** Supertrend +31,37 % seit 2024, +11,27 % 2025, +1,99 % 2026; Bollinger −3,22 % 2026. Ein 50/50-Blend aus beiden: +23,51 % seit 2024, +9,47 % 2025, −0,61 % 2026. Die anchored Auswahl selbst: +0,57 % seit 2024, −4,57 % 2025, −7,31 % 2026. Passiv: +65,33 % / +24,10 % / +2,29 % in denselben Fenstern.
+
+### Optimale Bot-Menge
+
+`bot_sizing.py` und `data/models/bot_roster.json`: aus 10 positiven Familien bleiben nach Korrelations- und Marginal-Sharpe-Prüfung (Schwelle 0,03) **2 Sleeves**: `supertrend` (Sharpe 1,13, CAGR 9,52 %, DD 10,96 %) und `bollinger` (0,82, 4,75 %, 10,37 %). Ø-Korrelation **0,5772**, effektive Breite **1,614**. Bei 100 € Budget: je 40 € pro Sleeve, 20 € Reserve. Das Sizing ist im Dashboard sichtbar und in `model_services` verdrahtet; es ist eine **In-Sample-Zuteilung**, keine Prognose. Jede der zehn Familien trägt im Roster einen **KI-Prüfpfad** (LightGBM, LSTM, PPO für Trend; LightGBM, LSTM, FinBERT für Reversion). Der Modus ist bewusst `advisory_only`: Die Modelle sind auf BTC/EUR und Schlagzeilen trainiert, nicht pro Weltmarkt, und haben kein Orderrecht. Die Karte zeigt diese Grenze an.
+
+### Commit `c2b2987` mit frischem Blick
+
+- **Weltmarkt-Cache:** von 8 auf 10 Jahre / 2.700 Bars erweitert; der alte Bericht war nur deshalb kürzer. Toter `_changed`-Pfad entfernt.
+- **Nachrichtenfilter:** nur echte RSS-Quellen; KI-Bulletins bleiben draußen. Keine Änderung nötig, aber verifiziert.
+- **Dashboard-JS:** `headlineBook()` nutzt jetzt das Tick-Konto, `renderNews()` zwei Headlines, `body.dash-active` steuert das Ein-Bildschirm-Raster. Beide Dateien bestehen `node --check`.
+- **Backtest-Tool:** Rotation kauft/verkauft jetzt am **nächsten Open** statt am Signal-Close (Lookahead entfernt); Auswahl nutzt nur die ersten Folds, der letzte Fold bleibt unberührt. Die 21-Tage-Rotation heißt nicht mehr „Monat“; die CAGR rechnet auf der echten Zeitspanne (109 Perioden, 9,109 Jahre, +2.225,8 %, CAGR 41,26 %, DD 71,1 %). Unbenutztes `math` entfernt.
+- **Verifikation:** `python -m unittest discover -s tests` → 421 Tests, 2 übersprungen, OK; `tools/global_backtest.py --offline` → 56 Märkte, 0 FDR-qualifiziert, 2 Beobachtungen, Holdouts nicht bestanden.
+
+**Fazit:** Kein kostenbelastbarer Vorteil nachgewiesen. Absolute positive Pfade existieren (Supertrend), schlagen aber Passiv nicht und verlieren 2026 an Kraft. Echtgeld bleibt gesperrt.
+
 ## Weltmärkte, neue Strategien und ein ehrlicher Profitabilitätstest (20. November 2026, spät)
 
 **Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **406 Tests, 2 übersprungen, OK**.

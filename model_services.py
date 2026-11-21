@@ -18,6 +18,7 @@ from threading import Event, Lock, Thread
 import time
 
 from bot_inventory import apply_training_status, inventory
+from bot_sizing import load_sizing
 from market import MAX_AGE_SECONDS
 from news_feed import (MAX_BATCH, MAX_NEWS_AGE, MAX_PENDING, MAX_SCORE_ROWS, NEWS_POLL_SECONDS, SCORE_FILE,
                        NewsFeeds, NewsScore, market_sentiment, read_news_scores, write_news_scores)
@@ -625,9 +626,7 @@ class ModelServices:
                         if not str(name).startswith(("NIM/", "AI/"))}
         return {"status": status, "paused": paused, "checked_at": checked,
                 "sources": real_sources, "items": items, "active": len(items),
-                "feeds": sum(1 for value in real_sources.values() if value in ("ok", "unchanged")),
-                "generated_excluded": sum(1 for value in sources.values() if value in ("ok", "unchanged"))
-                - sum(1 for value in real_sources.values() if value in ("ok", "unchanged"))}
+                "feeds": sum(1 for value in real_sources.values() if value in ("ok", "unchanged"))}
 
     def _news_status(self, now):
         paused = self.news_paused.is_set()
@@ -1119,6 +1118,9 @@ class ModelServices:
             # that any bot was trained.
             state = {**state, "bots": apply_training_status(
                 {"bots": inventory(self.data_dir)["bots"]}, {})}
+        sizing = load_sizing(self.data_dir)
+        if sizing:
+            state = {**state, "sizing": sizing}
         process = self.suite_proc
         if process is not None and process.poll() is None:
             state = {**state, "status": "running"}

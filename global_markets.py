@@ -29,8 +29,8 @@ from model_features import Bar
 CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Spreadwerk/3 world-market research"
 MAX_BYTES = 4 * 1024 * 1024
-MAX_BARS = 2_100
-RANGE = "8y"
+MAX_BARS = 2_700
+RANGE = "10y"
 DEFAULT_TTL = 6 * 3600
 REFRESH_SECONDS = 1_800
 # Daily research rejects exchange minimums; the accounting is fractional.
@@ -131,11 +131,6 @@ def _number(value):
     except (TypeError, ValueError):
         return None
     return number if isfinite(number) and number > 0 else None
-
-
-def _changed(values):
-    clean = [value for value in values if value is not None]
-    return clean if len(clean) == len(values) else None
 
 
 def parse_chart(payload: dict, *, now: float | None = None) -> list[Bar]:

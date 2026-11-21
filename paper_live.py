@@ -13,7 +13,7 @@ from time import time
 
 import local_ai
 from market import MAX_AGE_SECONDS
-from multi_quote_live import LiveMultiQuote
+from multi_quote_live import LiveMultiQuote, is_cash_like
 from multi_quote_paper import QUOTES, MultiQuotePaper
 
 DEFAULT_BUDGET_EUR = 100.0
@@ -161,6 +161,40 @@ class PaperLive:
             del self.tickets[:-MAX_TICKETS]
         return report
 
+    def close_cash_like(self):
+        """Sell inherited stablecoin positions at a fresh bid as normal trades.
+
+        This is an exit, not a history rewrite: deposits, trades and every other
+        position stay untouched. A stablecoin without a fresh two-sided quote is
+        skipped instead of being sold at an invented price.
+        """
+        with self._lock:
+            now = time()
+            prices = {market: bid for market, (bid, _) in
+                      sides_from_quotes(self._quotes(), now=now).items()}
+            closed, skipped = [], []
+            for row in self.account.position_rows():
+                market = row["market"]
+                if not is_cash_like(row["symbol"]):
+                    continue
+                price = prices.get(market)
+                if price is None:
+                    skipped.append(market)
+                    continue
+                try:
+                    result = self.account.sell(market, price)
+                except ValueError as exc:
+                    self.last_error = f"{type(exc).__name__}: {exc}"[:200]
+                    skipped.append(market)
+                    continue
+                closed.append({"side": "SELL", "ts": now, "market": market,
+                               "reason": "cash_like_cleanup", **result})
+            self.tickets.extend(closed)
+            del self.tickets[:-MAX_TICKETS]
+            self.last_report = {"closed_cash_like": len(closed),
+                                "skipped": len(skipped), "ts": now}
+        return {"closed": closed, "skipped": skipped, "snapshot": self.snapshot()}
+
     def _guard(self, equity):
         """Stop opening tickets after a deep drawdown; exits keep running."""
         self.peak_equity = max(self.peak_equity, float(equity))
@@ -236,6 +270,8 @@ class PaperLive:
             "positions": account["positions"][:50],
             "unpriced": account["unpriced"][:50],
             "position_count": self.account.position_count(),
+            "cash_like_count": sum(1 for row in self.account.position_rows()
+                                    if is_cash_like(row["symbol"])),
             "cash_by_quote": account["cash_by_quote"],
             "funding": self.account.funding_rows(),
             "tickets": self.tickets[-MAX_TICKETS:],

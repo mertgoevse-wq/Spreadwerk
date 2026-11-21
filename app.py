@@ -1032,12 +1032,17 @@ class Application:
     def paper_live_command(self, data):
         """Start or stop the one-click paper loop (coordinator plus tickets)."""
         action = data.get("action") if isinstance(data, dict) else None
-        if set(data or {}) != {"action"} or action not in {"start", "stop"}:
+        if set(data or {}) != {"action"} or action not in {"start", "stop", "close-cash-like"}:
             return 400, {"message": "Ungültige Aktion."}
         if action == "start":
             self.paper_live.start(lambda: list(self.frame.get("quotes") or ()))
-        else:
+        elif action == "stop":
             self.paper_live.stop()
+        else:
+            result = self.paper_live.close_cash_like()
+            self.revision += 1
+            return 200, {"paper_live": result["snapshot"],
+                          "closed": len(result["closed"]), "skipped": len(result["skipped"])}
         self.revision += 1
         return 202, {"paper_live": self.paper_live.snapshot()}
 

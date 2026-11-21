@@ -348,26 +348,43 @@ function renderOpportunities(opportunities) {
     setText("best-note", bestContext);
 }
 
+function headlineBook() {
+    // The tick ledger is the account the bot actually trades.  The older
+    // arbitrage ledger keeps its own audited balance and must not be mixed in.
+    const raw = state?.account || {};
+    const live = state?.paper_live || {};
+    if (Number.isFinite(live.equity_eur) && Number.isFinite(live.start_capital_eur)) {
+        return { ...raw, live: true, equity_eur: live.equity_eur, pnl_eur: live.pnl_eur,
+            cash_eur: live.cash_eur, initial_eur: live.start_capital_eur,
+            trade_count: live.closed_total, max_drawdown_pct: live.drawdown_pct };
+    }
+    return { ...raw, live: false };
+}
+
 function renderAccount(account) {
-    setText("equity", formatNumber(account.equity_eur, money));
-    const initial = formatNumber(account.initial_eur, money);
-    const seeded = account.seeded && account.seed_symbol && account.seed_venue;
-    const equityNote = !Number.isFinite(account.equity_eur) && seeded ? "Kurs für Kontobewertung fehlt"
+    const book = headlineBook();
+    setText("secondary-equity", formatNumber(account.equity_eur, money));
+    setText("equity", formatNumber(book.equity_eur, money));
+    const initial = formatNumber(book.initial_eur, money);
+    const seeded = !book.live && account.seeded && account.seed_symbol && account.seed_venue;
+    const equityNote = book.live ? "Tick-Konto · Start " + initial
+        : !Number.isFinite(book.equity_eur) && seeded ? "Kurs für Kontobewertung fehlt"
         : seeded ? "Start " + initial + " · " + pair(account.seed_symbol).split("/")[0] + " bei " + venueName(account.seed_venue)
             : "Startkapital " + initial;
     setText("equity-note", equityNote);
-    present("pnl", formatNumber(account.pnl_eur, signedMoney), movementTone(account.pnl_eur));
-    const pnlParts = ["Realisiert " + formatNumber(account.realized_eur, preciseMoney)];
-    if (Number.isFinite(account.max_drawdown_pct)) {
-        pnlParts.push("Max. DD " + decimal.format(account.max_drawdown_pct) + " %");
+    present("pnl", formatNumber(book.pnl_eur, signedMoney), movementTone(book.pnl_eur));
+    const pnlParts = book.live ? ["Tick-Konto seit Start"]
+        : ["Realisiert " + formatNumber(account.realized_eur, preciseMoney)];
+    if (Number.isFinite(book.max_drawdown_pct)) {
+        pnlParts.push("Max. DD " + decimal.format(book.max_drawdown_pct) + " %");
     }
     if (Number.isFinite(account.blocked_by_cost_count)) {
         pnlParts.push(decimal.format(account.blocked_by_cost_count) + " durch Kosten blockiert");
     }
     setText("pnl-note", pnlParts.join(" · "));
-    setText("cash", formatNumber(account.cash_eur, money));
+    setText("cash", formatNumber(book.cash_eur, money));
     const trades = Array.isArray(account.trades) ? account.trades : [];
-    setText("trade-count", String(account.trade_count ?? trades.length));
+    setText("trade-count", String(book.trade_count ?? trades.length));
     const rows = [...trades].sort((a, b) => b.ts - a.ts).slice(0, 12).map((trade) => {
         const row = node("tr");
         const net = cell(formatNumber(trade.net_eur, preciseMoney), "number");
@@ -699,7 +716,7 @@ function toneForAutopilot(stateValue, enabled) {
 
 function renderAutopilot() {
     const autopilot = state.autopilot || {};
-    const account = state.account || {};
+    const account = headlineBook();
     const universe = (state.universe || {}).summary || {};
     const history = (state.strategy || {}).history || {};
     const live = (state.strategy || {}).live || {};
@@ -885,6 +902,34 @@ function renderSuite() {
             }));
         }
     }
+    const sizingBox = byId("suite-sizing");
+    if (sizingBox) {
+        const sizing = suite.sizing || null;
+        sizingBox.hidden = !sizing;
+        if (sizing) {
+            setText("suite-sizing-copy", `${sizing.optimal_count} von ${sizing.qualified_families} positiven Familien · Ø-Korrelation ${decimal.format(sizing.average_correlation)} · effektive Breite ${decimal.format(sizing.effective_breadth)} · ${money.format(sizing.budget_eur)} Budget, ${money.format(sizing.cash_eur)} Reserve`);
+            byId("suite-sizing-list").replaceChildren(...(sizing.selected || []).map((row) => {
+                const li = node("li", undefined, "suite-model");
+                const text = node("span", undefined, "suite-model-text");
+                text.append(node("strong", row.family),
+                    node("small", `${money.format(row.amount_eur)} · Sharpe ${decimal.format(row.sharpe)} · CAGR ${decimal.format(row.cagr_pct)} % · DD ${decimal.format(row.max_drawdown_pct)} %`));
+                const pill = node("span", `${decimal.format(row.weight_pct)} %`, "pill suite-model-pill");
+                pill.dataset.tone = row.sharpe > 0 ? "good" : "muted";
+                li.append(text, pill);
+                return li;
+            }));
+            const wiring = sizing.model_wiring;
+            const wiringNode = byId("suite-sizing-models");
+            if (wiringNode) {
+                const labels = (wiring?.models || []).map((model) =>
+                    `${model.label}${model.artifact_exists ? "" : " (fehlt)"}`);
+                wiringNode.hidden = !labels.length;
+                if (labels.length) {
+                    setText("suite-sizing-models", `KI-Prüfpfad: ${labels.join(" · ")} · nur Prüfung, kein Orderrecht`);
+                }
+            }
+        }
+    }
 }
 
 const swarmFamilyLabels = {
@@ -1026,18 +1071,20 @@ function renderNews() {
         if (!items.length) {
             track.replaceChildren(node("span", "Noch keine Schlagzeilen empfangen.", "ticker-placeholder"));
         } else {
-            const parts = [];
-            for (const item of items.slice(0, 10)) {
+            // Two full headlines are readable at a glance; ten clipped ones are not.
+            const entries = items.slice(0, 2).map((item) => {
                 const tone = !Number.isFinite(item.score) ? "muted" : item.score > 0.12 ? "good" : item.score < -0.12 ? "bad" : "muted";
+                const text = String(item.text || "").trim();
                 const entry = node("span", undefined, "news-item");
                 entry.dataset.tone = tone;
-                entry.title = `${item.source}${item.symbols?.length ? " · " + item.symbols.join(", ") : ""}${Number.isFinite(item.score) ? " · Stimmung " + item.score.toFixed(2) : ""}`;
-                const text = String(item.text || "").slice(0, 130);
-                entry.append(node("span", undefined, "dot"), node("span", text),
+                entry.title = [text, `${item.source} · ${formatTime(item.published)}`,
+                    item.symbols?.length ? "Symbole: " + item.symbols.join(", ") : null,
+                    Number.isFinite(item.score) ? "Stimmung " + item.score.toFixed(2) : null].filter(Boolean).join("\n");
+                entry.append(node("span", undefined, "dot"), node("span", text, "news-headline"),
                     node("span", `${item.source} · ${formatTime(item.published)}`, "source"));
-                parts.push(entry);
-            }
-            track.replaceChildren(...parts.flatMap((entry, index) => index ? [node("span", "|", "ticker-sep"), entry] : [entry]));
+                return entry;
+            });
+            track.replaceChildren(...entries);
         }
     }
     const feeds = Number.isFinite(news.feeds) ? news.feeds : 0;
@@ -1265,6 +1312,15 @@ function renderPaperLive() {
     setText("paper-equity-note", unpriced > 0
         ? unpriced + " ohne Kurs · zu Einstand"
         : "Vollständig bewertet");
+    const closeButton = byId("paper-close-stables");
+    if (closeButton) {
+        const cashLike = Number(live.cash_like_count || 0);
+        closeButton.hidden = cashLike <= 0;
+        closeButton.disabled = busy || !connected;
+        closeButton.textContent = cashLike
+            ? `${cashLike} geerbte Stablecoin-Positionen schließen`
+            : "Geerbte Stablecoins schließen";
+    }
 }
 
 function updateMotion() {
@@ -1281,6 +1337,10 @@ byId("paper-live-button").addEventListener("click", () => {
     const action = state?.paper_live?.running ? "stop" : "start";
     act("/api/paper-live", { action },
         action === "start" ? "Koordinator und Papier-Ticks gestartet." : "Papier-Ticks angehalten.");
+});
+byId("paper-close-stables")?.addEventListener("click", () => {
+    act("/api/paper-live", { action: "close-cash-like" },
+        "Geerbte Stablecoin-Positionen wurden als normale Verkäufe gebucht.");
 });
 byId("autopilot-button").addEventListener("click", () => {
     const suite = state?.strategy?.suite || state?.suite || {};
@@ -1351,6 +1411,7 @@ const TAB_VIEWS = {
 function setTabView(name) {
     const workspace = document.querySelector("main.workspace");
     if (workspace) workspace.classList.toggle("dash-mode", name === "overview");
+    document.body.classList.toggle("dash-active", name === "overview");
     for (const element of document.querySelectorAll("[data-view]")) {
         element.classList.toggle("view-active", element.dataset.view === name);
     }

@@ -116,15 +116,25 @@ code {
 .ticker-label i { width: 6px; height: 6px; border-radius: 50%; background: var(--good); }
 .news-band .ticker-label i { background: var(--accent); }
 .news-band { background: #fbfcfe; }
+.news-band .ticker-inner { min-height: 35px; }
 .ticker-track { gap: 0; font-size: 12px; color: #334155; }
 .ticker-item { font-family: var(--mono); font-size: 11.5px; }
 .ticker-item b { font-weight: 600; color: #0f172a; }
 .ticker-item .up { color: var(--good); }
 .ticker-item .down { color: var(--bad); }
 .ticker-sep { color: #cbd5e1; padding: 0 14px; }
-.news-item { font-size: 12px; color: #334155; white-space: nowrap; }
-.news-item .source { color: var(--faint); font-size: 10.5px; margin-left: 6px; }
-.news-item .dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; margin-right: 7px; background: #94a3b8; vertical-align: middle; }
+/* Zwei echte Schlagzeilen nebeneinander statt einer abgeschnittenen Laufschrift. */
+#news-track {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 22px;
+    width: auto;
+    white-space: normal;
+}
+.news-item { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: 12px; color: #334155; white-space: nowrap; }
+.news-item .news-headline { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #0f172a; }
+.news-item .source { flex: none; color: var(--faint); font-size: 10.5px; white-space: nowrap; }
+.news-item .dot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: #94a3b8; }
 .news-item[data-tone="good"] .dot { background: var(--good); }
 .news-item[data-tone="bad"] .dot { background: var(--bad); }
 .news-meta { font-size: 10.5px; color: var(--faint); white-space: nowrap; font-family: var(--mono); }
@@ -146,28 +156,33 @@ code {
 
 /* Übersicht: ein Bildschirm, kein Seitenscrollen */
 @media (min-width: 1180px) {
+    body.dash-active .site-footer { display: none; }
     main.workspace.dash-mode {
         display: grid;
-        grid-template-columns: minmax(288px, 336px) minmax(0, 1fr);
+        grid-template-columns: minmax(300px, 344px) minmax(0, 1fr);
         grid-template-rows: minmax(0, 1fr);
         gap: 12px;
-        height: calc(100dvh - 54px - 62px - 20px);
-        padding: 10px 0;
+        /* Kopf 55 + Kursband 37 + Newsband 36 = 128 px. */
+        height: calc(100dvh - 128px);
+        padding: 10px 0 12px;
         overflow: hidden;
     }
     .dash-mode #overview {
         display: flex;
         flex-direction: column;
-        gap: 9px;
+        gap: 8px;
         min-height: 0;
         overflow-y: auto;
         overflow-x: hidden;
-        padding: 0 2px 0 0;
+        padding: 0 3px 0 0;
         scrollbar-width: thin;
     }
+    /* Ohne diese Zeile schrumpft Flexbox die KPI-Karten auf 2 px. */
+    .dash-mode #overview > * { flex: 0 0 auto; margin: 0; }
+    .dash-mode #overview > #world-mini { flex: 1 1 auto; min-height: 150px; }
     .dash-mode .top-grid {
         display: grid;
-        grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+        grid-template-columns: minmax(0, 1.5fr) minmax(292px, 1fr);
         gap: 12px;
         min-height: 0;
         margin: 0;
@@ -179,16 +194,61 @@ code {
         flex-direction: column;
         overflow: hidden;
     }
-    .dash-mode .chart-plot { flex: 1; min-height: 220px; }
-    .dash-mode .venue-list { max-height: 235px; overflow-y: auto; }
+    .dash-mode .chart-plot { flex: 1; min-height: 200px; }
+    .dash-mode .venue-list { max-height: none; flex: 1 1 auto; min-height: 120px; overflow-y: auto; }
     .dash-mode .terminal-log, .dash-mode .activity-details { display: none; }
-    .dash-mode .terminal-head { padding: 0; }
-    .dash-mode .terminal-head .terminal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-    .dash-mode .terminal-head .terminal-actions .button:last-child { grid-column: 1 / -1; }
-    .dash-mode .terminal-head .terminal-actions .button { font-size: 12px; padding: 7px 9px; }
-    .dash-mode .terminal-kpis { grid-template-columns: 1fr 1fr; gap: 7px; }
-    .dash-mode .kpi { padding: 8px 10px; }
-    .dash-mode .kpi strong { font-size: 18px; }
+    .dash-mode .terminal-head { padding: 0; gap: 6px; }
+    .dash-mode .terminal-title { min-height: 18px; }
+    .dash-mode .terminal-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 5px; width: 100%; }
+    .dash-mode .terminal-actions .run-status { grid-column: 1 / -1; font-size: 10.5px; line-height: 1.2; }
+    .dash-mode .terminal-actions .button { min-width: 0; min-height: 34px; padding: 5px 4px; font-size: 10.5px; line-height: 1.15; white-space: normal; }
+    .dash-mode .terminal-actions .autopilot-button { min-width: 0; font: 600 10.5px var(--sans); letter-spacing: 0; text-transform: none; }
+    .dash-mode .terminal-actions .autopilot-dot { display: none; }
+    .dash-mode .terminal-kpis { grid-template-columns: 1fr 1fr; gap: 6px; }
+    .dash-mode .kpi { padding: 6px 9px; }
+    .dash-mode .kpi span { font-size: 8.5px; letter-spacing: 0.05em; }
+    .dash-mode .kpi strong { font-size: 17px; margin-top: 0; }
+    .dash-mode .kpi small { font-size: 8.5px; margin-top: 1px; }
+    .dash-mode #paper-capital-strip {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px 9px;
+        padding: 7px 9px;
+        font-size: 9px;
+        line-height: 1.25;
+    }
+    .dash-mode #paper-capital-strip > span { display: flex; flex-direction: column; min-width: 0; }
+    .dash-mode #paper-capital-strip b { font-size: 11px; font-weight: 620; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dash-mode #paper-capital-strip small { display: none; }
+    .dash-mode .strip-action-inline { flex: 0 0 auto; align-self: center; min-height: 20px; padding: 2px 7px; font-size: 9.5px; border-radius: 6px; }
+    .dash-mode .terminal-strip:not(#paper-capital-strip) {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 0 12px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding: 5px 9px;
+        font-size: 9px;
+        line-height: 1.5;
+        scrollbar-width: none;
+    }
+    .dash-mode .terminal-strip:not(#paper-capital-strip)::-webkit-scrollbar { display: none; }
+    .dash-mode .terminal-strip:not(#paper-capital-strip) > span { flex: 0 0 auto; }
+    .dash-mode .terminal-strip small { display: none; }
+    .dash-mode .terminal-activity { padding: 6px 9px; }
+    .dash-mode .activity-head { font-size: 11px; }
+    .dash-mode .activity-meta { margin-top: 1px; font-size: 9px; }
+    .dash-mode .terminal-activity progress { height: 3px; margin-top: 2px; }
+    .dash-mode .terminal-candidate { padding: 5px 9px; font-size: 8.5px; }
+    .dash-mode .terminal-candidate strong { margin-top: 0; font-size: 11px; }
+    .dash-mode .world-mini { padding: 8px 9px; }
+    .dash-mode .world-head h3 { font-size: 11.5px; }
+    .dash-mode .world-row { padding: 3.5px 2px; font-size: 11px; }
+}
+
+@media (min-width: 1180px) and (max-height: 840px) {
+    /* Auf 1280×800 zählt jede Zeile: die KPI-Fußnoten stehen auch im Kapitalstreifen. */
+    .dash-mode .kpi small { display: none; }
 }
 
 /* ---------- Terminal-Rail ---------- */
@@ -418,6 +478,8 @@ details.panel { padding: 10px 14px; }
 .strategy-subpanel, .suite-panel, .basket-summary {
     border: 1px solid var(--border); border-radius: 10px; padding: 11px; background: #fbfcfe;
 }
+.suite-sizing { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: #fbfcfe; }
+.suite-sizing .suite-bots-title { margin-bottom: 4px; }
 .training-progress progress, .suite-meter-row progress, .train-dock progress { accent-color: var(--accent); }
 progress {
     appearance: none; height: 6px; border: 0; border-radius: 999px; background: #e2e8f0; overflow: hidden;
@@ -447,6 +509,8 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 999
     .top-grid { grid-template-columns: minmax(0, 1fr); }
     .chart-plot { min-height: 260px; }
     .news-meta { display: none; }
+    #news-track { grid-template-columns: minmax(0, 1fr); }
+    .news-band .ticker-inner { min-height: 52px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .ticker-track { animation: none !important; }

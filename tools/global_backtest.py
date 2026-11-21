@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -50,12 +49,14 @@ def _returns(series):
             for index in range(1, len(series)) if series[index - 1] > 0]
 
 
-def _best_family(result):
+def _best_family(result, *, selection_folds=None):
+    """Rank families on the selection folds only; the last fold stays unseen."""
     rows = [row for row in result.get("families", ()) if "folds" in row]
     if not rows:
         return None
     def score(row):
-        endings = [fold["base"]["ending_eur"] for fold in row["folds"]]
+        folds = row["folds"][:selection_folds] if selection_folds else row["folds"]
+        endings = [fold["base"]["ending_eur"] for fold in folds]
         return (sum(1 for value in endings if value > 25), min(endings), median(endings))
     return max(rows, key=score)
 
@@ -90,15 +91,18 @@ def evaluate_markets(world, *, folds=3, min_bars=400, costs=None, limit=None):
         except (ValueError, KeyError, AttributeError, TypeError) as exc:
             failures[symbol] = str(exc)[:160]
             continue
-        best = _best_family(result)
+        windows = _windows(len(bars), 80, folds)
+        # 3 folds: select on the first two, test the unseen third one.
+        best = _best_family(result, selection_folds=len(windows) - 1 if len(windows) > 1 else None)
         if best is None:
             failures[symbol] = "Keine auswertbare Familie."
             continue
-        evidence = _edge_evidence(bars, best["family"], folds, costs) \
-            if _windows(len(bars), 80, folds) else None
+        evidence = _edge_evidence(bars, best["family"], folds, costs) if windows else None
         probability = (evidence or {}).get("fold_probability_edge")
         info = BY_SYMBOL.get(symbol)
-        qualified = bool(result.get("qualified")) and probability is not None and probability >= 0.90
+        qualified = bool(best["positive_folds"] == len(best["folds"])
+                         and best["beats_passive_folds"] == len(best["folds"])
+                         and probability is not None and probability >= 0.90)
         rows.append({
             "symbol": symbol, "name": name, "category": info.category if info else "?",
             "currency": info.currency if info else "?",
@@ -175,7 +179,13 @@ def rotation_backtest(data, *, top=5, lookback=120, rebalance=21, fee_bps=10):
             end_position = index_by_day[symbol].get(end_day)
             if start_position is None or end_position is None or start_position >= end_position:
                 continue
-            growth.append(bars[end_position].close / bars[start_position].close)
+            # Rank on the month-end close, but enter and exit at the next open:
+            # the close that produced the signal is not tradable at that same moment.
+            entry = start_position + 1
+            exit_ = end_position + 1
+            if entry >= len(bars) or exit_ >= len(bars):
+                continue
+            growth.append(bars[exit_].open / bars[entry].open)
         if growth:
             month_return = sum(growth) / len(growth) - 1
             equity *= 1 + month_return
@@ -187,15 +197,19 @@ def rotation_backtest(data, *, top=5, lookback=120, rebalance=21, fee_bps=10):
     for value in curve:
         peak = max(peak, value)
         drawdown = max(drawdown, 1 - value / peak)
-    years = len(monthly_returns) / 12
+    # 21-day periods are not calendar months; annualise on the real time span.
+    first_day = starts[rebalance_points[0]]
+    last_day = starts[min(rebalance_points[-1] + rebalance, len(starts) - 1)]
+    years = (last_day - first_day) / (365.25 * 86_400)
     cagr = (equity ** (1 / years) - 1) * 100 if years > 0 and equity > 0 else None
-    return {"months": len(monthly_returns), "total_pct": round((equity - 1) * 100, 4),
+    return {"periods": len(monthly_returns), "period_days": rebalance,
+            "years": round(years, 3), "total_pct": round((equity - 1) * 100, 4),
             "cagr_pct": round(cagr, 4) if cagr is not None else None,
             "max_drawdown_pct": round(drawdown * 100, 4),
             "probability_positive": block_bootstrap_probability(monthly_returns, block=1),
             "last_holdings": sorted(holdings), "top": top, "lookback_days": lookback,
             "fee_bps": fee_bps,
-            "note": "Monatliche Rotation, Gebühr je Umschichtung; keine Echtgeldorder."}
+            "note": "Rotation alle 21 Kalendertage, Gebühr je Umschichtung; keine Echtgeldorder."}
 
 
 def holdout_check(bars, *, costs=None):
@@ -321,7 +335,8 @@ def main():
                   f"Passiv {check['passive_eur']:.2f} €, DD {check['max_drawdown_pct']:.1f} %, "
                   f"P {check['probability_edge']}, bestanden={check['passed']}")
     if rotation:
-        print(f"\nRotation: {rotation['months']} Monate, {rotation['total_pct']:+.2f} %, "
+        print(f"\nRotation: {rotation['periods']} Perioden à {rotation['period_days']} Tage "
+              f"({rotation['years']} Jahre), {rotation['total_pct']:+.2f} %, "
               f"CAGR {rotation['cagr_pct']:+.2f} %, DD {rotation['max_drawdown_pct']:.1f} %, "
               f"P(positiv) {rotation['probability_positive']}")
     print(f"\nBericht: {directory / 'world-latest.json'} ({report['duration_s']} s)")

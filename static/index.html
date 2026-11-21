@@ -96,9 +96,9 @@
 
             <div class="terminal-kpis" aria-label="Kennzahlen">
                 <div class="kpi">
-                    <span>Spielgeld</span>
+                    <span>Spielgeld · Ticks</span>
                     <strong id="equity">–</strong>
-                    <small id="equity-note">Startkapital</small>
+                    <small id="equity-note">Tick-Konto</small>
                 </div>
                 <div class="kpi">
                     <span>Nettoergebnis</span>
@@ -126,7 +126,8 @@
                 <span>Equity <b id="paper-equity">–</b><small id="paper-equity-note">Bewertet</small></span>
             </div>
 
-            <div class="terminal-strip" aria-label="Systemstatus">
+            <div class="terminal-strip" aria-label="Systemstatus und Kontowartung">
+                <button type="button" class="button secondary strip-action-inline" id="paper-close-stables" hidden>Geerbte Stablecoins schließen</button>
                 <span>Aktive Märkte <b id="active-markets">–</b></span>
                 <span>Datenqualität <b id="data-quality">–</b></span>
                 <span>Modelle <b id="model-state">–</b></span>
@@ -134,6 +135,7 @@
                 <span>Bester Nettoabstand <b id="best-spread">–</b><small id="best-note">Warte auf Kurse</small></span>
                 <span>Börsen <b id="venue-count">–</b><small id="venue-count-note">Verbindungen</small></span>
                 <span>Papier-Tickets <b id="paper-live-state">–</b><small id="paper-live-note">Ein-Klick-Start</small></span>
+                <span>Zweitkonto Arbitrage <b id="secondary-equity">–</b></span>
             </div>
 
             <div class="terminal-activity">
@@ -237,12 +239,12 @@
                     <p class="empty-note">Verbindungen werden geladen.</p>
                 </div>
                 <div class="equity-history">
-                    <div><span>Kontoverlauf</span><span id="equity-history-from"></span></div>
-                    <canvas id="equity-chart" role="img" aria-label="Verlauf des Papierkontowerts in Euro"></canvas>
+                    <div><span>Kontoverlauf · Arbitrage-Konto</span><span id="equity-history-from"></span></div>
+                    <canvas id="equity-chart" role="img" aria-label="Verlauf des Arbitrage-Papierkontos in Euro"></canvas>
                 </div>
                 <div class="cash-summary">
-                    <div><span>Freies Papierguthaben</span><strong id="cash">–</strong></div>
-                    <div><span>Simulierte Abschlüsse</span><strong id="trade-count">–</strong></div>
+                    <div><span>Cash · Arbitrage-Konto</span><strong id="cash">–</strong></div>
+                    <div><span>Abschlüsse · Arbitrage</span><strong id="trade-count">–</strong></div>
                 </div>
             </article>
         </section>
@@ -311,7 +313,7 @@
                 <div class="panel-head">
                     <div>
                         <h3 id="trades-title">Papierabschlüsse</h3>
-                        <p>Zuletzt simuliert</p>
+                        <p>Zuletzt simuliert · Arbitrage-Konto</p>
                     </div>
                 </div>
                 <div class="table-scroll" tabindex="0" aria-label="Papierabschlüsse">
@@ -413,6 +415,12 @@
                         <ul class="suite-models" id="suite-models" aria-label="Status der einzelnen Modelle"></ul>
                         <h4 class="suite-bots-title">Bots und ihre Trainierbarkeit</h4>
                         <ul class="suite-models" id="suite-bots" aria-label="Bot-Inventar mit Trainierbarkeit"></ul>
+                        <div class="suite-sizing" id="suite-sizing" hidden>
+                            <h4 class="suite-bots-title">Optimale Sleeve-Zahl</h4>
+                            <p class="status-copy" id="suite-sizing-copy"></p>
+                            <ul class="suite-models" id="suite-sizing-list" aria-label="Ausgewählte Strategie-Sleeves"></ul>
+                            <p class="status-copy" id="suite-sizing-models" hidden></p>
+                        </div>
                     </section>
                     <p id="strategy-cleanup" class="cleanup-badge status-copy" data-tone="muted" hidden></p>
 

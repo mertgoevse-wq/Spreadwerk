@@ -1,12 +1,14 @@
 import tempfile
 import unittest
 from pathlib import Path
+from time import time
 
 from paper_live import PaperLive, prices_from_quotes, quote_of
 
 
 def quotes(rows):
-    return [{"venue": venue, "symbol": symbol, "bid": price * 0.999, "ask": price * 1.001}
+    return [{"venue": venue, "symbol": symbol, "bid": price * 0.999,
+             "ask": price * 1.001, "ts": time()}
             for venue, symbol, price in rows]
 
 
@@ -66,6 +68,31 @@ class PaperLiveTest(unittest.TestCase):
     def test_unpriced_tick_changes_nothing(self):
         self.assertEqual(self.live.tick({}),
                          self.live.tick({"kaputt": 0}))
+
+    def test_close_cash_like_sells_only_stablecoins_at_a_fresh_bid(self):
+        self.live.account.deposit("EUR", 100)
+        self.live.account.buy("Kraken:USDT", "EUR", "USDT", 10.0, 1.0)
+        self.live.account.buy("Kraken:BTC", "EUR", "BTC", 10.0, 100.0)
+        self.live._quotes = lambda: quotes([("Kraken", "USDT", 1.0),
+                                            ("Kraken", "BTC", 100.0)])
+        before = self.live.snapshot()
+        self.assertEqual(before["cash_like_count"], 1)
+        result = self.live.close_cash_like()
+        self.assertEqual([row["market"] for row in result["closed"]], ["Kraken:USDT"])
+        after = result["snapshot"]
+        self.assertEqual(after["cash_like_count"], 0)
+        self.assertEqual(after["position_count"], 1)
+        self.assertTrue(any(row["reason"] == "cash_like_cleanup"
+                            for row in after["tickets"]))
+
+    def test_stablecoin_without_a_fresh_quote_is_skipped(self):
+        self.live.account.deposit("EUR", 100)
+        self.live.account.buy("Kraken:USDT", "EUR", "USDT", 10.0, 1.0)
+        self.live._quotes = lambda: []
+        result = self.live.close_cash_like()
+        self.assertEqual(result["closed"], [])
+        self.assertEqual(result["skipped"], ["Kraken:USDT"])
+        self.assertEqual(result["snapshot"]["cash_like_count"], 1)
 
     def test_drawdown_guard_stops_new_entries(self):
         self.assertFalse(self.live._guard(110) >= 0.15)
