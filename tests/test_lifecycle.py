@@ -65,6 +65,22 @@ class LifecycleTests(TestCase):
         with self.assertRaises(ValueError):
             self.lifecycle.restore_test("../outside.db")
 
+    def test_autopilot_reports_and_history_are_bounded(self):
+        cycles = self.data / "autopilot" / "cycles"
+        cycles.mkdir(parents=True)
+        for index in range(4):
+            path = cycles / f"c{index}.json"
+            path.write_text("{}", encoding="utf-8")
+            os.utime(path, (index + 1, index + 1))
+        history = self.data / "autopilot" / "history.jsonl"
+        history.write_text("\n".join(f"line{index}" for index in range(6)) + "\n",
+                          encoding="utf-8")
+        self.lifecycle.cleanup(staging_allowed=False, autopilot_keep=2, history_keep=3)
+        self.assertEqual(sorted(path.name for path in cycles.glob("*.json")),
+                         ["c2.json", "c3.json"])
+        self.assertEqual(history.read_text(encoding="utf-8").splitlines(),
+                         ["line3", "line4", "line5"])
+
     def test_quota_and_manifest(self):
         manifest = self.lifecycle.scan()
         self.assertGreater(manifest["total_bytes"], 0)

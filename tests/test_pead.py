@@ -4,17 +4,19 @@ import unittest
 from datetime import UTC, datetime
 
 from model_features import Bar
-from pead import (evaluate, event_returns, parse_filings, parse_tickers)
+from pead import (evaluate, event_returns, global_non_overlapping_rows,
+                  non_overlapping_rows, parse_filings, parse_tickers, placebo_test)
 
 START = int(datetime(2020, 1, 1, tzinfo=UTC).timestamp())
 
 
-def bars(count=400, jump=0.0):
+def bars(count=400, jump=0.0, jump_at=None):
     out, price = [], 100.0
+    events = {100, 140, 180, 220, 260, 300}
     for index in range(count):
         open_ = price
         close = price * (1.01 if index % 20 == 0 else 1.0005)
-        if index in {100, 140, 180, 220, 260, 300}:
+        if index in (jump_at if jump_at is not None else events):
             close = price * (1 + jump)
         out.append(Bar(START + index * 86_400, START + (index + 1) * 86_400,
                        open_, max(open_, close), min(open_, close), close, 1_000))
@@ -78,6 +80,49 @@ class EventReturnTests(unittest.TestCase):
         self.assertEqual(rows, [])
 
 
+class RobustnessTests(unittest.TestCase):
+    def test_non_overlapping_drops_a_later_overlapping_event(self):
+        rows = [{"symbol": "A", "entry": "2024-01-02", "entry_index": 10,
+                 "exit_index": 20},
+                {"symbol": "A", "entry": "2024-02-01", "entry_index": 19,
+                 "exit_index": 30},
+                {"symbol": "A", "entry": "2024-04-01", "entry_index": 31,
+                 "exit_index": 40},
+                {"symbol": "B", "entry": "2024-02-01", "entry_index": 19,
+                 "exit_index": 30}]
+        kept = non_overlapping_rows(rows)
+        self.assertEqual([(row["symbol"], row["entry_index"]) for row in kept],
+                         [("A", 10), ("B", 19), ("A", 31)])
+        global_kept = global_non_overlapping_rows(rows)
+        self.assertEqual(len(global_kept), 2)
+
+    def test_placebo_is_reproducible_and_has_a_valid_p_value(self):
+        events = [{"date": iso(index)} for index in (100, 140, 180, 220, 260, 300)]
+        source = bars(jump=0.04, jump_at=tuple(index + 1 for index in (100, 140, 180, 220, 260, 300)))
+        market = bars(jump=0.0)
+        rows = [row for row in event_returns(source, events, market, hold=20)
+                if row["long"]]
+        for row in rows:
+            row["symbol"] = "TEST"
+        first = placebo_test(rows, {"TEST": source}, market, hold=20, draws=40, seed=7)
+        second = placebo_test(rows, {"TEST": source}, market, hold=20, draws=40, seed=7)
+        self.assertEqual(first["status"], "ok")
+        self.assertEqual(first["p_value"], second["p_value"])
+        self.assertGreaterEqual(first["p_value"], 0)
+        self.assertLessEqual(first["p_value"], 1)
+        self.assertTrue(first["survives"])
+
+    def test_placebo_without_an_edge_is_not_significant(self):
+        source, market = bars(jump=0.0), bars(jump=0.0)
+        events = [{"date": iso(index)} for index in (100, 140, 180, 220, 260, 300)]
+        rows = event_returns(source, events, market, hold=20)
+        for row in rows:
+            row["symbol"] = "TEST"
+        result = placebo_test(rows, {"TEST": source}, market, hold=20, draws=80, seed=11)
+        self.assertGreater(result["p_value"], 0.10)
+        self.assertFalse(result["survives"])
+
+
 class EvaluationTests(unittest.TestCase):
     def test_too_few_events_is_insufficient_evidence(self):
         source, market = bars(), bars(jump=0.0)
@@ -93,6 +138,8 @@ class EvaluationTests(unittest.TestCase):
         self.assertIn("holdout", result)
         self.assertGreaterEqual(result["long_events"], 6)
         self.assertIn("drift", result)
+        self.assertIn("entry_index", result["rows"][0])
+        self.assertIn("exit_index", result["rows"][0])
 
 
 if __name__ == "__main__":

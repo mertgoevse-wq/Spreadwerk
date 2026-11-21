@@ -2,14 +2,14 @@
 
 ## Alle zwölf Prüfungen: Rotation, PEAD, ECB, Carry, Paare, Kosten, Vorwärtstest (21. November 2026, abends)
 
-**Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **560 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`. Vollständiger Bericht: [RESEARCH_2026-11-21.md](RESEARCH_2026-11-21.md).
+**Arbeitsbaum:** `main`, kein Push. Gesamtsuite: **571 Tests, 2 übersprungen, OK**. Dienst: `http://127.0.0.1:8766`, Datenordner `data`, Modus unverändert `PAPER_ONLY`. Vollständiger Bericht: [RESEARCH_2026-11-21.md](RESEARCH_2026-11-21.md).
 
 ### Neu gebaut und gemessen
 
 - **Rotation hart geprüft** (`rotation_review.py`): 152 Perioden, 9,109 Jahre. 10 bp +1.640,27 %, DD 74,2 %; 20 bp **−28,81 pp** gegen Gleichgewichtung, 30 bp −64,44 pp; Holdout +6,95 %. Kapazität **629.563 €** bei 1 % ADV, nur Aktien/Krypto/Devisen; Futures/Indizes sind wegen unbekanntem Kontraktmultiplikator ausgeschlossen. **Nicht bestanden.**
 - **Survivorship** (`survivorship.py`, `tools/universe_audit.py`): Punkt-in-Zeit-Universum, Delisted-Register und CSV-Import fertig. Beschaffung **gescheitert**: Yahoo 404 für TWTR/ATVI/SIVB/FRC, Stooq-JavaScript-Prüfung. Register 0 Titel, `survivorship_complete=false`. Siehe [UNIVERSE.md](UNIVERSE.md).
 - **Commodity-Carry/Term-Structure** (`carry.py`): Roll-Rendite, Curve-State, Kosten und Holdout fertig. Keine Rohstoff-Curves unter `data/global/curves.json` → `insufficient_data`. VIX-Terminstruktur als freie echte Kurve, Signal strikt vom Vortag: **+17,07 %** gegen Passiv **+214,37 %**, DD 28,6 %, Holdout **−0,47 %**. Die frühere gleichtägige Variante (−26,31 %) war ein Lookahead und ist entfernt. Kein Carry-Vorteil.
-- **PEAD** (`pead.py`): SEC-**8-K Item 2.02**, 19 US-Titel, Überraschung abnormal bis Filing-Close, Einstieg nächster Open, 60 Bars, 20 bp. 15 auswertbar, 9 mit positivem Holdout-Überschuss, 0 Einzelmarkt-FDR. Gepoolt: 198 Tagescluster, **+2,05 %** Überschuss, P 0,969 (Block 10: 0,947). **Kandidat, `promotion_allowed=false`.**
+- **PEAD** (`pead.py`): SEC-**8-K Item 2.02**, 19 US-Titel, Überraschung abnormal bis Filing-Close, Einstieg nächster Open, 60 Bars, 20 bp. 15 auswertbar, 9 mit positivem Holdout-Überschuss, 0 Einzelmarkt-FDR. Gepoolt: 198 Tagescluster, **+2,05 %** Überschuss, P 0,969 (Block 10: 0,947). **Der Placebo-Test entzaubert den Kandidaten; `candidate=false`, `promotion_allowed=false`.**
 - **Kosten kalibriert** (`cost_calibration.py`, `tools/cost_report.py`): Binance-EUR-`bookTicker`, 3×8 Snapshot, medianer Krypto-Halbs-Spread **2,68 bp** statt 10 bp. Aktien/Indizes/Rohstoffe/Devisen bleiben statisch. Audit und Weltbericht nutzen die Kalibrierung.
 - **Benchmark-Reset** (`benchmark_reset.py`): 84 Monate, Beta 0,341. Passiv +221,58 %, same-beta +51,88 %, vol-matched +62,61 %, Policy +14,31 %. Alle Exzesse negativ; 1-Jahres-Fenster negativ. **Nicht bestanden.**
 - **Pairs** (`pairs_backtest.py`): 46 Kandidaten, 32 mit Trades, **0 bestanden**. Bestes HG/PL +14,92 % mit 4 Trades, q 1,00; MA/MSFT 16 Trades, +5,05 %, Treffer 44 %.
@@ -19,9 +19,19 @@
 - **News-Gate** (`news_gate.py`): 727 GDELT-Artikel, 5 Märkte mit genug Abdeckung, 51 zu dünn, **0 blockierte Einstiege**. Kein marktspezifisches FinBERT; das Lexikon ist kein Ersatz.
 - **Paper-Forward-Test** (`forward_test.py`): vorab registriert am **2026-11-21T16:09:08Z**, 6 Monate, 30 Trades, **0/30** geschlossen. FIFO-P&L, Drawdown-Alarm, CUSUM. `promotion_allowed=false`. Siehe [FORWARD_TEST.md](FORWARD_TEST.md).
 
+### Nachtrag: Robustheit, Risk-Rotation und Ein-Klick-Gates
+
+- **PEAD-Placebo:** 500 Zufallseinstiege je Symbol/Kalenderjahr außerhalb der Ereignisfenster. Beobachtet +1,85 %, Placebo-Mittel +2,49 %, p **0,746**. Der Placebo ist besser; der Überschuss überlebt nicht.
+- **PEAD nicht überlappend:** je Symbol 211 Ereignisse, +0,83 % (175 Cluster: +0,73 %, P 0,746), kumuliert −26,18 %; global 38 Ereignisse, +1,44 %, P 0,667, kumuliert +13,56 %. Kein stabiler Effekt. `exploratory_candidate=true`, `candidate=false`.
+- **Risk-Managed Rotation** (`rotation_risk.py`, Bericht `rotation-risk.json`): vorab registriert am **2026-11-21T21:15:00Z**, Hash `9933214d…20af0`, kein Parameter-Sweep. 152 Perioden, Ø-Exposure 54,5 %, 3 Cash-Perioden. 20 bp +231,59 %, DD **28,1 %**, aber **−1.400,24 pp** gegen Gleichgewichtung; Holdout +15,13 %. **`passes=false`, `changes_failed_verdict=false`.**
+- **Deflated Sharpe** (`deflated_sharpe.py`): 106 Trials gezählt. Rotation Sharpe 2,98 gegen Null-Maximum 3,28 → **0,395**; PEAD 1,91 gegen 2,59 → **0,240**. Beide bleiben unter einer belastbaren Schwelle.
+- **Ein-Klick-Autopilot:** Der Übersichtsknopf startet jetzt `scope=everything`; der Zyklus enthält `research_gates` zwischen Validierung und Schwarm. `tools/research_gates.py` lief mit **56 Märkten, Kalibrierung aktiv, 0 Gate-Fehlern**.
+- **Datenretention:** `lifecycle.cleanup` behält 100 Autopilot-Zyklen, 2.000 History-Zeilen und 5 Backups; Logs werden rotiert. Kein unbegrenztes Anwachsen der Zyklusberichte.
+- **Vereinfachung:** Der Doppel-Import-Hack in `execution_reality.main` ist entfernt; `apply_to_execution(..., reality=...)` übergibt das laufende Modul. `carry.strategy_series` hat keinen ungenutzten Holdout-Parameter mehr.
+
 ### Neue Tests und Berichte
 
-- Neue Testdateien: `test_ecb_fx`, `test_survivorship`, `test_carry`, `test_cost_calibration`, `test_benchmark_reset`, `test_rotation_review`, `test_pairs_backtest`, `test_pead`, `test_meta_labeling_pooled`, `test_leadlag`, `test_news_gate`, `test_forward_test`. Suite: **560 Tests, 2 übersprungen, OK**.
+- Neue Testdateien: `test_ecb_fx`, `test_survivorship`, `test_carry`, `test_cost_calibration`, `test_benchmark_reset`, `test_rotation_review`, `test_rotation_risk`, `test_deflated_sharpe`, `test_pairs_backtest`, `test_pead`, `test_meta_labeling_pooled`, `test_leadlag`, `test_news_gate`, `test_forward_test`. Suite: **571 Tests, 2 übersprungen, OK**.
 - Neue Berichte: `execution-reality.json`, `rotation-review.json`, `benchmark-reset.json`, `pairs-review.json`, `carry-review.json`, `pead-review.json`, `meta-label-gate.json`, `meta-pooled.json`, `leadlag-scan.json`, `news-gate.json`, `universe-audit.json`, `cost-report.json`, `research-summary.json`.
 - **Weltbericht neu:** 56 Märkte, **0 FDR-qualifiziert, 0 Watchlist**, 5 FX-Kalenderauffälligkeiten; Rotation 111 Perioden **+1.590,68 %**, CAGR 36,40 %, DD 74,3 %. Drei Holdouts (EUR/CHF, Hang Seng, Siemens) **nicht bestanden**.
 
@@ -29,7 +39,8 @@
 
 - **Survivorship:** keine lizenzkonforme Delisting-Quelle; Register leer.
 - **Commodity-Carry:** keine Punkt-in-Zeit-Terminkurven; `insufficient_data`.
-- **PEAD:** Kandidat ohne unabhängige Vorab-Stichprobe; überlappende 60-Tage-Fenster, nur US-Großcaps.
+- **PEAD:** Placebo p 0,75 und nicht überlappende Fenster stützen keinen Vorteil; nur US-Großcaps, 8-K-Item als Proxy.
+- **Risk-Rotation:** Drawdown sinkt, aber der vorab registrierte Überschuss gegen Gleichgewichtung ist stark negativ; keine nachträgliche Rettung.
 - **Aktien-Spreads:** unkalibriert; nur Krypto ist gemessen.
 - **FX-Preisreihen:** 5 Lücken bleiben; ECB behebt die Umrechnung, nicht die Handelbarkeit.
 - **Forward-Test:** braucht Kalenderzeit; 0/30 Trades.
@@ -273,7 +284,7 @@ Danach im Handoff prüfen: je Job Status/Grund/Hash, `data/models/suite_ledger.j
 
 ### Nachtrag: breiter Lauf, vereinheitlichter Einstieg und ehrliche Kennzeichnung
 
-- **Ein Einstieg:** Der Knopf **Alles trainieren** in der Übersicht startet jetzt dieselbe Suite wie der Trainings-Tab (`scope=all_markets`, `max_markets=30`). Beide Wege nutzen `POST /api/training/suite`; der Autopilot-Zyklus ist nicht mehr der Standardknopf.
+- **Ein Einstieg (damaliger Stand):** Der Knopf **Alles trainieren** startete die Suite wie der Trainings-Tab (`scope=all_markets`, `max_markets=30`). **Aktuell** startet der Übersichtsknopf den Autopilot-Zyklus; der Training-Tab startet weiterhin die Suite. Siehe den oberen Abschnitt.
 - **Stoppen ist dauerhaft:** `stop_suite()` setzt ein Stopp-Flag, beendet den **gesamten Prozessbaum** (`taskkill /F /T`) und schreibt `status="stopped"` in `train_all_state.json`. Ein Testlauf startete, wurde nach 4,2 % gestoppt und hinterließ **0** `train_all_models`-/`strategy_lab`-Prozesse; API und Datei meldeten weiterhin `Gestoppt`. Auch ein Dienstende schreibt vor dem Beenden `stopped`.
 - **FinBERT-Metriken:** Die Kachel zeigt jetzt `time_split_accuracy`, `base_accuracy`, `majority_accuracy` und die Label-Aufteilung. Im breiten Lauf: **Holdout 55 %, Basis 55 %, Mehrheit 36 %, 36/11 Labels** — damit ist die frühere Anzeige „Holdout –“ beseitigt. `beats_baselines` bleibt false, weil die Basisgleichheit keine Verbesserung belegt.
 - **Qwen:** Der Status lautet bei fehlgeschlagener Abschlussprobe jetzt **`probe_failed`** mit dem Hinweis „Lokale Prompt-Adaption · Probe-Test ohne gültiges JSON“. Der Kalibrator erreichte 0,7143; die Ollama-Adaption bleibt eine Prompt-/Few-Shot-Anpassung, kein Gewichts-Fine-Tuning.
@@ -284,7 +295,7 @@ Danach im Handoff prüfen: je Job Status/Grund/Hash, `data/models/suite_ledger.j
 
 ## Automatisches Modelltraining und Gratis-Routen (20. November 2026)
 
-- **Alles trainieren** startet jetzt `POST /api/pipeline` mit `{"continuous":true}`. Der Dienst speichert den Zeitplan in seiner lokalen Job-Datenbank und wartet vor dem Start auf frische Börsenkurse. Der nächste erfolgreiche Zyklus beginnt frühestens am nächsten UTC-Tagesrand und frühestens 24 Stunden nach Beginn des vorherigen. Nach Fehlern wartet die Automatik sechs Stunden. **Training stoppen** beendet auch das Warten auf den nächsten Zyklus. `POST /api/pipeline` mit leerem Objekt bleibt ein einmaliger Lauf.
+- **Alles trainieren (damaliger Stand):** startete `POST /api/pipeline` mit `{"continuous":true}` und wartete vor dem Start auf frische Börsenkurse. Der aktuelle Autopilot-Zyklus nutzt `POST /api/autopilot`; die Wartelogik auf Live-Quotes bleibt für `scope=everything` erhalten.
 - Vollhistorie mit allen Modellen schließt das historische BTC/EUR-Orderbuch aus der öffentlichen Tardis-Monatsprobe ein. Ein geprüfter Bericht für denselben Probetag lässt sich wiederverwenden. Ein isolierter Lauf verarbeitete für den 1. November 2026 126.385 Quotes über 1.440 lückenlose Minuten. Das Modell verfehlte die Freigabekriterien. Der Folgelauf nutzte das geprüfte Modell erneut.
 - FinBERT sammelt Kursreaktionen unabhängig vom LightGBM-Live-Worker. Die erste gültige Beobachtung nach dem 30-Minuten-Horizont muss innerhalb von zwei Minuten liegen. Der chronologische Test verwirft Trainingslabels, die erst im Prüfzeitraum verfügbar werden. CPU-Fine-Tuning, erneutes Laden und Scoring wurden isoliert geprüft.
 - Automatische Anbieterbereitung verwendet gespeicherte Profile für nachweislich kostenlose Inferenz oder lokale Laufzeiten, darunter passende NVIDIA-Entwicklermodelle und die offiziellen Gratis-Router von OpenRouter und Kilo. Zugewiesene Rollen bleiben erhalten. HTTP 429/503 sperrt die betroffene API-Adresse vorübergehend über ihre Modellvarianten hinweg. Ein echter Review über NVIDIA NIM Lightning lieferte `KEEP_PAPER`. Die Provider bewerten abgeleitete Kennzahlen. Modellgewichte werden lokal trainiert.

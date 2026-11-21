@@ -81,7 +81,7 @@ def _period_growth(series, index_by_day, symbols, start_day, end_day):
     return growth
 
 
-def _metrics(returns):
+def _metrics(returns, period_days=DEFAULT_REBALANCE):
     if not returns:
         return None
     equity, peak, drawdown = 1.0, 1.0, 0.0
@@ -89,7 +89,7 @@ def _metrics(returns):
         equity *= 1 + value
         peak = max(peak, equity)
         drawdown = max(drawdown, 1 - equity / peak)
-    years = len(returns) * DEFAULT_REBALANCE / 252
+    years = len(returns) * period_days / 252
     cagr = (equity ** (1 / years) - 1) * 100 if years > 0 and equity > 0 else None
     return {"periods": len(returns), "total_pct": round((equity - 1) * 100, 4),
             "cagr_pct": round(cagr, 4) if cagr is not None else None,
@@ -254,7 +254,9 @@ def review(data, *, top=DEFAULT_TOP, lookback=DEFAULT_LOOKBACK,
                    "cost_bps": DEFAULT_COST_BPS, "capital_eur": capital,
                    "holdout_share": HOLDOUT_SHARE},
         "periods": base["policy"]["periods"], "years": base["policy"]["years"],
-        "base": base["policy"], "cost_ladder": ladder,
+        "base": base["policy"], "period_returns": [row["period_pct"] / 100
+                                                       for row in base["rows"]],
+        "cost_ladder": ladder,
         "selection": selection, "holdout": holdout,
         "turnover": base["turnover"], "capacity": base["capacity"],
         "universe": base["universe"],

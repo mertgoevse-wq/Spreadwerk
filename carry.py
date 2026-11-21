@@ -116,8 +116,7 @@ def _metrics(returns):
             "max_drawdown_pct": round(drawdown * 100, 4)}
 
 
-def strategy_series(target_bars, states, *, costs_bps=10.0, rebalance=5,
-                    holdout_share=HOLDOUT_SHARE):
+def strategy_series(target_bars, states, *, costs_bps=10.0, rebalance=5):
     """Daily long/cash returns; the signal is the *previous* day's state.
 
     A state computed at the close of day ``D`` can only earn the return after

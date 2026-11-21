@@ -1,6 +1,6 @@
 # Projektkarte (automatisch erzeugt)
 
-Stand: 2026-11-21T16:25:37+00:00 · 192 Module · 335 Import-Kanten · 44 API-Pfade · 82 Testdateien.
+Stand: 2026-11-21T19:52:15+00:00 · 197 Module · 350 Import-Kanten · 44 API-Pfade · 84 Testdateien.
 
 Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 
@@ -8,8 +8,8 @@ Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 
 | Datei | Zeilen | Klassen | zentrale Funktionen |
 |---|---:|---|---|
-| `app.py` | 1902 | Application, Server, Handler | numeric, ai_config, load_settings, open_running_dashboard, available_sample_day, _extract_message_text, _parse_agent_command, _finite_or_none |
-| `autopilot.py` | 901 | JobCancelled, Autopilot | _read_json, _report_fresh |
+| `app.py` | 1906 | Application, Server, Handler | numeric, ai_config, load_settings, open_running_dashboard, available_sample_day, _extract_message_text, _parse_agent_command, _finite_or_none |
+| `autopilot.py` | 927 | JobCancelled, Autopilot | _read_json, _report_fresh |
 | `desktop.py` | 230 | WindowHandler | is_running_spreadwerk, dashboard, window_profile, initial_window_size, show_window, keep_browser_session, main |
 | `model_services.py` | 1206 | ModelServices | ml_python |
 | `news_feed.py` | 311 | Feed, Headline, NewsScore, _PlainText | _plain_text, _published, _relevant_symbols, parse_feed, _checked_scores, read_news_scores, write_news_scores, market_sentiment |
@@ -33,6 +33,7 @@ Die JSON-Datei ist die maschinenlesbare Quelle: `docs/PROJECT_GRAPH.json`.
 - `docs/ML_LAB.md`
 - `docs/OPENCLAW.md`
 - `docs/ORDERBOOK_LAB.md`
+- `docs/PREREGISTRATION_ROTATION_RISK.md`
 - `docs/PROFITABILITY_PLAN.md`
 - `docs/PROJECT_GRAPH.md`
 - `docs/PROJEKTANALYSE_2026-11-19.md`

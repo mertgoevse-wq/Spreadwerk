@@ -26,6 +26,8 @@ PROTECTED_NAMES = frozenset({
 })
 MODEL_SUFFIXES = frozenset({".lightgbm.txt", ".pt", ".zip"})
 BACKUP_KEEP = 5
+AUTOPILOT_KEEP_CYCLES = 100
+AUTOPILOT_KEEP_HISTORY = 2000
 LOG_LIMIT = 2 * 1024 * 1024
 HASH_LIMIT = 8 * 1024 * 1024
 
@@ -151,7 +153,8 @@ class Lifecycle:
         except OSError:
             return None
 
-    def cleanup(self, *, staging_allowed=True):
+    def cleanup(self, *, staging_allowed=True, autopilot_keep=AUTOPILOT_KEEP_CYCLES,
+                history_keep=AUTOPILOT_KEEP_HISTORY):
         deleted, skipped, rotated = [], [], []
         freed = 0
         models = self.data_dir / "models"
@@ -196,6 +199,30 @@ class Lifecycle:
                 staging = {"skipped": "Staging-Lock ist belegt; laufender Job bleibt unangetastet."}
         else:
             staging = {"skipped": "Research aktiv; Staging bleibt unangetastet."}
+        cycles = self.data_dir / "autopilot" / "cycles"
+        if cycles.is_dir():
+            reports = sorted(cycles.glob("*.json"), key=lambda item: item.stat().st_mtime)
+            for path in reports[:-max(1, int(autopilot_keep))]:
+                try:
+                    size = path.stat().st_size
+                    path.unlink()
+                    deleted.append(path.relative_to(self.data_dir).as_posix())
+                    freed += size
+                except OSError:
+                    pass
+        history = self.data_dir / "autopilot" / "history.jsonl"
+        if history.is_file() and history.stat().st_size > 0:
+            try:
+                lines = history.read_text(encoding="utf-8", errors="replace").splitlines()
+                if len(lines) > max(1, int(history_keep)):
+                    kept = lines[-max(1, int(history_keep)):]
+                    pending = history.with_suffix(".tmp")
+                    pending.write_text("\n".join(kept) + "\n", encoding="utf-8")
+                    pending.replace(history)
+                    rotated.append({"path": history.relative_to(self.data_dir).as_posix(),
+                                    "kept_lines": len(kept)})
+            except OSError:
+                pass
         backup_dir = self.data_dir / "backups"
         if backup_dir.is_dir():
             for stem in ("paper", "qualification", "jobs"):

@@ -52,7 +52,8 @@ EVERYTHING_JOBS = (
     ("warmup", "train_core", "archive-staging", ("data",)),
     ("train", "train", "archive-staging", ("warmup",)),
     ("validate", "validate", None, ("train",)),
-    ("swarm", "swarm", "archive-staging", ("validate",)),
+    ("gates", "research_gates", None, ("validate",)),
+    ("swarm", "swarm", "archive-staging", ("gates",)),
     ("paper", "paper_evaluate", None, ("swarm",)),
     ("ai", "ai_review", None, ("paper",)),
     ("activate", "activate", None, ("ai",)),
@@ -157,7 +158,8 @@ class Autopilot:
         if thread is not None:
             thread.join(timeout=8)
 
-    def enable(self, *, scope="core", all_models=False, continuous=True):
+    def enable(self, *, scope="core", all_models=False, continuous=True,
+               wait_for_quotes=True):
         if scope not in SCOPES:
             raise ValueError("Unbekannter Trainingsumfang.")
         with self.enable_lock:
@@ -173,6 +175,7 @@ class Autopilot:
             self.queue.set_meta("continuous", bool(continuous))
             self.queue.set_meta("scope", scope)
             self.queue.set_meta("all_models", bool(all_models))
+            self.queue.set_meta("wait_for_quotes", bool(wait_for_quotes))
             self.queue.set_paused(False)
             if not active:
                 self.start_cycle(scope=scope, all_models=all_models, continuous=continuous)
@@ -282,7 +285,9 @@ class Autopilot:
                 continue
             if self._recurring_full(cycle):
                 jobs = self.queue.jobs(cycle_id=cycle["id"], limit=200)
-                if jobs and all(job["started_at"] is None for job in jobs) and not self._market_data_ready():
+                wait_for_quotes = bool(self.queue.get_meta("wait_for_quotes", True))
+                if (jobs and all(job["started_at"] is None for job in jobs)
+                        and wait_for_quotes and not self._market_data_ready()):
                     self.stop_event.wait(5)
                     continue
             job = self.queue.claim()
@@ -321,7 +326,8 @@ class Autopilot:
             if (time() >= self._full_due_at(cycle, jobs, state)
                     and self._research_state().get("status") != "running"
                     and (self._models().get("history") or {}).get("status") != "running"
-                    and self._market_data_ready()):
+                    and (not bool(self.queue.get_meta("wait_for_quotes", True))
+                         or self._market_data_ready())):
                 self.start_cycle(scope="everything", all_models=True, continuous=True)
 
     def _run_swarm_if_idle(self):
@@ -373,6 +379,7 @@ class Autopilot:
             "train": self._train,
             "train_core": self._train,
             "validate": self._validate,
+            "research_gates": self._research_gates,
             "swarm": self._swarm,
             "paper_evaluate": self._paper,
             "ai_review": self._ai_review,
@@ -597,6 +604,23 @@ class Autopilot:
         }
         self._progress(job, 100, "Walk-Forward validiert.")
         return result
+
+    def _research_gates(self, job):
+        """Run the local twelve-gate review on the same historical dataset."""
+        self._progress(job, 2, "Research-Gates werden geprüft.")
+        from tools.research_gates import run
+
+        result = run(self.data_dir, write=True)
+        self._check_cancel(job)
+        summary = result.get("summary") or {}
+        gates = summary.get("gates") or {}
+        self._progress(job, 100, "Research-Gates abgeschlossen.")
+        return {"status": result.get("status"), "gates": result.get("gates"),
+                "errors": result.get("errors"), "report": result.get("report"),
+                "rotation_passes": gates.get("rotation_passes"),
+                "rotation_risk_passes": gates.get("rotation_risk_passes"),
+                "pead_survives": gates.get("pead_survives"),
+                "world_qualified": gates.get("world_qualified")}
 
     def _swarm(self, job):
         self._progress(job, 2, "Strategie-Schwarm wird eingeplant.")
@@ -868,11 +892,13 @@ class Autopilot:
         waiting_for_data = False
         next_cycle_at = None
         if cycle and payload["enabled"] and not payload["paused"] and self._recurring_full(cycle):
+            wait_for_quotes = bool(self.queue.get_meta("wait_for_quotes", True))
             if total and total == done:
                 next_cycle_at = self._full_due_at(cycle, cycle_jobs, payload["state"])
-                waiting_for_data = now >= next_cycle_at and not self._market_data_ready()
+                waiting_for_data = (wait_for_quotes and now >= next_cycle_at
+                                    and not self._market_data_ready())
             elif cycle_jobs and all(job["started_at"] is None for job in cycle_jobs):
-                waiting_for_data = not self._market_data_ready()
+                waiting_for_data = wait_for_quotes and not self._market_data_ready()
         finished = payload["state"] == "READY" and not payload["continuous"]
         result = {
             "enabled": payload["enabled"] and not finished,

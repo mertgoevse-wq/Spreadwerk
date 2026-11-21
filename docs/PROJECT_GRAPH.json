@@ -1,12 +1,12 @@
 {
- "generated_at": "2026-11-21T16:25:37+00:00",
+ "generated_at": "2026-11-21T19:52:15+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 192,
-  "imports": 335,
+  "modules": 197,
+  "imports": 350,
   "endpoints": 44,
-  "tests": 82,
-  "docs": 25
+  "tests": 84,
+  "docs": 26
  },
  "nodes": [
   {
@@ -33,7 +33,7 @@
   {
    "id": "app.py",
    "kind": "module",
-   "lines": 1902,
+   "lines": 1906,
    "functions": [
     "numeric",
     "ai_config",
@@ -146,7 +146,7 @@
   {
    "id": "autopilot.py",
    "kind": "module",
-   "lines": 901,
+   "lines": 927,
    "functions": [
     "_read_json",
     "_report_fresh"
@@ -303,7 +303,7 @@
   {
    "id": "carry.py",
    "kind": "module",
-   "lines": 268,
+   "lines": 267,
    "functions": [
     "annualized_roll",
     "curve_roll",
@@ -376,7 +376,7 @@
   {
    "id": "cost_calibration.py",
    "kind": "module",
-   "lines": 225,
+   "lines": 230,
    "functions": [
     "_positive",
     "half_spread_bps",
@@ -404,6 +404,24 @@
     "time",
     "urllib.parse",
     "urllib.request"
+   ]
+  },
+  {
+   "id": "deflated_sharpe.py",
+   "kind": "module",
+   "lines": 88,
+   "functions": [
+    "_clean",
+    "sharpe_ratio",
+    "expected_max_sharpe",
+    "_moments",
+    "deflated_sharpe"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "math",
+    "statistics"
    ]
   },
   {
@@ -473,7 +491,7 @@
   {
    "id": "execution_reality.py",
    "kind": "module",
-   "lines": 315,
+   "lines": 312,
    "functions": [
     "use_spread_model",
     "reset_spread_model",
@@ -682,7 +700,7 @@
   {
    "id": "lifecycle.py",
    "kind": "module",
-   "lines": 285,
+   "lines": 312,
    "functions": [
     "_now_iso",
     "_sha256",
@@ -1528,7 +1546,7 @@
   {
    "id": "pead.py",
    "kind": "module",
-   "lines": 403,
+   "lines": 545,
    "functions": [
     "_ssl_context",
     "_get_json",
@@ -1540,9 +1558,15 @@
     "_stamp",
     "_position",
     "_market_map",
+    "_day",
+    "_excess_at",
     "_abnormal",
     "event_returns",
     "_metrics",
+    "_pooled",
+    "non_overlapping_rows",
+    "global_non_overlapping_rows",
+    "placebo_test",
     "drift_profile",
     "evaluate",
     "review",
@@ -1554,12 +1578,12 @@
    "imports": [
     "__future__",
     "json",
-    "math",
     "ssl",
     "bisect",
-    "datetime",
     "collections",
+    "datetime",
     "pathlib",
+    "random",
     "statistics",
     "probability",
     "time",
@@ -1861,7 +1885,7 @@
   {
    "id": "rotation_review.py",
    "kind": "module",
-   "lines": 314,
+   "lines": 316,
    "functions": [
     "_price_index",
     "_adv",
@@ -1881,6 +1905,28 @@
     "datetime",
     "statistics",
     "probability"
+   ]
+  },
+  {
+   "id": "rotation_risk.py",
+   "kind": "module",
+   "lines": 288,
+   "functions": [
+    "_basket_vol",
+    "risk_path",
+    "review",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "hashlib",
+    "json",
+    "datetime",
+    "math",
+    "pathlib",
+    "statistics",
+    "rotation_review"
    ]
   },
   {
@@ -2197,7 +2243,7 @@
   {
    "id": "tests/test_api_autopilot.py",
    "kind": "module",
-   "lines": 440,
+   "lines": 442,
    "functions": [],
    "classes": [
     "AutopilotApiTests"
@@ -2523,6 +2569,22 @@
    ]
   },
   {
+   "id": "tests/test_deflated_sharpe.py",
+   "kind": "module",
+   "lines": 35,
+   "functions": [
+    "returns"
+   ],
+   "classes": [
+    "DeflatedSharpeTests"
+   ],
+   "imports": [
+    "__future__",
+    "unittest",
+    "deflated_sharpe"
+   ]
+  },
+  {
    "id": "tests/test_desktop_icon.py",
    "kind": "module",
    "lines": 28,
@@ -2781,7 +2843,7 @@
   {
    "id": "tests/test_lifecycle.py",
    "kind": "module",
-   "lines": 74,
+   "lines": 90,
    "functions": [],
    "classes": [
     "LifecycleTests"
@@ -3306,7 +3368,7 @@
   {
    "id": "tests/test_pead.py",
    "kind": "module",
-   "lines": 100,
+   "lines": 147,
    "functions": [
     "bars",
     "iso"
@@ -3314,6 +3376,7 @@
    "classes": [
     "EdgarParsingTests",
     "EventReturnTests",
+    "RobustnessTests",
     "EvaluationTests"
    ],
    "imports": [
@@ -3525,6 +3588,21 @@
     "datetime",
     "model_features",
     "rotation_review"
+   ]
+  },
+  {
+   "id": "tests/test_rotation_risk.py",
+   "kind": "module",
+   "lines": 39,
+   "functions": [],
+   "classes": [
+    "RiskPathTests"
+   ],
+   "imports": [
+    "__future__",
+    "unittest",
+    "rotation_risk",
+    "tests.test_rotation_review"
    ]
   },
   {
@@ -3969,7 +4047,7 @@
   {
    "id": "tools/full_review.py",
    "kind": "module",
-   "lines": 100,
+   "lines": 125,
    "functions": [
     "_load",
     "summarize",
@@ -3982,7 +4060,8 @@
     "json",
     "sys",
     "datetime",
-    "pathlib"
+    "pathlib",
+    "deflated_sharpe"
    ]
   },
   {
@@ -4269,6 +4348,37 @@
     "pathlib",
     "statistics",
     "probability"
+   ]
+  },
+  {
+   "id": "tools/research_gates.py",
+   "kind": "module",
+   "lines": 140,
+   "functions": [
+    "_write",
+    "run",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "pathlib",
+    "carry",
+    "cost_calibration",
+    "execution_reality",
+    "global_markets",
+    "leadlag",
+    "news_gate",
+    "pairs_backtest",
+    "pead",
+    "rotation_review",
+    "rotation_risk",
+    "survivorship",
+    "tools.full_review",
+    "tools.global_backtest"
    ]
   },
   {
@@ -5095,6 +5205,11 @@
    "kind": "import"
   },
   {
+   "from": "rotation_risk",
+   "to": "rotation_review",
+   "kind": "import"
+  },
+  {
    "from": "router",
    "to": "providers",
    "kind": "import"
@@ -5312,6 +5427,11 @@
   {
    "from": "tests/test_cost_calibration",
    "to": "cost_calibration",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_deflated_sharpe",
+   "to": "deflated_sharpe",
    "kind": "import"
   },
   {
@@ -5800,6 +5920,11 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_rotation_risk",
+   "to": "rotation_risk",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_router",
    "to": "providers",
    "kind": "import"
@@ -5990,6 +6115,11 @@
    "kind": "import"
   },
   {
+   "from": "tools/full_review",
+   "to": "deflated_sharpe",
+   "kind": "import"
+  },
+  {
    "from": "tools/global_backtest",
    "to": "execution_reality",
    "kind": "import"
@@ -6092,6 +6222,61 @@
   {
    "from": "tools/regime_overlay",
    "to": "probability",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "carry",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "cost_calibration",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "execution_reality",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "global_markets",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "leadlag",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "news_gate",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "pairs_backtest",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "pead",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "rotation_review",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "rotation_risk",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "survivorship",
    "kind": "import"
   },
   {
@@ -6281,6 +6466,7 @@
   "tests/test_champions.py",
   "tests/test_coinbase_history.py",
   "tests/test_cost_calibration.py",
+  "tests/test_deflated_sharpe.py",
   "tests/test_desktop_icon.py",
   "tests/test_ecb_fx.py",
   "tests/test_ensemble_benchmark_tool.py",
@@ -6331,6 +6517,7 @@
   "tests/test_research.py",
   "tests/test_respan_bridge.py",
   "tests/test_rotation_review.py",
+  "tests/test_rotation_risk.py",
   "tests/test_router.py",
   "tests/test_session_leadlag.py",
   "tests/test_strategies.py",
@@ -6357,6 +6544,7 @@
   "docs/ML_LAB.md",
   "docs/OPENCLAW.md",
   "docs/ORDERBOOK_LAB.md",
+  "docs/PREREGISTRATION_ROTATION_RISK.md",
   "docs/PROFITABILITY_PLAN.md",
   "docs/PROJECT_GRAPH.md",
   "docs/PROJEKTANALYSE_2026-11-19.md",
@@ -6410,6 +6598,7 @@
    "SWARM_LAB.md"
   ],
   "docs/ORDERBOOK_LAB.md": [],
+  "docs/PREREGISTRATION_ROTATION_RISK.md": [],
   "docs/PROFITABILITY_PLAN.md": [
    "../.agents/skills/README.md"
   ],
@@ -6418,6 +6607,7 @@
   "docs/RESEARCH_2026-11-21.md": [
    "FORWARD_TEST.md",
    "FX_DATA.md",
+   "PREREGISTRATION_ROTATION_RISK.md",
    "UNIVERSE.md"
   ],
   "docs/ROADMAP.md": [

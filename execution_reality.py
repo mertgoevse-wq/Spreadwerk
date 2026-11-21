@@ -277,11 +277,7 @@ def main():
     data = world.dataset(min_bars=args.min_bars)
     from ecb_fx import load_ecb
     from cost_calibration import apply_to_execution
-    calibration = apply_to_execution(args.data_dir)
-    if calibration.get("active"):
-        # When this file runs as __main__, apply_to_execution's import creates a
-        # second module object; activate the model on this instance as well.
-        use_spread_model(calibration["spreads_bps"], calibration["source"])
+    calibration = apply_to_execution(args.data_dir, reality=sys.modules[__name__])
     ecb = load_ecb(args.data_dir)
     if not args.offline:
         ecb.refresh()

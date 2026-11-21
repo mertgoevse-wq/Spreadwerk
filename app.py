@@ -952,9 +952,13 @@ class Application:
                 scope = data.get("scope", "core")
                 all_models = data.get("all_models", False)
                 continuous = data.get("continuous", True)
-                if scope not in _AUTOPILOT_SCOPES or type(all_models) is not bool or type(continuous) is not bool:
+                wait_for_quotes = data.get("wait_for_quotes", True)
+                if (scope not in _AUTOPILOT_SCOPES or type(all_models) is not bool
+                        or type(continuous) is not bool or type(wait_for_quotes) is not bool):
                     return 400, {"message": "Ungültige Trainingsparameter."}
-                result = self.autopilot.enable(scope=scope, all_models=all_models, continuous=continuous)
+                result = self.autopilot.enable(scope=scope, all_models=all_models,
+                                               continuous=continuous,
+                                               wait_for_quotes=wait_for_quotes)
             elif action == "stop":
                 result = self.autopilot.disable()
             elif action == "pause":

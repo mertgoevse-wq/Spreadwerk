@@ -183,7 +183,7 @@ class AutopilotTests(TestCase):
         self.assertFalse(snapshot["enabled"])
         jobs = self.autopilot.queue.jobs(cycle_id=cycle_id, limit=50)
         order = [job["kind"] for job in sorted(jobs, key=lambda job: job["created_at"])]
-        self.assertEqual(order, ["data_check", "train_core", "train", "validate", "swarm",
+        self.assertEqual(order, ["data_check", "train_core", "train", "validate", "research_gates", "swarm",
                                  "paper_evaluate", "ai_review", "activate", "cleanup",
                                  "archive_tail", "report"])
         self.assertEqual(self.app.started_scopes, [("core", True), ("full_history", True)])

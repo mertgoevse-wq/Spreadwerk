@@ -1353,12 +1353,17 @@ byId("paper-close-stables")?.addEventListener("click", () => {
 });
 byId("autopilot-button").addEventListener("click", () => {
     const suite = state?.strategy?.suite || state?.suite || {};
+    if (state?.autopilot?.enabled) {
+        act("/api/autopilot", { action: "stop" }, "Autopilot gestoppt.");
+        return;
+    }
     if (suite.status === "running") {
         act("/api/training/suite", { action: "stop" }, "Trainings-Suite gestoppt.");
         return;
     }
-    act("/api/training/suite", { action: "start", scope: "all_markets", max_markets: 30 },
-        "Trainings-Suite über 30 Märkte gestartet.");
+    act("/api/autopilot", { action: "start", scope: "everything", all_models: true,
+        continuous: true, wait_for_quotes: false },
+        "Autopilot startet Training, Gates und Papiermodus.");
 });
 byId("swarm-run")?.addEventListener("click", () => {
     const stopping = ["QUEUED", "RUNNING"].includes(state?.swarm?.status);

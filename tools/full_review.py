@@ -11,9 +11,12 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from deflated_sharpe import deflated_sharpe
+
 REPORTS = {
     "execution": "execution-reality.json",
     "rotation": "rotation-review.json",
+    "rotation_risk": "rotation-risk.json",
     "benchmark": "benchmark-reset.json",
     "pairs": "pairs-review.json",
     "carry": "carry-review.json",
@@ -39,6 +42,7 @@ def _load(directory, name):
 def summarize(directory):
     loaded = {key: _load(directory, name) for key, name in REPORTS.items()}
     rotation = loaded.get("rotation") or {}
+    rotation_risk = loaded.get("rotation_risk") or {}
     benchmark = loaded.get("benchmark") or {}
     pairs = loaded.get("pairs") or {}
     carry = loaded.get("carry") or {}
@@ -47,18 +51,37 @@ def summarize(directory):
     news = loaded.get("news") or {}
     world = loaded.get("world") or {}
     universe = loaded.get("universe") or {}
+    rotation_series = (rotation.get("period_returns")
+                       or [row.get("period_pct", 0) / 100
+                           for row in rotation.get("rows") or ()
+                           if isinstance(row, dict) and row.get("period_pct") is not None])
+    pead_series = [value for row in (pead.get("rows") or ()) if isinstance(row, dict)
+                   for value in (row.get("excess_series") or ())]
+    trials = (12 + int(pead.get("tests") or 0) + int(pairs.get("tests") or 0)
+              + int(leadlag.get("tests") or 0))
+    rotation_deflated = deflated_sharpe(rotation_series, trials) if rotation_series else None
+    pead_deflated = deflated_sharpe(pead_series, trials) if pead_series else None
     return {
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "mode": "PAPER_ONLY",
         "gates": {
             "rotation_passes": (rotation.get("verdict") or {}).get("passes"),
             "rotation_holdout_pct": (rotation.get("holdout") or {}).get("total_pct"),
+            "rotation_risk_passes": (rotation_risk.get("verdict") or {}).get("passes"),
+            "rotation_risk_changes_verdict": rotation_risk.get("changes_failed_verdict"),
+            "rotation_risk_drawdown_pct": (rotation_risk.get("base") or {}).get("max_drawdown_pct"),
+            "rotation_deflated_probability": (rotation_deflated or {}).get("deflated_probability"),
             "benchmark_passes": (benchmark.get("verdict") or {}).get("passes"),
             "pairs_passed": len(pairs.get("passed") or ()),
             "carry_vix_status": (carry.get("vix") or {}).get("status"),
             "commodity_curves": (carry.get("commodity") or {}).get("status"),
             "pead_candidate": (pead.get("pooled") or {}).get("candidate"),
+            "pead_exploratory_candidate": (pead.get("pooled") or {}).get("exploratory_candidate"),
             "pead_holdout_positive": len(pead.get("holdout_positive") or ()),
+            "pead_placebo_p": ((pead.get("robustness") or {}).get("placebo") or {}).get("p_value"),
+            "pead_non_overlap_mean": (((pead.get("robustness") or {}).get("non_overlapping") or {}).get("excess") or {}).get("mean_pct"),
+            "pead_survives": (pead.get("robustness") or {}).get("survives"),
+            "pead_deflated_probability": (pead_deflated or {}).get("deflated_probability"),
             "meta_gate_improved": (loaded.get("meta_gate") or {}).get("improved"),
             "meta_pooled_improved": len((loaded.get("meta_pooled") or {}).get("improved") or ()),
             "leadlag_passed": len(leadlag.get("passed") or ()),
@@ -70,6 +93,8 @@ def summarize(directory):
             "survivorship_complete": universe.get("survivorship_complete"),
             "delisted_registered": universe.get("delisted_registered"),
         },
+        "multiple_testing": {"trials_counted": trials,
+                             "rotation": rotation_deflated, "pead": pead_deflated},
         "missing_reports": [key for key, value in loaded.items() if value is None],
         "promotion_allowed": False,
         "note": ("Alle Tore sind Prüfungen. Kein einzelnes positives Ergebnis "

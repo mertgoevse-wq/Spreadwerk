@@ -93,7 +93,8 @@ class AutopilotApiTests(unittest.TestCase):
             status, _, raw = self._request("POST", "/api/pipeline", {})
         self.assertEqual(status, 202, raw)
         self.assertTrue(json.loads(raw)["ok"])
-        enable.assert_called_once_with(scope="everything", all_models=True, continuous=False)
+        enable.assert_called_once_with(scope="everything", all_models=True, continuous=False,
+                                       wait_for_quotes=True)
         rejected, _, _ = self._request("POST", "/api/pipeline", {"scope": "core"})
         self.assertEqual(rejected, 400)
 
@@ -102,7 +103,8 @@ class AutopilotApiTests(unittest.TestCase):
                           return_value={"enabled": True}) as enable:
             status, _, raw = self._request("POST", "/api/pipeline", {"continuous": True})
         self.assertEqual(status, 202, raw)
-        enable.assert_called_once_with(scope="everything", all_models=True, continuous=True)
+        enable.assert_called_once_with(scope="everything", all_models=True, continuous=True,
+                                       wait_for_quotes=True)
         rejected, _, _ = self._request("POST", "/api/pipeline", {"continuous": "true"})
         self.assertEqual(rejected, 400)
 

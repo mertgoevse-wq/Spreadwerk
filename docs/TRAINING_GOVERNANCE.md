@@ -1,14 +1,20 @@
 # Training, Statuswahrheit und Nachtraining
 
-Stand 20. November 2026. Der Modus bleibt `PAPER_ONLY`. Kein Trainingslauf und
+Stand 21. November 2026. Der Modus bleibt `PAPER_ONLY`. Kein Trainingslauf und
 kein Nachtraining kann eine Order auslösen oder eine Risikoregel ändern.
 
-## 1. Der eine Einstieg
+## 1. Zwei Einstiege, ein Trainer
 
-Es gibt **einen** Trainingsknopf. Beide Wege — Übersicht „Alles trainieren“ und
-Training-Tab „Alle Modelle trainieren“ — rufen `POST /api/training/suite` auf.
-Der Dienst startet `tools/train_all_models.py` als Kindprozess. Ein zweiter
-Orchestrator existiert nicht.
+Der Übersichtsknopf „Alles trainieren“ startet jetzt den **Autopilot-Zyklus**
+(`POST /api/autopilot`, `scope=everything`, `all_models=true`,
+`wait_for_quotes=false`) mit Datenprüfung, Warmup, Volltraining, Validierung,
+Research-Gates, Schwarm, Papiermodus, KI-Review, Aktivierung, Bereinigung und
+Archiv-Tail. Der Knopf startet damit auch bei geschlossener Börse auf
+Historien; die fortlaufenden Zyklen nutzen frische Quotes, sobald sie da sind.
+Der Training-Tab startet weiterhin direkt `POST /api/training/suite`.
+
+Beide Wege nutzen denselben Kindprozess `tools/train_all_models.py`; der
+Autopilot orchestriert nur den größeren Zyklus und ersetzt den Trainer nicht.
 
 Reihenfolge (Abhängigkeiten): FinBERT → LightGBM/LSTM/PPO → Orderbuch → Qwen →
 KI-Trainer-Review.

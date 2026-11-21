@@ -196,9 +196,14 @@ def load_calibration(data_dir):
             "age_seconds": max(0.0, datetime.now(UTC).timestamp() - mtime)}
 
 
-def apply_to_execution(data_dir):
-    """Activate a saved calibration in :mod:`execution_reality`."""
-    import execution_reality as reality
+def apply_to_execution(data_dir, *, reality=None):
+    """Activate a saved calibration in :mod:`execution_reality`.
+
+    ``reality`` lets a ``__main__`` caller pass its own module object instead
+    of importing a second copy of the same file.
+    """
+    if reality is None:
+        import execution_reality as reality
 
     calibration = load_calibration(data_dir)
     if calibration is None:

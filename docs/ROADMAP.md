@@ -1,6 +1,7 @@
 # Spreadwerk · Roadmap-Stand 21. November 2026
 
-Alle zwölf Prüfungen sind implementiert und auf echten Daten gemessen.
+Alle zwölf Prüfungen plus der Robustheits-Nachtrag sind implementiert und auf
+echten Daten gemessen.
 „Fertig“ heißt: Code, Test und Bericht liegen vor – **nicht**, dass ein
 Handelsvorteil bewiesen ist. Der vollständige Bericht steht in
 [RESEARCH_2026-11-21.md](RESEARCH_2026-11-21.md).
@@ -10,7 +11,7 @@ Handelsvorteil bewiesen ist. Der vollständige Bericht steht in
 | 1 | Cross-Sectional-Rotation hart | **Nicht bestanden** | `rotation_review.py`: 152 Perioden, 9,109 Jahre. 10 bp +1.640,27 %, DD 74,2 %; 20 bp **−28,81 pp** gegen Gleichgewichtung; Holdout +6,95 %; Kapazität 629.563 € (nur Aktien/Krypto). Futures/Indizes wegen unbekanntem Kontraktmultiplikator ausgeschlossen. |
 | 2 | Survivorship-freies Universum | **Blockiert** | `survivorship.py` und `tools/universe_audit.py` sind fertig. Yahoo liefert delistete Ticker nicht (404), Stooq verlangt JavaScript. Register: 0 Titel, `survivorship_complete=false`. Siehe [UNIVERSE.md](UNIVERSE.md). |
 | 3 | Commodity-Carry/Term-Structure | **Kern gebaut, Quelle fehlt** | `carry.py`: Roll-Rendite, Curve-State, Kosten, Holdout. Keine Rohstoff-Terminkurven unter `data/global/curves.json` → `insufficient_data`. VIX-Terminstruktur als freie echte Kurve, Signal strikt vom Vortag: +17,07 % gegen Passiv +214,37 %, Holdout −0,47 %. Die frühere gleichtägige Variante war ein Lookahead und ist entfernt. |
-| 4 | Post-Earnings-Announcement-Drift | **Kandidat, nicht frei** | `pead.py`: SEC 8-K Item 2.02, 19 US-Titel, Einstieg nächster Open, 60 Bars, 20 bp. Gepoolt 198 Tagescluster, +2,05 % Überschuss, P 0,969 (Block 10: 0,947), 9/15 positiver Holdout, 0 Einzelmarkt-FDR. `promotion_allowed=false`. |
+| 4 | Post-Earnings-Announcement-Drift | **Nicht robust** | `pead.py`: SEC 8-K Item 2.02, 19 US-Titel, 60 Bars, 20 bp. Gepoolt 198 Tagescluster, +2,05 %, P 0,969. Placebo (500 Zufallseinstiege) p **0,746** und besser als das Ereignis; je Symbol nicht überlappend +0,83 %, global +1,44 %. `candidate=false`, `exploratory_candidate=true`, `promotion_allowed=false`. |
 | 5 | Kosten-/Ausführungsmodell | **Teilweise kalibriert** | `cost_calibration.py`: Binance-EUR-Buch, 3×8 Snapshot, medianer Krypto-Halbs-Spread **2,68 bp** statt 10 bp. Aktien/Indizes/Rohstoffe/Devisen bleiben statisch. Impact bleibt Modell. |
 | 6 | Benchmark-/Horizont-Reset | **Nicht bestanden** | `benchmark_reset.py`: 84 Monate, Beta 0,341. Passiv +221,58 %, same-beta +51,88 %, vol-matched +62,61 %, Policy +14,31 %. Alle drei Exzesse negativ; 1-Jahres-Fenster negativ. |
 | 7 | Pairs/Relative Value | **Nicht bestanden** | `pairs_backtest.py`: 46 Kandidaten, 32 mit Trades, 0 bestanden. Bestes: HG/PL +14,92 % mit 4 Trades, q 1,00. Mindestens 8 Trades und FDR verhindern Scheinsieger. |
@@ -19,6 +20,8 @@ Handelsvorteil bewiesen ist. Der vollständige Bericht steht in
 | 10 | Intraday/Lead-Lag | **Nicht bestanden** | `leadlag.py`: 38 Tests über Lag 0/1, Gap und Intraday, 60/40-Split, Kosten je Wechsel, BH. 0 bestanden; beste Intraday-Trefferquote 52,8 %, netto −5,2 bp. |
 | 11 | News/FinBERT pro Markt | **Wirkungslos** | `news_gate.py`: 727 GDELT-Artikel, 5 Märkte mit genug Abdeckung, 51 zu dünn, 0 blockierte Einstiege. Kein marktspezifisches FinBERT; Lexikon ist ausdrücklich kein Ersatz. |
 | 12 | 6–12-Monats-Paper-Forward | **Läuft** | `forward_test.py`: registriert am 2026-11-21T16:09:08Z, 6 Monate, 30 Trades, 0/30 geschlossen. FIFO-P&L, Drawdown-Alarm, CUSUM. `promotion_allowed=false`. Siehe [FORWARD_TEST.md](FORWARD_TEST.md). |
+| 13 | Risk-Managed Rotation | **Nicht bestanden** | `rotation_risk.py`: vorab registriert, 15 % Vol-Ziel, 15 % DD-Stopp, 2 Perioden Cooldown. 20 bp +231,59 %, DD 28,1 %, aber −1.400,24 pp gegen Gleichgewichtung; Holdout +15,13 %. `changes_failed_verdict=false`. |
+| 14 | Deflated Sharpe / Trial-Zähler | **Diagnose** | 106 Trials: Rotation 0,395, PEAD 0,240. Kein Kandidat über der belastbaren Schwelle. |
 
 ## Prüfkette
 
@@ -35,11 +38,24 @@ Handelsvorteil bewiesen ist. Der vollständige Bericht steht in
 
 ## Nächste belastbare Schritte
 
-- **PEAD unabhängig prüfen:** eine vorab registrierte Stichprobe außerhalb der
-  bisherigen 19 Großcaps, z. B. neue Filing-Jahre oder ein lizenziertes
-  Mid-/Small-Cap-Universum. Erst dann ist der Kandidat mehr als eine Hypothese.
-- **Survivorship beschaffen:** eine lizenzierte Delisting-Quelle; ohne sie
-  bleibt Schritt 2 offen.
-- **Rohstoff-Curves beschaffen:** eine Punkt-in-Zeit-Terminkurve; ohne sie
-  bleibt Commodity-Carry `insufficient_data`.
-- **Weiterhin kein Echtgeld:** `PAPER_ONLY`, 5-Gate-Schleuse zu, kein Push.
+**Bereits umgesetzt:** Placebo-/Nichtüberlappungs-Gate, vorab registrierte
+Risk-Managed Rotation, Deflated Sharpe, Ein-Klick-Gates und Datenretention.
+
+**Rangfolge für den nächsten Nutzen:**
+
+1. **Borrow-/Short-Carry für Pairs** (neu): Die kurze Seite ist nicht kostenlos;
+   ein Titel- und Haltedauer-Modell kann Kandidaten zu Recht aussortieren.
+2. **PEAD unabhängig prüfen:** neue Filing-Jahre oder lizenziertes Mid-/Small-
+   Cap-Universum; der bisherige Kandidat ist nach dem Placebo zurückgenommen.
+3. **Survivorship beschaffen:** lizenzierte Delisting-Quelle; ohne sie bleibt
+   Schritt 2 offen.
+4. **Rohstoff-Curves beschaffen:** Punkt-in-Zeit-Terminkurve; ohne sie bleibt
+   Commodity-Carry `insufficient_data`.
+5. **Auktions-/Overnight-Reversal** (neu): anderer, weniger überlaufener
+   Horizont; braucht Open/Close- und Auktionsdaten je Venue.
+6. **Options-implied Skew / Volatility Risk Premium** (neu): vorwärtsgerichtete
+   Risikoprämie; freie, lizenzklare Optionsketten fehlen.
+7. **Earnings-Call-Ton/Guide** (neu): PEAD nur um die Überraschung zu bauen ist
+   zu dünn; Transkripte sind teuer und punkt-in-Zeit schwierig.
+
+**Weiterhin kein Echtgeld:** `PAPER_ONLY`, 5-Gate-Schleuse zu, kein Push.
