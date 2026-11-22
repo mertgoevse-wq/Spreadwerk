@@ -130,3 +130,7 @@ Nach größeren Änderungen `python tools/project_graph.py` ausführen und die P
       Maker-Fills; die neue Stichprobe ersetzt keine Handelshistorie.
 - [ ] **Paper-Fill-Audit:** PaperLive-Trades gegen das konservative Queue-Modell
       prüfen, sobald genug Trades und Paar-Snapshots im selben Fenster liegen.
+- [ ] **Tageskerzen-Cache für die Vollhistorie:** `training_market()` lädt jeden
+      der 1050 Märkte bei jedem `everything`-Lauf neu, weil die Staging-Daten
+      nach dem Cleanup fehlen. Ein begrenzter, punkt-in-Zeit-fähiger Cache würde
+      den 14–15-Stunden-Lauf reproduzierbar und deutlich kürzer machen.

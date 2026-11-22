@@ -140,20 +140,38 @@ genug Paper-Trades und Paar-Snapshots im selben Zeitfenster liegen.
 - **Zyklus:** `75e14ce8533a47689259473450597883`
 - **Umfang:** `scope=everything`, `all_models=true`, `continuous=true`,
   `wait_for_quotes=true`
-- **Status beim Schreiben:** `RUNNING`, Job 1/12 (`train_core`, LightGBM),
-  danach Training, Validierung, Research-Gates, Schwarm, Papier/Gates,
-  KI-Review, Aktivierung, Cleanup, Archiv und Bericht.
+- **Status beim Schreiben:** `RUNNING`, 2/12 Jobs erledigt (`data_check`,
+  `train_core`), Job 3 (`train`, Full History) bei 12,3 % und 30/1050 Märkten
+  (16:37 UTC). Danach folgen Validierung, Research-Gates, Schwarm,
+  Papier/Gates, KI-Review, Aktivierung, Cleanup, Archiv und Bericht.
 - **Promotion:** 0. Der Lauf darf Berichte und Papierstatus erzeugen, aber
   keine Orderfreigabe.
+
+**Review-Fund während des Laufs:** `strategy_lab.training_market()` ruft für
+jeden Markt `archive_training.training_market()` und damit `fetch_market()` auf;
+es gibt keinen langlebigen Tageskerzen-Cache für die Vollhistorie. Die
+Archiv-Staging-Daten werden nach dem Cleanup verworfen. Deshalb lädt jeder
+`everything`-Lauf alle 1050 Märkte erneut von den Börsen. Der aktuelle Lauf
+braucht bei etwa 50 s pro Markt grob **14–15 Stunden**; der frühere 80-Minuten-
+Lauf hatte offenbar noch warme Staging-Daten. Das ist kein Abbruch, aber ein
+Kandidat für den nächsten Infrastrukturschritt: ein begrenzter,
+punkt-in-Zeit-fähiger Tageskerzen-Cache für das Training.
 
 Der Abschlussstatus, die Laufzeit, Jobfehler und der Modellstatus werden nach
 dem Zyklus in Abschnitt 6 nachgetragen. Ein `continuous`-Lauf hat kein
 natürliches Ende; beobachtet wird der erste vollständige Zyklus bis `READY`
 oder `FAILED`. Danach bleibt der nächste Zyklus geplant.
 
-## 6 · Abschluss des beobachteten Laufs
+## 6 · Beobachtungsstand des Laufs
 
-_Wird nach dem Zyklus ergänzt._
+**Beobachtet bis 16:37 UTC** (39 Minuten Laufzeit): 2/12 Jobs abgeschlossen,
+`train` bei 12,3 %, 30/1050 Märkte, keine Fehler im `train.log`, 12 Ereignisse
+ohne Fehlerstufe, `paper_running=false`, **0 Promotion**. Der Lauf läuft weiter; ein
+vollständiger Abschluss ist bei der aktuellen Rate erst nach mehreren Stunden
+zu erwarten. Der Monitor schreibt jede Minute nach `data/autopilot-monitor.log`
+und endet bei `READY`, `FAILED`, `STOPPED` oder `CANCELLED`. Der Dienst und der
+Monitor bleiben nach diesem Turn aktiv; es gibt keine automatische
+Benachrichtigung, der Stand ist über den Log und `/api/autopilot` prüfbar.
 
 ## 7 · Validierung
 
