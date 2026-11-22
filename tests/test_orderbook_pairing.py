@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 import maker_execution as me
-from tools.orderbook_capture import capture
+from tools.orderbook_capture import capture, prune_snapshots
 
 
 def book(ts, *, bid=100.0, ask=100.2, pair_ts=None, leg_ts=None, skew_ms=None):
@@ -38,6 +38,24 @@ class PairingTest(TestCase):
         self.assertEqual(len(pairs), 1)
         self.assertEqual(stats["max_skew_ms"], 100.0)
         self.assertTrue(stats["same_moment"])
+
+    def test_mismatched_pair_metadata_never_falls_back_to_timestamps(self):
+        pairs, stats = me.pair_snapshots(
+            [book(1000, pair_ts=1000)],
+            [book(1000, pair_ts=2000)],
+        )
+        self.assertEqual(pairs, [])
+        self.assertEqual(stats["outliers"], 0)
+        self.assertEqual(stats["coverage"], 0.0)
+        self.assertFalse(stats["same_moment"])
+
+    def test_one_unpaired_leg_disables_the_timestamp_fallback(self):
+        pairs, stats = me.pair_snapshots(
+            [book(1000, pair_ts=1000)],
+            [book(1000)],
+        )
+        self.assertEqual(pairs, [])
+        self.assertFalse(stats["same_moment"])
 
     def test_skew_beyond_budget_is_not_treated_as_the_same_moment(self):
         pairs, stats = me.pair_snapshots([book(1000)], [book(2000)],
@@ -79,3 +97,19 @@ class PairingTest(TestCase):
         self.assertEqual(result["measured"], 1)
         self.assertFalse(result["legs_within_5bp"])
         self.assertFalse(result["alignment"]["same_moment"])
+
+    def test_prune_keeps_recent_rows_and_bounds_the_recorder(self):
+        now = 1_700_000_000
+        with TemporaryDirectory() as tmp:
+            path = me.snapshot_path(tmp, "BTCUSDT", "spot")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            rows = [book(int((now - 40 * 86_400) * 1000)), book(now * 1000)]
+            path.write_text("\n".join(json.dumps(row) for row in rows) + "\n",
+                            encoding="utf-8")
+            removed = prune_snapshots(
+                tmp, symbols=("BTCUSDT",), markets=("spot",),
+                keep_days=30, now=lambda: now,
+            )
+            kept = me.load_snapshots(tmp, "BTCUSDT", "spot")
+        self.assertEqual(removed["BTCUSDT-spot"], 1)
+        self.assertEqual(len(kept), 1)

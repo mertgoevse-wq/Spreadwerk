@@ -113,7 +113,20 @@ Nach größeren Änderungen `python tools/project_graph.py` ausführen und die P
 - [x] **Paper-Forward-Test:** drei Reduced-Kandidaten vorab registriert, feste
       3/3-bp-Annahme, realistische 8,5/2,8-bp-Überlagerung, CUSUM und Abbruchregeln;
       Status `waiting_for_data`, 0 Trades, keine Freigabe.
+- [x] **Täglicher Forward-Refresh:** `forward_refresh.py` läuft im Dienst um
+      **00:15 UTC**, schreibt `data/backtests/carry-forward.json` und den
+      Zustand `data/forward-test/refresh-state.json`; Abbrüche und Fehler werden
+      sichtbar, Retry nach 30 Minuten. Erster Lauf 22.11. 15:58 UTC:
+      `waiting_for_data`, 0 Trades, nächster Lauf 23.11. 00:15 UTC.
+- [x] **Review 93eb7c7:** Live-Gate und Autopilot lesen jetzt PaperLive statt
+      des eingefrorenen Ledgers; `_activate` startet den PaperLive-Motor; der
+      tote KI-Routenpfad und der implizite Paper-Start über `/api/optimize`
+      sind entfernt. Details: [REVIEW_AND_RUN_2026-11-22.md](docs/REVIEW_AND_RUN_2026-11-22.md).
+- [x] **Kontinuierliche Paar-Aufzeichnung (erster Baustein):**
+      `tools/orderbook_capture.py --hours 24 --keep-days 30` zeichnet wiederholt
+      auf und verwirft alte Zeilen; Prune-Test vorhanden. Noch nicht im
+      Dauerbetrieb gestartet.
 - [ ] **Historische Orderbuch-Historie:** weiterhin die größte Lücke für echte
       Maker-Fills; die neue Stichprobe ersetzt keine Handelshistorie.
-- [ ] **Täglicher Forward-Refresh:** nach UTC-Close
-      `tools/carry_forward.py --data-dir data --refresh` einplanen.
+- [ ] **Paper-Fill-Audit:** PaperLive-Trades gegen das konservative Queue-Modell
+      prüfen, sobald genug Trades und Paar-Snapshots im selben Fenster liegen.

@@ -81,6 +81,14 @@ class CarryForwardTest(TestCase):
         self.assertIsNotNone(result["open_position"])
         self.assertEqual(result["status"], "open")
 
+    def test_open_utc_day_is_not_used_for_entries_or_exits(self):
+        result = evaluate_candidate(
+            frame(), symbol="BTCUSDT", start_date=day(200),
+            registration=registration(), today=date.fromisoformat(day(299)),
+        )
+        self.assertEqual(result["last_day"], day(298))
+        self.assertTrue(all(trade["exit"] < day(299) for trade in result["trades"]))
+
     def test_stale_cache_aborts_instead_of_pretending_to_run(self):
         result = evaluate_candidate(
             frame(), symbol="BTCUSDT", start_date=day(200),

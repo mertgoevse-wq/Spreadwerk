@@ -35,6 +35,7 @@ from market import VENUES, MarketFeed
 from model_advisor import advice, select_paper_route, training_review
 from model_services import ModelServices
 from paper_live import PaperLive
+from forward_refresh import ForwardRefresh
 from provider_registry import VALID_ROLES, ProviderRegistry
 from providers import ProviderConfig, ProviderError, automatic_inference_policy, verified_free_inference
 from qualification import Qualification
@@ -328,6 +329,7 @@ class Application:
         except (OSError, RuntimeError):
             LOG.warning("Wiederherstellung der temporären Kursdateien derzeit nicht möglich")
         self.autopilot = Autopilot(self)
+        self.forward = ForwardRefresh(data_dir)
 
     def start(self):
         self.bridge = openclaw_bridge.start(self.settings)
@@ -336,10 +338,12 @@ class Application:
         self.models.start()
         self.world.start()
         self.autopilot.start_worker()
+        self.forward.start()
         Thread(target=self._loop, name="paper-engine", daemon=True).start()
 
     def stop(self):
         self.shutdown_event.set()
+        self.forward.stop()
         self.paper_live.stop()
         self.autopilot.stop_worker()
         if self.bridge is not None:
@@ -361,8 +365,15 @@ class Application:
     def _set_running(self, value):
         self.running = value
         self.revision += 1
-        self.account.pending = None
-        self.account.preference = None
+
+    def _start_paper(self):
+        """Start the single paper account; the flag mirrors it for old clients."""
+        self.paper_live.start(lambda: list(self.frame.get("quotes") or ()))
+        self._set_running(True)
+
+    def _stop_paper(self):
+        self.paper_live.stop()
+        self._set_running(False)
 
     def _loop(self):
         while not self.shutdown_event.is_set():
@@ -440,7 +451,7 @@ class Application:
         history = self.research.get("report", {})
         candidates = self.account.opportunities
         eligible = [item for item in candidates if item["eligible"]][:3]
-        if automatic and (not eligible or self._feed_alert() or not self.running):
+        if automatic and (not eligible or self._feed_alert() or not self.paper_live.running):
             self.ai.update(status="complete", action="HOLD", route=None, latency_ms=None,
                            execution_role="local_rules", execution_provider=None, execution_model=None,
                            message="Warte auf eine zulässige Paper-Route.", ts=time.time())
@@ -452,7 +463,7 @@ class Application:
             self.next_ai = time.monotonic() + max(self.ai_interval, 60)
             return
         context = dict(
-            mode="PAPER_ONLY", active=self.running, feeds=self.frame["venues"],
+            mode="PAPER_ONLY", active=self.paper_live.running, feeds=self.frame["venues"],
             routes=[dict(symbol=item["symbol"], buy=item["buy"], sell=item["sell"], eligible=True,
                          net_bps=round(item["net_bps"], 2)) for item in eligible],
             best_net_bps=round(max((item["net_bps"] for item in candidates), default=0), 2)
@@ -467,7 +478,7 @@ class Application:
                        execution_role=execution_role, execution_provider=label,
                        execution_model=provider.model)
         self.next_ai = time.monotonic() + self.ai_interval
-        Thread(target=self._analyze, args=(context, automatic, self.revision, provider),
+        Thread(target=self._analyze, args=(context, automatic, provider),
                name="ai-advisor", daemon=True).start()
 
     def _automatic_provider_allowed(self, provider):
@@ -478,19 +489,16 @@ class Application:
         return any(row.get("eligible") and (row["symbol"], row["buy"], row["sell"]) == route
                    for row in rows)
 
-    def _analyze(self, context, automatic, revision, provider=None):
+    def _analyze(self, context, automatic, provider=None):
         started = time.monotonic()
-        route = None
         retry_after = 0
         provider = provider or self.provider
         try:
             action, message, *details = (select_paper_route(provider, context["routes"])
                                          if automatic else advice(provider, context))
-            if action == "BUY_SELL":
-                route = details[0]
-                if not self._has_route(context["routes"], route):
-                    action, route = "HOLD", None
-                    message = "Für die Modell-Empfehlung lag keine zulässige Paper-Route vor."
+            if action == "BUY_SELL" and not self._has_route(context["routes"], details[0]):
+                action = "HOLD"
+                message = "Für die Modell-Empfehlung lag keine zulässige Paper-Route vor."
         except ProviderError as exc:
             status, message, action = "error", str(exc), None
             retry_after = exc.retry_after or 0
@@ -503,12 +511,9 @@ class Application:
             assigned_analyst = self.providers.role_config("analyst", assigned_only=True)[1] if not automatic else None
             if provider != (assigned_analyst or self.provider):
                 return
-            can_control = automatic and self.ai["automatic"] and revision == self.revision
-            if (route and can_control and self.running and self.account.pending is None
-                    and time.monotonic() - started <= 4
-                    and self._has_route(self.account.opportunities, route)):
-                self.account.preference = route, time.time() + 2
-            self.ai.update(status=status, message=message, action=action, route=route,
+            # Advice is display-only: the frozen arbitrage ledger never executes
+            # and the research models have no order permission.
+            self.ai.update(status=status, message=message, action=action, route=None,
                            latency_ms=round((time.monotonic() - started) * 1000), ts=time.time())
             if status == "error" and automatic:
                 self.next_ai = max(self.next_ai, time.monotonic() + max(60, retry_after))
@@ -934,7 +939,6 @@ class Application:
             return
         self.provider = provider
         self.revision += 1
-        self.account.preference = None
         self.next_ai = 0.0
         self.last_ai_signal = None
         automatic = bool(provider) and (self.optimizer["enabled"] or self.ai["automatic"])
@@ -1081,11 +1085,9 @@ class Application:
         if set(data or {}) != {"action"} or action not in {"start", "stop", "close-cash-like"}:
             return 400, {"message": "Ungültige Aktion."}
         if action == "start":
-            self.paper_live.start(lambda: list(self.frame.get("quotes") or ()))
-            self._set_running(True)
+            self._start_paper()
         elif action == "stop":
-            self.paper_live.stop()
-            self._set_running(False)
+            self._stop_paper()
         else:
             result = self.paper_live.close_cash_like()
             self.revision += 1
@@ -1149,10 +1151,9 @@ class Application:
                 if data["running"] and self.error:
                     return 409, {"message": self.error}
                 if data["running"]:
-                    self.paper_live.start(lambda: list(self.frame.get("quotes") or ()))
+                    self._start_paper()
                 else:
-                    self.paper_live.stop()
-                self._set_running(data["running"])
+                    self._stop_paper()
             elif path == "/api/qualification" and set(data) == {"running"} and type(data["running"]) is bool:
                 if self.qualification_error or self.qualification is None:
                     return 409, {"message": self.qualification_error}
@@ -1229,7 +1230,7 @@ class Application:
                         confirm,
                         self.models.snapshot(),
                         self._qualification_snapshot(),
-                        self.account.snapshot(),
+                        self._paper_account_snapshot(),
                     )
                 except (ValueError, TypeError) as exc:
                     return 400, {"message": str(exc)}
@@ -1266,7 +1267,6 @@ class Application:
                 self.optimizer.update(enabled=enabled, scope=data.get("scope", self.optimizer["scope"]))
                 self._save_optimizer()
                 if enabled:
-                    self._set_running(True)
                     self.ai["automatic"] = self.provider is not None
                     self.next_ai = 0.0
                     self.last_ai_signal = None
@@ -1327,7 +1327,7 @@ class Application:
         metrics = {
             "app": "spreadwerk",
             "mode": "PAPER_ONLY",
-            "paper_running": bool(snap.get("running")),
+            "paper_running": bool(snap.get("paper_running", snap.get("running"))),
             "venues_live": sum(
                 1 for status in (snap.get("venues") or {}).values()
                 if isinstance(status, str) and status.startswith("Live")
@@ -1587,6 +1587,7 @@ class Application:
                 lifecycle=self.autopilot.lifecycle.snapshot(),
                 champions=self.autopilot.champions.summary(),
                 paper_live=live_snap,
+                forward_test=self.forward.snapshot(),
                 # The dashboard polls every second; full history stays on /api/global.
                 world={key: value for key, value in self.world.snapshot().items() if key != "markets"},
                 news=self.models.news_headlines(),

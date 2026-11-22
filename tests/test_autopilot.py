@@ -89,6 +89,12 @@ class FakeApp:
     def _set_running(self, value):
         self.running = bool(value)
 
+    def _start_paper(self):
+        self.running = True
+
+    def _paper_account_snapshot(self):
+        return self.account.snapshot()
+
     def _qualification_snapshot(self):
         return {"stats": {"closed_cycles": 0}, "advantage_eur": 0.0}
 

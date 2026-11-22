@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from app import Application
 from paper_live import PaperLive
@@ -34,6 +35,24 @@ class SinglePaperAccountTest(unittest.TestCase):
         self.assertEqual(snapshot["account"]["equity_eur"],
                          snapshot["paper_live"]["equity_eur"])
         self.assertEqual(snapshot["paper_running"], snapshot["paper_live"]["running"])
+
+    def test_live_gate_reads_the_paper_account_not_the_frozen_ledger(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Application(Path(tmp), {})
+            with patch.object(app.account, "snapshot",
+                              return_value={"max_drawdown_pct": 99.0}):
+                status, payload = app.command("/api/live-gate", {"armed": False})
+        gates = {gate["id"]: gate for gate in payload["gates"]}
+        self.assertEqual(status, 200)
+        self.assertTrue(gates["drawdown_within_limit"]["passed"])
+        self.assertIn("0.00 %", gates["drawdown_within_limit"]["detail"])
+
+    def test_agent_metrics_use_the_paper_running_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Application(Path(tmp), {})
+            snapshot = app.snapshot()
+            metrics = app._safe_agent_metrics(snapshot)
+        self.assertEqual(metrics["paper_running"], snapshot["paper_running"])
 
     def test_history_is_rate_limited_but_marks_a_material_change(self):
         self.live.account.deposit("EUR", 100)

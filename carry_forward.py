@@ -57,6 +57,20 @@ def registration_path(data_dir):
     return Path(data_dir) / "forward-test" / REGISTRATION_NAME
 
 
+def report_path(data_dir):
+    return Path(data_dir) / "backtests" / REPORT_NAME
+
+
+def write_report(data_dir, payload):
+    """Write the forward report atomically; callers never edit the registration."""
+    path = report_path(data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pending = path.with_suffix(".tmp")
+    pending.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    pending.replace(path)
+    return path
+
+
 def load_registration(data_dir):
     try:
         payload = json.loads(registration_path(data_dir).read_text(encoding="utf-8"))
@@ -211,7 +225,10 @@ def evaluate_candidate(frame, *, symbol, start_date, registration, today=None):
     """Evaluate one candidate using only entries strictly after ``start_date``."""
     today = today or _now().date()
     start = date.fromisoformat(str(start_date))
-    days = frame["days"]
+    # The exchange's current UTC daily candle is still open.  Only completed
+    # days may enter a forward trade or close one; otherwise a 00:15 refresh
+    # would price exits with a partial bar.
+    days = [day for day in frame["days"] if date.fromisoformat(day) < today]
     hold_days = int(registration.get("hold_days", HOLD_DAYS))
     lookback = int(registration.get("lookback_days", LOOKBACK_DAYS))
     entry_bps = float(registration.get("entry_bps_per_8h", ENTRY_BPS))
@@ -357,7 +374,7 @@ def review(data_dir, *, allow_fetch=False, refresh=False, now=None):
         }
     moment = _now(now)
     start_date = registration.get("start_date") or registration.get("started_at", "")[:10]
-    rows, errors = [], {}
+    rows, errors, warnings = [], {}, {}
     if not allow_fetch:
         def fetch(_url):
             raise OSError("cache only")
@@ -373,6 +390,8 @@ def review(data_dir, *, allow_fetch=False, refresh=False, now=None):
             frame = _frame(loaded)
             if not frame["days"]:
                 raise ValueError("keine ausgerichteten Tagesdaten")
+            if loaded.get("fresh") is False:
+                warnings[symbol] = str(loaded.get("error") or "Cache veraltet; Aktualisierung fehlgeschlagen.")
             rows.append(evaluate_candidate(
                 frame, symbol=symbol, start_date=start_date,
                 registration=registration, today=moment.date(),
@@ -414,6 +433,8 @@ def review(data_dir, *, allow_fetch=False, refresh=False, now=None):
         "drift_alerts": sum(1 for row in rows if "negative_drift" in row["abort_reasons"]),
         "candidates": rows,
         "errors": errors,
+        "warnings": warnings,
+        "data_fresh": not warnings,
         "promotion_allowed": False,
         "orders": 0,
         "note": (
@@ -455,11 +476,7 @@ def main():
         print(json.dumps(payload, ensure_ascii=False, indent=1))
         return
     payload = review(args.data_dir, allow_fetch=args.refresh, refresh=args.refresh)
-    out = args.data_dir / "backtests" / REPORT_NAME
-    out.parent.mkdir(parents=True, exist_ok=True)
-    pending = out.with_suffix(".tmp")
-    pending.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
-    pending.replace(out)
+    out = write_report(args.data_dir, payload)
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=1))
         return

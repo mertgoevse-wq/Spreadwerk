@@ -1,5 +1,39 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
+## Review 93eb7c7, täglicher Forward-Refresh und laufender Autopilot (22. November 2026, nachmittags)
+
+**Arbeitsbaum:** `main`, kein Push. **657 Tests, 2 übersprungen, OK.** Dienst:
+`http://127.0.0.1:8766`, Datenordner `data`, Modus `PAPER_ONLY`. Details:
+[REVIEW_AND_RUN_2026-11-22.md](REVIEW_AND_RUN_2026-11-22.md).
+
+- **Konto-Vereinheitlichung repariert:** `/api/live-gate`, `autopilot._paper`
+  und `_paper_summary` lesen jetzt `_paper_account_snapshot()` statt des
+  eingefrorenen Arbitrage-Ledgers. `autopilot._activate` startet wirklich den
+  PaperLive-Motor und meldet dessen `running`-Status. Der tote KI-Routenpfad
+  (`account.preference` auf einem nie laufenden Ledger) und der implizite
+  Paper-Start über `/api/optimize` sind entfernt. KI-Rat ist Anzeige, kein
+  Orderrecht.
+- **Paarungs-Gate:** unverändert streng (500 ms, 80 % Abdeckung, kein Fallback
+  bei vorhandenen, aber nicht passenden Paar-Metadaten). Zwei neue Tests decken
+  genau diese Fälle ab. Der Maker-Report bleibt bei p95 62 ms und
+  `same_moment=true`; 0 realistische Kandidaten.
+- **Forward-Test:** `forward_refresh.py` läuft als Thread im Dienst und
+  aktualisiert den registrierten BTC/ETH/XRP-Test täglich um **00:15 UTC**.
+  Zustand: `data/forward-test/refresh-state.json`; Bericht:
+  `data/backtests/carry-forward.json`; Abbrüche und Fehler werden geloggt,
+  Retry nach 30 Minuten. Nur abgeschlossene UTC-Tage zählen; ein offener
+  Tagesbar wird verworfen. Erster Lauf 22.11. 15:58 UTC: `waiting_for_data`,
+  0 Trades, `data_fresh=true`, nächster Lauf 23.11. 00:15 UTC. Keine Promotion.
+- **Neue Idee, erster Baustein:** `tools/orderbook_capture.py` kann mit
+  `--hours` kontinuierlich aufzeichnen und mit `--keep-days` alte Zeilen
+  verwerfen (`prune_snapshots`, Test vorhanden). Empfohlen: BTC/ETH/XRP,
+  10-s-Intervall, 600-s-Blöcke, 30 Tage. Noch nicht im Dauerbetrieb.
+- **Autopilot:** `continuous=true`, `scope=everything`, `all_models=true`,
+  gestartet am **22.11.2026 15:58:23 UTC**, Zyklus
+  `75e14ce8533a47689259473450597883`. Erster Zyklus läuft; Abschlussstatus,
+  Laufzeit, Jobfehler und Modellstatus werden im Review-Dokument nachgetragen.
+  **0 Promotion.**
+
 ## Funding-Carry, Berichtsnormalisierung und Dashboard-Details (21. November 2026, spät)
 
 **Arbeitsbaum:** `main`, kein Push. Die gespeicherten `latest.json`- und Cycle-Berichte sind jetzt aus der maßgeblichen Job-Datenbank normalisiert: alle Jobs terminal, Kandidaten bleiben historisch, nur echte `strategy_swarm`-Kandidaten werden blockiert. Ein neuer Test prüft alle Jobzustände und eine künftige echte Freigabe.

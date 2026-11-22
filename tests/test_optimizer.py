@@ -27,7 +27,9 @@ class OptimizerTests(unittest.TestCase):
             self.assertEqual(app.command("/api/optimize", {"scope": "all"})[0], 202)
             self.assertTrue(completed.wait(3))
             state = app.snapshot()
-            self.assertTrue(state["running"])
+            # Enabling research no longer starts the single paper account.
+            self.assertTrue(state["optimizer"]["enabled"])
+            self.assertFalse(state["paper_running"])
             self.assertEqual(state["research"]["progress"]["percent"], 30)
             self.assertEqual(app.command("/api/optimize", {"enabled": False})[0], 202)
             self.assertFalse(app.research_cancel.is_set())

@@ -129,6 +129,35 @@ def capture(data_dir, *, symbols, markets=("spot", "perp"), seconds=60,
     }
 
 
+def prune_snapshots(data_dir, *, symbols, markets=("spot", "perp"), keep_days=30,
+                    now=time.time):
+    """Drop rows older than ``keep_days`` so a continuous recorder stays bounded."""
+    cutoff = int((now() - max(0.0, keep_days) * 86_400) * 1000)
+    removed = {}
+    for symbol in symbols:
+        for market in markets:
+            path = snapshot_path(data_dir, symbol, market)
+            try:
+                lines = path.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+            kept = []
+            for line in lines:
+                try:
+                    row = json.loads(line)
+                    timestamp = int(row.get("ts"))
+                except (ValueError, TypeError, AttributeError):
+                    continue
+                if timestamp >= cutoff:
+                    kept.append(line)
+            if len(kept) != len(lines):
+                pending = path.with_suffix(".tmp")
+                pending.write_text("\n".join(kept) + ("\n" if kept else ""), encoding="utf-8")
+                pending.replace(path)
+            removed[f"{symbol}-{market}"] = len(lines) - len(kept)
+    return removed
+
+
 def main():
     parser = argparse.ArgumentParser(description="Binance Top-of-Book-Snapshots")
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
@@ -136,14 +165,27 @@ def main():
     parser.add_argument("--markets", default="spot,perp")
     parser.add_argument("--seconds", type=float, default=90)
     parser.add_argument("--interval", type=float, default=2.0)
+    parser.add_argument("--hours", type=float, default=0,
+                        help="Stunden kontinuierlich aufzeichnen (0 = einmaliger Lauf)")
+    parser.add_argument("--keep-days", type=float, default=30,
+                        help="Aufbewahrung in Tagen; ältere Zeilen werden verworfen")
     args = parser.parse_args()
-    result = capture(
-        args.data_dir,
-        symbols=tuple(item.strip().upper() for item in args.symbols.split(",") if item.strip()),
-        markets=tuple(item.strip().lower() for item in args.markets.split(",") if item.strip()),
-        seconds=args.seconds, interval=args.interval,
-    )
-    print(json.dumps(result, ensure_ascii=False))
+    symbols = tuple(item.strip().upper() for item in args.symbols.split(",") if item.strip())
+    markets = tuple(item.strip().lower() for item in args.markets.split(",") if item.strip())
+    deadline = time.time() + max(0.0, args.hours) * 3600
+    while True:
+        remaining = deadline - time.time()
+        result = capture(
+            args.data_dir, symbols=symbols, markets=markets,
+            seconds=args.seconds if args.hours <= 0 else max(0.0, min(args.seconds, remaining)),
+            interval=args.interval,
+        )
+        result["pruned"] = prune_snapshots(
+            args.data_dir, symbols=symbols, markets=markets, keep_days=args.keep_days,
+        )
+        print(json.dumps(result, ensure_ascii=False), flush=True)
+        if args.hours <= 0 or time.time() >= deadline:
+            break
 
 
 if __name__ == "__main__":

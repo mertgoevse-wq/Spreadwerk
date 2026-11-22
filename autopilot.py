@@ -708,18 +708,24 @@ class Autopilot:
     def _activate(self, job):
         lock = getattr(self.app, "lock", None)
         with (lock if lock is not None else nullcontext()):
-            already = bool(getattr(self.app, "running", False))
-            if not already and hasattr(self.app, "_set_running"):
-                self.app._set_running(True)
+            live = getattr(self.app, "paper_live", None)
+            already = bool(getattr(live, "running", getattr(self.app, "running", False)))
+            if not already:
+                starter = getattr(self.app, "_start_paper", None)
+                if callable(starter):
+                    starter()
+                elif hasattr(self.app, "_set_running"):
+                    self.app._set_running(True)
             allocation = self.app._allocation_snapshot()
         self._progress(job, 100, "Papierhandel ist aktiv. Modellberichte stehen im Training.")
-        return {"paper_running": True, "already_running": already,
+        running = bool(getattr(getattr(self.app, "paper_live", None), "running", True))
+        return {"paper_running": running, "already_running": already,
                 "allocated_eur": allocation.get("allocated_eur"),
                 "eligible_pairs": allocation.get("eligible_count")}
 
     def _paper(self, job):
         with (getattr(self.app, "lock", None) or nullcontext()):
-            account = self.app.account.snapshot()
+            account = self.app._paper_account_snapshot()
             qualification = self.app._qualification_snapshot()
             gate = self.app._live_gate_snapshot()
             allocation = self.app._allocation_snapshot()
@@ -798,7 +804,7 @@ class Autopilot:
 
     def _paper_summary(self):
         try:
-            account = self.app.account.snapshot()
+            account = self.app._paper_account_snapshot()
         except Exception:
             account = {}
         return {"equity_eur": account.get("equity_eur"), "trades": account.get("trade_count", 0),
