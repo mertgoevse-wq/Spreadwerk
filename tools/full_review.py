@@ -28,6 +28,7 @@ REPORTS = {
     "funding_cross": "funding-cross-section.json",
     "maker_fill": "maker-fill.json",
     "maker_execution": "maker-execution.json",
+    "carry_forward": "carry-forward.json",
     "pead": "pead-review.json",
     "meta_gate": "meta-label-gate.json",
     "meta_pooled": "meta-pooled.json",
@@ -62,6 +63,7 @@ def summarize(directory):
     funding_cross = loaded.get("funding_cross") or {}
     maker_fill = loaded.get("maker_fill") or {}
     maker_execution = loaded.get("maker_execution") or {}
+    carry_forward = loaded.get("carry_forward") or {}
     pead = loaded.get("pead") or {}
     leadlag = loaded.get("leadlag") or {}
     news = loaded.get("news") or {}
@@ -115,7 +117,15 @@ def summarize(directory):
             "maker_reduced_within_5bp": maker_fill.get("reduced_within_5bp"),
             "maker_candidate_count": maker_fill.get("candidate_count"),
             "maker_assumed_candidates": maker_fill.get("assumed_candidate_count"),
+            "maker_realistic_candidates": maker_fill.get("realistic_candidate_count"),
+            "maker_reduced_survives_realistic": maker_fill.get("reduced_survives_realistic"),
+            "maker_pair_skew_ms": ((maker_fill.get("scenarios") or {}).get("realistic") or {}).get("maker", {}).get("alignment", {}).get("worst_p95_ms"),
+            "maker_same_moment": ((maker_fill.get("scenarios") or {}).get("realistic") or {}).get("maker", {}).get("alignment", {}).get("same_moment"),
             "maker_legs_within_5bp": maker_execution.get("legs_within_5bp"),
+            "carry_forward_status": carry_forward.get("status"),
+            "carry_forward_closed": carry_forward.get("closed_trades"),
+            "carry_forward_abort": len(carry_forward.get("abort_candidates") or ()),
+            "carry_forward_realistic_mean_pct": carry_forward.get("realistic_mean_pct"),
             "pead_candidate": (pead.get("pooled") or {}).get("candidate"),
             "pead_exploratory_candidate": (pead.get("pooled") or {}).get("exploratory_candidate"),
             "pead_holdout_positive": len(pead.get("holdout_positive") or ()),

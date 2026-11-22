@@ -8,6 +8,7 @@ place an exchange order and never leaves ``PAPER_ONLY``.
 from __future__ import annotations
 
 import threading
+from collections import deque
 from math import isfinite
 from time import time
 
@@ -20,6 +21,8 @@ DEFAULT_BUDGET_EUR = 100.0
 DEFAULT_INTERVAL = 20.0
 MAX_TICKETS = 20
 KILL_DRAWDOWN = 0.15
+EQUITY_HISTORY_SECONDS = 86_400
+EQUITY_HISTORY_INTERVAL = 30.0
 
 
 def prices_from_quotes(quotes):
@@ -92,6 +95,8 @@ class PaperLive:
         self.peak_equity = 0.0
         self.halted = False
         self.halt_reason = None
+        self.equity_history = deque(maxlen=2_880)
+        self._last_equity_record = 0.0
 
     @property
     def running(self):
@@ -238,6 +243,17 @@ class PaperLive:
         unpriced_cost = round(account["unpriced_cost_eur"], 4)
         equity_priced = round(account["equity_eur"], 4)
         equity = round(equity_priced + unpriced_cost, 4)
+        now = time()
+        with self._lock:
+            cutoff = now - EQUITY_HISTORY_SECONDS
+            while self.equity_history and self.equity_history[0]["ts"] < cutoff:
+                self.equity_history.popleft()
+            last = self.equity_history[-1] if self.equity_history else None
+            if (last is None or now - self._last_equity_record >= EQUITY_HISTORY_INTERVAL
+                    or abs(equity - last["equity_eur"]) >= 0.01):
+                self.equity_history.append({"ts": now, "equity_eur": equity})
+                self._last_equity_record = now
+            history = list(self.equity_history)
         return {
             "running": self.running,
             "paper_only": True,
@@ -275,6 +291,8 @@ class PaperLive:
             "cash_by_quote": account["cash_by_quote"],
             "funding": self.account.funding_rows(),
             "tickets": self.tickets[-MAX_TICKETS:],
+            "trades": account["trades"][:30],
+            "history": history,
             "coordinator": coordinator,
             "last_error": self.engine.last_error,
         }

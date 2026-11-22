@@ -210,7 +210,7 @@ class MultiQuotePaper:
             balances = {quote: cash for quote, cash in db.execute("SELECT quote, cash FROM balances")}
             rows = db.execute("SELECT market, quote, symbol, quantity, avg_price_quote "
                               "FROM positions ORDER BY market").fetchall()
-            trades = db.execute("SELECT side, market, quote, quantity, price_quote, fee_quote, created_at "
+            trades = db.execute("SELECT side, market, quote, symbol, quantity, price_quote, fee_quote, created_at "
                                 "FROM trades ORDER BY rowid DESC LIMIT 50").fetchall()
         positions, unpriced = [], []
         unpriced_cost_eur = 0.0
@@ -233,7 +233,7 @@ class MultiQuotePaper:
                 "unpriced_cost_eur": unpriced_cost_eur,
                 "cash_eur": cash_eur, "positions_eur": value - cash_eur,
                 "start_capital_eur": self.deposited_eur(), "equity_eur": value,
-                "trades": [dict(zip(("side", "market", "quote", "quantity", "price_quote",
+                "trades": [dict(zip(("side", "market", "quote", "symbol", "quantity", "price_quote",
                                      "fee_quote", "created_at"), trade)) for trade in trades],
                 "paper_only": True}
 

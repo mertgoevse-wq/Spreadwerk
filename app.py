@@ -372,7 +372,9 @@ class Application:
                     self.frame = frame
                     now = time.time()
                     self.models.offer(frame["quotes"], now)
-                    self.account.update(frame["quotes"], now, running=self.running)
+                    # The legacy arbitrage ledger is a read-only scanner now.
+                    # The single paper account is PaperLive, started explicitly.
+                    self.account.update(frame["quotes"], now, running=False)
                     self._update_qualification(frame["quotes"], now)
                     if len({quote.venue for quote in self.account.quotes.values()}) == len(self.account.fees):
                         self.last_complete_feed = time.monotonic()
@@ -632,13 +634,52 @@ class Application:
                 qualification["error"] = "Prüfkonto momentan nicht erreichbar."
         return qualification
 
+    def _paper_account_snapshot(self, live=None):
+        """Present the single PaperLive account in the shape gates expect.
+
+        The legacy arbitrage ledger stays a market scanner.  Its audited
+        balance is not mixed into the dashboard account.
+        """
+        live = live if live is not None else self.paper_live.snapshot()
+        positions = live.get("positions") or []
+        balances = []
+        for venue in sorted({str(row.get("market", "")).split(":", 1)[0]
+                             for row in positions if ":" in str(row.get("market", ""))}):
+            assets = {row["symbol"]: row["quantity"] for row in positions
+                      if str(row.get("market", "")).startswith(venue + ":")
+                      and isinstance(row.get("symbol"), str)
+                      and isinstance(row.get("quantity"), (int, float))}
+            if assets:
+                balances.append({"venue": venue, "assets": assets})
+        return {
+            "initial_eur": live.get("start_capital_eur"),
+            "equity_eur": live.get("equity_eur"),
+            "realized_eur": None,
+            "pnl_eur": live.get("pnl_eur"),
+            "cash_eur": live.get("cash_eur"),
+            "trade_count": live.get("closed_total", 0),
+            "max_drawdown_pct": live.get("drawdown_pct", 0.0),
+            "max_drawdown_eur": None,
+            "blocked_by_cost_count": 0,
+            "seeded": bool(live.get("start_capital_eur")),
+            "seed_symbol": None,
+            "seed_venue": None,
+            "history": live.get("history") or [],
+            "trades": live.get("trades") or [],
+            "positions": positions,
+            "balances": balances,
+            "cash_by_quote": live.get("cash_by_quote") or {},
+            "paper_live": True,
+        }
+
     def _allocation_snapshot(self, *, strategy_snap=None, qual_snap=None, account_snap=None):
         cfg = self.live_gate.config
         strategy = strategy_snap if strategy_snap is not None else self.models.snapshot()
         history = strategy.get("history") or {}
         report = history.get("report") if isinstance(history.get("report"), dict) else None
         qual = qual_snap if qual_snap is not None else self._qualification_snapshot()
-        account = account_snap if account_snap is not None else self.account.snapshot()
+        account = (account_snap if account_snap is not None
+                   else self._paper_account_snapshot())
         kwargs = {
             "strategy_report": report,
             "qualification": qual,
@@ -658,7 +699,8 @@ class Application:
     def _live_gate_snapshot(self, *, strategy_snap=None, qual_snap=None, account_snap=None):
         strategy = strategy_snap if strategy_snap is not None else self.models.snapshot()
         qual = qual_snap if qual_snap is not None else self._qualification_snapshot()
-        account = account_snap if account_snap is not None else self.account.snapshot()
+        account = (account_snap if account_snap is not None
+                   else self._paper_account_snapshot())
         return self.live_gate.evaluate(strategy, qual, account)
 
     @staticmethod
@@ -802,7 +844,7 @@ class Application:
             strategy = self.models.snapshot()
             qual = self._qualification_snapshot()
             try:
-                account = self.account.snapshot()
+                account = self._paper_account_snapshot()
             except sqlite3.Error:
                 account = {}
             gate = self._live_gate_snapshot(strategy_snap=strategy, qual_snap=qual, account_snap=account)
@@ -1040,8 +1082,10 @@ class Application:
             return 400, {"message": "Ungültige Aktion."}
         if action == "start":
             self.paper_live.start(lambda: list(self.frame.get("quotes") or ()))
+            self._set_running(True)
         elif action == "stop":
             self.paper_live.stop()
+            self._set_running(False)
         else:
             result = self.paper_live.close_cash_like()
             self.revision += 1
@@ -1104,6 +1148,10 @@ class Application:
             if path == "/api/run" and data.keys() == {"running"} and type(data["running"]) is bool:
                 if data["running"] and self.error:
                     return 409, {"message": self.error}
+                if data["running"]:
+                    self.paper_live.start(lambda: list(self.frame.get("quotes") or ()))
+                else:
+                    self.paper_live.stop()
                 self._set_running(data["running"])
             elif path == "/api/qualification" and set(data) == {"running"} and type(data["running"]) is bool:
                 if self.qualification_error or self.qualification is None:
@@ -1507,7 +1555,8 @@ class Application:
                 return self._snapshot_cache
             frame = {key: value for key, value in self.frame.items() if key != "catalog"}
             qualification = self._qualification_snapshot()
-            account_snap = self.account.snapshot()
+            live_snap = self.paper_live.snapshot()
+            account_snap = self._paper_account_snapshot(live_snap)
             strategy_snap = self.models.snapshot()
             live_gate_snap = self._live_gate_snapshot(
                 strategy_snap=strategy_snap,
@@ -1521,7 +1570,8 @@ class Application:
             )
             universe_frame = {**frame, "catalog": list(self.frame.get("catalog", ()))}
             result = dict(
-                **frame, app="spreadwerk", mode="PAPER_ONLY", running=self.running,
+                **frame, app="spreadwerk", mode="PAPER_ONLY",
+                running=self.running, paper_running=self.paper_live.running,
                 capabilities={"full_history": True, "ambient_news": True, "recurring_pipeline": True},
                 account=account_snap, opportunities=self.account.opportunities[:30],
                 observations=list(self.account.observations), optimizer=dict(self.optimizer),
@@ -1536,7 +1586,7 @@ class Application:
                 universe=self.autopilot.universe.snapshot(universe_frame),
                 lifecycle=self.autopilot.lifecycle.snapshot(),
                 champions=self.autopilot.champions.summary(),
-                paper_live=self.paper_live.snapshot(),
+                paper_live=live_snap,
                 # The dashboard polls every second; full history stays on /api/global.
                 world={key: value for key, value in self.world.snapshot().items() if key != "markets"},
                 news=self.models.news_headlines(),

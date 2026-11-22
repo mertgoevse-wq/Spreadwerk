@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from carry import report as carry_report  # noqa: E402
+from carry_forward import review as carry_forward_review  # noqa: E402
 from cost_calibration import apply_to_execution, report as cost_report  # noqa: E402
 from earnings_tone import review as earnings_tone_review  # noqa: E402
 from funding_carry import SYMBOLS as FUNDING_SYMBOLS, review as funding_carry_review  # noqa: E402
@@ -101,6 +102,10 @@ def run(data_dir, *, min_bars=900, write=True):
                     lambda: maker_review(data_dir, FUNDING_SYMBOLS))
     if maker:
         _write(directory / "maker-execution.json", maker)
+    carry_forward = guarded("carry_forward",
+                            lambda: carry_forward_review(data_dir, allow_fetch=False))
+    if carry_forward:
+        _write(directory / "carry-forward.json", carry_forward)
     pead = guarded("pead", lambda: pead_review(
         data_dir, data, world,
         symbols=[symbol for symbol in data
@@ -162,6 +167,8 @@ def main():
                 "pairs_passed", "pead_survives", "overnight_status",
                 "funding_carry_status", "funding_carry_candidates",
                 "funding_cross_candidate", "maker_legs_within_5bp",
+                "maker_realistic_candidates", "carry_forward_status",
+                "carry_forward_closed", "carry_forward_abort",
                 "options_status", "tone_status", "quality_status",
                 "world_qualified"):
         print(f"  {key:<26}{gates.get(key)}")

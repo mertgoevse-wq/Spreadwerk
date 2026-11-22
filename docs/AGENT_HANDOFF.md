@@ -159,7 +159,7 @@
 
 ### Papierkonto
 
-- Der KPI kommt jetzt aus dem **Tick-Konto** (`paper_live`, 98,2 €); das Arbitrage-Konto bleibt als „Zweitkonto Arbitrage“ sichtbar (249,2 €). Die frühere Verwechslung 98 €/249 € ist damit erklärt, nicht versteckt.
+- Der KPI kommt jetzt aus dem **Tick-Konto** (`paper_live`, 98,2 €); das Arbitrage-Konto bleibt als „Zweitkonto Arbitrage“ sichtbar (249,2 €). Die frühere Verwechslung 98 €/249 € ist damit erklärt, nicht versteckt. **Seit 22.11.2026** ist das Arbitrage-Ledger nur noch ein schreibgeschützter Scanner und wird nicht mehr als Konto angezeigt; sichtbar ist allein PaperLive.
 - **`close_cash_like`:** 7 geerbte Stablecoins verkauft, 5 ohne frischen Quote übersprungen. Cash 0,21 → 14,22 €, danach eröffnete der Tick-Bot 14 neue Positionen (62 → 76), Cash wieder 0,22 €. `funding_rows=1`, Startkapital 99,5323 € unverändert; Einzahlungs- und Handelshistorie bleiben getrennt.
 - Der Button „Geerbte Stablecoins schließen“ bleibt sichtbar, solange `cash_like_count > 0`; ein zweiter Lauf überspringt Positionen ohne frischen Quote statt sie zu schätzen.
 
@@ -570,3 +570,30 @@ Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\User
 - **Nächste Schritte:** [TODO.md](../TODO.md) und [ROADMAP.md](ROADMAP.md). Offen sind
   u. a. FinBERT-Live-Abnahme (30 Reaktionslabels), Walk-Forward über mehr Märkte und die
   gebündelte Vorhersage-Schicht (LightGBM + LSTM + PPO + FinBERT), weiterhin nur Papier.
+
+## Stand 22. November 2026 · ein Konto, zwei Ansichten, gepaarte Maker-Evidenz
+
+- **Ein Spielgeldkonto:** Das sichtbare Konto ist `paper_live` (`data/paper-multi-live.db`).
+  Der alte Arbitrage-Ledger (`data/paper.db`) läuft nur noch als Scanner (`running=False`)
+  und wird nicht mehr als Kontostand angezeigt. Die Prüfstrecke heißt in der Oberfläche
+  **Ausführungsprüfung** und ist kein eigenes Handelskonto.
+- **Dashboard:** `Aufgeräumt` (Standard) vs. `Profi`, gespeichert in
+  `spreadwerk.dashboard-mode.v1`. Kontodetails und Systemstatus sind `<details>`;
+  News-Band, Weltmärkte und Chart-Fußzeile tragen `calm-optional`. Der separate
+  Papier-Ticks-Knopf ist entfallen; der Handelsknopf startet/stoppt PaperLive.
+- **Paired Capture:** `tools/orderbook_capture.py` pollt Spot und Perp gleichzeitig und
+  schreibt `pair_id`, `pair_ts`, `leg_ts`, `leg_sent_ts`, `skew_ms`. Spot nutzt
+  `api.binance.com` (der `data-api`-Spiegel war ~850 ms langsamer). Letzter Lauf:
+  333 Paare, Median 29 ms/p95 59 ms, 1 Ausreißer verworfen, 332 gültige Paare im
+  Maker-Report (p95 62 ms). `pair_snapshots` verlangt 80 % Abdeckung und p95 ≤ 500 ms;
+  die alte sequenzielle Stichprobe liegt unter `data/global/orderbook-unpaired-2026-11-21/`,
+  die langsame erste Parallelstichprobe unter `data/global/orderbook-slow-2026-11-22/`.
+- **Realistische Gebühren:** Binance Regular 10 bp Spot / 2 bp Perp, mit BNB 7,5 / 1,8 bp.
+  Reduced-Annahme 2/2 bp bleibt eine Annahme. Ergebnis: 0 realistische Kandidaten,
+  `reduced_survives_realistic=false`, Promotion 0.
+- **Forward-Test:** `carry_forward.py`, Registrierung unter
+  `data/forward-test/carry-registration.json`, Status `waiting_for_data` (0 Trades,
+  keine Freigabe). Täglich nach UTC-Close mit `--refresh` aktualisieren.
+- **Weiterhin offen:** historische Orderbuch-Historie für echte Maker-Fills,
+  täglicher Forward-Refresh, breiter Walk-Forward. Details:
+  [RESEARCH_NEXT_2026-11-22.md](RESEARCH_NEXT_2026-11-22.md).

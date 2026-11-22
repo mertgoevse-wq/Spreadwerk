@@ -19,6 +19,7 @@ DEFAULT_MAX_LEG_BPS = 5.0
 DEFAULT_QUEUE_SHARE = 1.0
 DEFAULT_ADVERSE_BPS = 1.0
 DEFAULT_MAX_WAIT_S = 300
+DEFAULT_MAX_PAIR_SKEW_MS = 500
 MIN_SNAPSHOTS = 20
 BOOK_DIR = "orderbook"
 
@@ -36,11 +37,96 @@ def parse_snapshots(rows):
                 continue
             if ask < bid:
                 continue
-            clean[ts] = {"ts": ts, "bid": bid, "ask": ask,
-                         "bid_size": bid_size, "ask_size": ask_size}
+            item = {"ts": ts, "bid": bid, "ask": ask,
+                    "bid_size": bid_size, "ask_size": ask_size}
+            for key in ("pair_ts", "leg_ts", "leg_sent_ts", "skew_ms", "pair_id"):
+                if key in row and row[key] is not None:
+                    item[key] = row[key]
+            clean[ts] = item
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
     return [clean[ts] for ts in sorted(clean)]
+
+
+def _percentile(values, share):
+    if not values:
+        return None
+    ordered = sorted(values)
+    index = min(len(ordered) - 1, max(0, int(len(ordered) * share) - 1))
+    return ordered[index]
+
+
+def pair_snapshots(spot, perp, *, max_skew_ms=DEFAULT_MAX_PAIR_SKEW_MS):
+    """Pair spot and perp top-of-book rows that describe the same moment.
+
+    New captures carry a shared ``pair_id``/``pair_ts``.  Older rows only have
+    their own receive timestamp, so the fallback matches each spot row to the
+    nearest unused perp row inside the skew budget.  A pair beyond the budget
+    is reported, not silently accepted as simultaneous.
+    """
+    spot, perp = parse_snapshots(spot), parse_snapshots(perp)
+    if not spot or not perp:
+        return [], {"pairs": 0, "median_skew_ms": None, "p95_skew_ms": None,
+                    "max_skew_ms": None, "max_allowed_ms": max_skew_ms,
+                    "coverage": 0.0, "outliers": 0, "same_moment": False}
+
+    pairs = []
+    outliers = 0
+    by_id = {}
+    for row in spot:
+        key = row.get("pair_id") or row.get("pair_ts")
+        if key is not None:
+            by_id.setdefault(("spot", key), row)
+    for row in perp:
+        key = row.get("pair_id") or row.get("pair_ts")
+        if key is not None:
+            by_id.setdefault(("perp", key), row)
+    for key in sorted({key for side, key in by_id if side == "spot"}
+                      & {key for side, key in by_id if side == "perp"}):
+        first, second = by_id[("spot", key)], by_id[("perp", key)]
+        skew = second.get("skew_ms")
+        if not isinstance(skew, (int, float)):
+            skew = abs(int(second.get("leg_ts", second["ts"]))
+                       - int(first.get("leg_ts", first["ts"])))
+        skew = float(max(0.0, skew))
+        if skew > max_skew_ms:
+            outliers += 1
+            continue
+        pairs.append((first, second, skew))
+
+    if not pairs and not by_id:
+        index = 0
+        for first in spot:
+            while (index < len(perp)
+                   and perp[index]["ts"] < first["ts"] - max_skew_ms):
+                index += 1
+            candidates = []
+            cursor = index
+            while cursor < len(perp) and perp[cursor]["ts"] <= first["ts"] + max_skew_ms:
+                candidates.append((abs(perp[cursor]["ts"] - first["ts"]), cursor))
+                cursor += 1
+            if not candidates:
+                continue
+            skew, chosen = min(candidates)
+            if skew <= max_skew_ms:
+                pairs.append((first, perp[chosen], float(skew)))
+                index = chosen + 1
+            else:
+                outliers += 1
+
+    skews = [skew for _, _, skew in pairs]
+    coverage = len(pairs) / max(len(spot), len(perp))
+    p95 = _percentile(skews, 0.95)
+    return pairs, {
+        "pairs": len(pairs),
+        "median_skew_ms": round(median(skews), 1) if skews else None,
+        "p95_skew_ms": round(p95, 1) if p95 is not None else None,
+        "max_skew_ms": round(max(skews), 1) if skews else None,
+        "max_allowed_ms": max_skew_ms,
+        "coverage": round(coverage, 4),
+        "outliers": outliers,
+        "same_moment": bool(pairs) and coverage >= 0.8 and (p95 or 0) <= max_skew_ms,
+    }
 
 
 def snapshot_path(data_dir, symbol, market):
@@ -139,6 +225,7 @@ def review(data_dir, symbols, *, maker_fee_spot_bps=DEFAULT_MAKER_FEE_SPOT_BPS,
            maker_fee_perp_bps=DEFAULT_MAKER_FEE_PERP_BPS,
            max_leg_bps=DEFAULT_MAX_LEG_BPS, queue_share=DEFAULT_QUEUE_SHARE,
            max_wait_s=DEFAULT_MAX_WAIT_S, adverse_bps=DEFAULT_ADVERSE_BPS,
+           max_pair_skew_ms=DEFAULT_MAX_PAIR_SKEW_MS,
            min_snapshots=MIN_SNAPSHOTS):
     """Measure both legs from local snapshots and test the per-leg budget."""
     rows, errors = [], {}
@@ -156,26 +243,40 @@ def review(data_dir, symbols, *, maker_fee_spot_bps=DEFAULT_MAKER_FEE_SPOT_BPS,
         if not spot_stats or not perp_stats:
             errors[symbol] = "Snapshots konnten nicht ausgewertet werden"
             continue
+        pairs, alignment = pair_snapshots(spot, perp, max_skew_ms=max_pair_skew_ms)
         spot_cost = maker_fee_spot_bps + spot_stats["adverse_bps"]
         perp_cost = maker_fee_perp_bps + perp_stats["adverse_bps"]
         rows.append({
             "symbol": symbol,
             "spot": spot_stats, "perp": perp_stats,
+            "alignment": alignment,
+            "aligned_pairs": len(pairs),
             "spot_cost_bps": round(spot_cost, 4),
             "perp_cost_bps": round(perp_cost, 4),
             "within_budget": bool(spot_cost <= max_leg_bps
-                                  and perp_cost <= max_leg_bps),
+                                  and perp_cost <= max_leg_bps
+                                  and alignment["same_moment"]),
         })
     measured = [row for row in rows if row["within_budget"]]
+    alignments = [row["alignment"] for row in rows]
     return {
         "status": "measured" if rows else "insufficient_data",
         "mode": "PAPER_ONLY",
         "source": "lokale zeitgestempelte Binance-Top-of-Book-Snapshots",
+        "alignment": {
+            "max_allowed_ms": max_pair_skew_ms,
+            "pairs": sum(item["pairs"] for item in alignments),
+            "worst_p95_ms": max((item["p95_skew_ms"] or 0) for item in alignments)
+            if alignments else None,
+            "outliers": sum(item.get("outliers", 0) for item in alignments),
+            "same_moment": bool(alignments) and all(item["same_moment"] for item in alignments),
+        },
         "parameters": {
             "maker_fee_spot_bps": maker_fee_spot_bps,
             "maker_fee_perp_bps": maker_fee_perp_bps,
             "max_leg_bps": max_leg_bps, "queue_share": queue_share,
             "max_wait_s": max_wait_s, "adverse_bps": adverse_bps,
+            "max_pair_skew_ms": max_pair_skew_ms,
         },
         "measured": len(rows),
         "within_budget": len(measured),
@@ -189,6 +290,7 @@ def review(data_dir, symbols, *, maker_fee_spot_bps=DEFAULT_MAKER_FEE_SPOT_BPS,
         "results": rows,
         "note": ("Passive order at the touch, full displayed size as queue, "
                  "fill only after the level clears or the queue is consumed, "
-                 "plus adverse-selection and maker fees. No historical fill is "
+                 "plus adverse-selection and maker fees. Spot and perp rows must "
+                 "be paired within the same-moment budget. No historical fill is "
                  "invented and no result grants an order."),
     }

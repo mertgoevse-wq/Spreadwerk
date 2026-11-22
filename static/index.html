@@ -18,7 +18,7 @@
     <script src="/app.js" defer></script>
     <script src="/workbench.js" defer></script>
 </head>
-<body>
+<body data-dashboard-mode="calm">
     <a class="skip-link" href="#overview">Zum Inhalt</a>
     <header class="site-header">
         <div class="shell header-inner">
@@ -39,6 +39,10 @@
                     <progress id="train-dock-meter" max="100" value="0" aria-label="Gesamtfortschritt des Trainings"></progress>
                     <b id="train-dock-percent">0 %</b>
                 </div>
+                <div class="view-switch" role="group" aria-label="Dashboard-Ansicht">
+                    <button type="button" data-dashboard-mode="calm" aria-pressed="true">Aufgeräumt</button>
+                    <button type="button" data-dashboard-mode="pro" aria-pressed="false">Profi</button>
+                </div>
                 <span class="feed-status" id="feed-status" data-tone="muted">Verbinde …</span>
                 <time id="clock" aria-label="Lokale Uhrzeit">––:––:––</time>
             </div>
@@ -57,7 +61,7 @@
         </div>
     </div>
 
-    <div class="ticker-band news-band" aria-label="Finanznachrichten">
+    <div class="ticker-band news-band calm-optional" aria-label="Finanznachrichten">
         <div class="shell ticker-inner">
             <span class="ticker-label"><i aria-hidden="true"></i>FINANZ-NEWS</span>
             <div class="ticker-window" id="news-window">
@@ -82,9 +86,6 @@
                         <span class="autopilot-dot" aria-hidden="true"></span>
                         <span id="autopilot-button-label">Training starten</span>
                     </button>
-                    <button type="button" class="button secondary" id="paper-live-button" disabled>
-                        <span id="paper-live-label">Papier-Ticks</span>
-                    </button>
                     <button type="button" class="button" id="run-button" disabled>
                         <span class="run-icon" aria-hidden="true"></span>
                         <span id="run-button-label">Handel starten</span>
@@ -94,9 +95,9 @@
 
             <div class="terminal-kpis" aria-label="Kennzahlen">
                 <div class="kpi">
-                    <span>Spielgeld · Ticks</span>
+                    <span>Spielgeldkonto</span>
                     <strong id="equity">–</strong>
-                    <small id="equity-note">Tick-Konto</small>
+                    <small id="equity-note">Papierkonto</small>
                 </div>
                 <div class="kpi">
                     <span>Nettoergebnis</span>
@@ -115,26 +116,35 @@
                 </div>
             </div>
 
-            <div class="terminal-strip" id="paper-capital-strip" aria-label="Papierkonto getrennt nach Startkapital, Cash und Positionen">
-                <span>Startkapital konfiguriert <b id="paper-config-capital">–</b></span>
-                <span>Startkapital Konto <b id="paper-start-capital">–</b></span>
-                <span>Verfügbares Cash <b id="paper-cash">–</b></span>
-                <span>Reserviert <b id="paper-reserved">–</b></span>
-                <span>Offene Positionen <b id="paper-positions">–</b></span>
-                <span>Equity <b id="paper-equity">–</b><small id="paper-equity-note">Bewertet</small></span>
+            <div class="terminal-strip account-strip" id="paper-capital-strip" aria-label="Spielgeldkonto">
+                <span>Cash <b id="paper-cash">–</b></span>
+                <span>Positionen <b id="paper-positions">–</b></span>
+                <span>Startkapital <b id="paper-start-capital">–</b></span>
             </div>
+            <details class="account-details">
+                <summary>Kontodetails</summary>
+                <div class="terminal-strip">
+                    <span>Konfiguriert <b id="paper-config-capital">–</b></span>
+                    <span>Reserviert <b id="paper-reserved">–</b></span>
+                    <span>Equity <b id="paper-equity">–</b><small id="paper-equity-note">Bewertet</small></span>
+                </div>
+            </details>
 
-            <div class="terminal-strip" aria-label="Systemstatus und Kontowartung">
+            <div class="terminal-strip status-strip" aria-label="Systemstatus">
                 <button type="button" class="button secondary strip-action-inline" id="paper-close-stables" hidden>Stablecoins schließen</button>
                 <span>Aktive Märkte <b id="active-markets">–</b></span>
                 <span>Datenqualität <b id="data-quality">–</b></span>
                 <span>Modelle <b id="model-state">–</b></span>
-                <span>OpenClaw <b id="openclaw-state">–</b></span>
                 <span>Bester Nettoabstand <b id="best-spread">–</b><small id="best-note">Warte auf Kurse</small></span>
-                <span>Börsen <b id="venue-count">–</b><small id="venue-count-note">Verbindungen</small></span>
-                <span>Papier-Tickets <b id="paper-live-state">–</b><small id="paper-live-note">Ein-Klick-Start</small></span>
-                <span>Zweitkonto Arbitrage <b id="secondary-equity">–</b></span>
             </div>
+            <details class="system-details">
+                <summary>Systemstatus</summary>
+                <div class="terminal-strip">
+                    <span>OpenClaw <b id="openclaw-state">–</b></span>
+                    <span>Börsen <b id="venue-count">–</b><small id="venue-count-note">Verbindungen</small></span>
+                    <span>Papier-Tickets <b id="paper-live-state">–</b><small id="paper-live-note">Bereit</small></span>
+                </div>
+            </details>
 
             <div class="terminal-activity">
                 <div class="activity-head">
@@ -153,7 +163,7 @@
                 <strong id="candidate">Kein freigegebener Kandidat</strong>
             </div>
 
-            <div class="world-mini panel" id="world-mini">
+            <div class="world-mini panel calm-optional" id="world-mini">
                 <div class="world-head">
                     <div>
                         <h3>Weltmärkte</h3>
@@ -174,7 +184,7 @@
                 <summary>Weitere Bereiche</summary>
                 <div class="workspace-links">
                     <a href="#analysis">Marktanalyse</a>
-                    <a href="#qualification">Prüfkonto</a>
+                    <a href="#qualification">Ausführungsprüfung</a>
                     <a href="#capital">Kapital &amp; Schutz</a>
                 </div>
             </details>
@@ -209,7 +219,7 @@
                 <div class="chart-stats" aria-label="Aktuelle Kursspanne">
                     <span>Kaufen <b id="chart-ask">–</b></span>
                     <span>Verkaufen <b id="chart-bid">–</b></span>
-                    <span>Spanne der Mittelkurse <b id="chart-spread">–</b></span>
+                    <span class="calm-optional">Spanne der Mittelkurse <b id="chart-spread">–</b></span>
                 </div>
                 <div class="chart-plot">
                     <canvas id="price-chart" tabindex="0" aria-describedby="chart-help"></canvas>
@@ -220,7 +230,7 @@
                         <strong id="chart-empty-title">Warte auf Live-Kurse</strong>
                     </div>
                 </div>
-                <div class="chart-foot">
+                <div class="chart-foot calm-optional">
                     <div id="chart-legend" class="chart-legend">Börsen erscheinen mit dem ersten Kurs</div>
                     <span id="chart-updated"></span>
                 </div>
@@ -237,12 +247,12 @@
                     <p class="empty-note">Verbindungen werden geladen.</p>
                 </div>
                 <div class="equity-history">
-                    <div><span>Kontoverlauf · Arbitrage-Konto</span><span id="equity-history-from"></span></div>
-                    <canvas id="equity-chart" role="img" aria-label="Verlauf des Arbitrage-Papierkontos in Euro"></canvas>
+                    <div><span>Kontoverlauf · Spielgeldkonto</span><span id="equity-history-from"></span></div>
+                    <canvas id="equity-chart" role="img" aria-label="Verlauf des Spielgeldkontos in Euro"></canvas>
                 </div>
                 <div class="cash-summary">
-                    <div><span>Cash · Arbitrage-Konto</span><strong id="cash">–</strong></div>
-                    <div><span>Abschlüsse · Arbitrage</span><strong id="trade-count">–</strong></div>
+                    <div><span>Cash</span><strong id="cash">–</strong></div>
+                    <div><span>Abschlüsse</span><strong id="trade-count">–</strong></div>
                 </div>
             </article>
         </section>
@@ -311,13 +321,13 @@
                 <div class="panel-head">
                     <div>
                         <h3 id="trades-title">Papierabschlüsse</h3>
-                        <p>Zuletzt simuliert · Arbitrage-Konto</p>
+                        <p>Zuletzt simuliert · Spielgeldkonto</p>
                     </div>
                 </div>
                 <div class="table-scroll" tabindex="0" aria-label="Papierabschlüsse">
                     <table>
-                        <thead><tr><th scope="col">Uhrzeit</th><th scope="col">Paar</th><th scope="col">Kaufen → Verkaufen</th><th scope="col" class="number">Menge</th><th scope="col" class="number">Netto</th></tr></thead>
-                        <tbody id="trades"><tr><td colspan="5" class="table-empty">Noch keine simulierten Abschlüsse.</td></tr></tbody>
+                        <thead><tr><th scope="col">Uhrzeit</th><th scope="col">Paar</th><th scope="col">Seite</th><th scope="col" class="number">Menge</th><th scope="col" class="number">Kurs</th></tr></thead>
+                        <tbody id="trades"><tr><td colspan="5" class="table-empty">Noch keine Papierabschlüsse.</td></tr></tbody>
                     </table>
                 </div>
             </article>
@@ -622,10 +632,10 @@
             </article>
         </section>
         <section id="qualification" class="analysis-section" data-view="lab" aria-labelledby="qualification-title">
-            <div class="section-title"><h2 id="qualification-title">Prüfkonto</h2><span>25 € · getrennt</span></div>
+            <div class="section-title"><h2 id="qualification-title">Ausführungsprüfung</h2><span>BTC/EUR · Papier-Prüfstrecke</span></div>
             <article class="panel tool-panel">
                 <div class="panel-head">
-                    <div><h3>BTC/EUR · Binance ↔ Bitvavo</h3><p id="qualification-status">Verbindet …</p></div>
+                    <div><h3>BTC/EUR · Binance ↔ Bitvavo</h3><p id="qualification-status">Prüfstrecke · kein eigenes Handelskonto</p></div>
                     <button class="button secondary" type="button" id="qualification-run" disabled>Prüfung starten</button>
                 </div>
                 <div class="tool-body">

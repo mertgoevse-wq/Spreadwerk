@@ -358,51 +358,69 @@ function renderOpportunities(opportunities) {
 }
 
 function headlineBook() {
-    // The tick ledger is the account the bot actually trades.  The older
-    // arbitrage ledger keeps its own audited balance and must not be mixed in.
+    // One paper account. The legacy arbitrage ledger is only a market scanner;
+    // its balance is deliberately not mixed into this headline.
     const raw = state?.account || {};
     const live = state?.paper_live || {};
     if (Number.isFinite(live.equity_eur) && Number.isFinite(live.start_capital_eur)) {
         return { ...raw, live: true, equity_eur: live.equity_eur, pnl_eur: live.pnl_eur,
             cash_eur: live.cash_eur, initial_eur: live.start_capital_eur,
-            trade_count: live.closed_total, max_drawdown_pct: live.drawdown_pct };
+            trade_count: live.closed_total, max_drawdown_pct: live.drawdown_pct,
+            trades: live.trades || [], history: live.history || [] };
     }
-    return { ...raw, live: false };
+    return { ...raw, live: false, history: [] };
+}
+
+function tradeTime(trade) {
+    if (Number.isFinite(trade.ts)) return formatTime(trade.ts);
+    if (typeof trade.created_at !== "string") return "–";
+    const moment = Date.parse(trade.created_at.replace(" ", "T") + "Z");
+    return Number.isFinite(moment) ? clock.format(moment) : trade.created_at;
 }
 
 function renderAccount(account) {
     const book = headlineBook();
-    setText("secondary-equity", formatNumber(account.equity_eur, money));
     setText("equity", formatNumber(book.equity_eur, money));
     const initial = formatNumber(book.initial_eur, money);
     const seeded = !book.live && account.seeded && account.seed_symbol && account.seed_venue;
-    const equityNote = book.live ? "Tick-Konto · Start " + initial
+    const equityNote = book.live ? "Spielgeldkonto · Start " + initial
         : !Number.isFinite(book.equity_eur) && seeded ? "Kurs für Kontobewertung fehlt"
-        : seeded ? "Start " + initial + " · " + pair(account.seed_symbol).split("/")[0] + " bei " + venueName(account.seed_venue)
+        : seeded ? "Start " + initial + " · " + pair(account.seed_symbol).split("/")[0]
             : "Startkapital " + initial;
     setText("equity-note", equityNote);
     present("pnl", formatNumber(book.pnl_eur, signedMoney), movementTone(book.pnl_eur));
-    const pnlParts = book.live ? ["Tick-Konto seit Start"]
+    const pnlParts = book.live ? ["Spielgeldkonto seit Start"]
         : ["Realisiert " + formatNumber(account.realized_eur, preciseMoney)];
     if (Number.isFinite(book.max_drawdown_pct)) {
         pnlParts.push("Max. DD " + decimal.format(book.max_drawdown_pct) + " %");
     }
-    if (Number.isFinite(account.blocked_by_cost_count)) {
+    if (Number.isFinite(account.blocked_by_cost_count) && account.blocked_by_cost_count > 0) {
         pnlParts.push(decimal.format(account.blocked_by_cost_count) + " durch Kosten blockiert");
     }
     setText("pnl-note", pnlParts.join(" · "));
     setText("cash", formatNumber(book.cash_eur, money));
-    const trades = Array.isArray(account.trades) ? account.trades : [];
+    const trades = Array.isArray(book.trades) ? book.trades : [];
     setText("trade-count", String(book.trade_count ?? trades.length));
-    const rows = [...trades].sort((a, b) => b.ts - a.ts).slice(0, 12).map((trade) => {
+    const rows = [...trades].sort((a, b) => (b.ts ?? Date.parse(b.created_at || 0)) - (a.ts ?? Date.parse(a.created_at || 0)))
+        .slice(0, 12).map((trade) => {
         const row = node("tr");
+        if (trade.side === "BUY" || trade.side === "SELL") {
+            const side = cell(trade.side === "BUY" ? "Kauf" : "Verkauf");
+            side.dataset.tone = trade.side === "BUY" ? "good" : "bad";
+            row.append(cell(tradeTime(trade)), cell(pair(trade.symbol)), side,
+                cell(formatNumber(trade.quantity, units), "number"),
+                cell(formatPrice(trade.price_quote), "number"));
+            return row;
+        }
         const net = cell(formatNumber(trade.net_eur, preciseMoney), "number");
         net.dataset.tone = movementTone(trade.net_eur);
-        row.append(cell(formatTime(trade.ts)), cell(pair(trade.symbol)), cell(venueName(trade.buy) + " → " + venueName(trade.sell)), cell(formatNumber(trade.quantity, units), "number"), net);
+        row.append(cell(formatTime(trade.ts)), cell(pair(trade.symbol)),
+            cell(venueName(trade.buy) + " → " + venueName(trade.sell)),
+            cell(formatNumber(trade.quantity, units), "number"), net);
         return row;
     });
-    byId("trades").replaceChildren(...(rows.length ? rows : [emptyRow(5, "Noch keine simulierten Abschlüsse.")]));
-    drawEquity(account);
+    byId("trades").replaceChildren(...(rows.length ? rows : [emptyRow(5, "Noch keine Papierabschlüsse.")]));
+    drawEquity(book);
 }
 
 function prepareCanvas(canvas, context) {
@@ -1192,7 +1210,7 @@ function render() {
 
     if (!state) return;
     const account = state.account || {};
-    const running = Boolean(state.running);
+    const running = Boolean(state.paper_live?.running ?? state.running);
     const canRun = state.mode === "PAPER_ONLY";
     const runLabel = !connected ? "Status unbekannt" : state.error ? "Störung" : running ? "Papierhandel aktiv" : "Papierhandel pausiert";
     present("run-status", runLabel, !connected ? "warn" : state.error ? "bad" : running ? "good" : "muted");
@@ -1317,18 +1335,14 @@ priceChart.addEventListener("keydown", (event) => {
 
 function renderPaperLive() {
     const live = state?.paper_live || {};
-    const button = byId("paper-live-button");
     const running = Boolean(live.running);
-    button.disabled = busy || !connected || state?.mode !== "PAPER_ONLY";
-    button.dataset.running = String(running);
-    setText("paper-live-label", running ? "Ticks anhalten" : "Papier-Ticks");
     const count = Number(live.position_count || 0);
     present("paper-live-state", running ? count + " offen" : "aus", running ? "good" : "muted");
     const cash = live.cash_by_quote || {};
     const equity = Number(live.equity_eur);
     setText("paper-live-note", running
         ? `${Number.isFinite(equity) ? money.format(equity) : "–"} · EUR ${decimal.format(cash.EUR || 0)}`
-        : "Ein-Klick-Start");
+        : "Bereit");
     // Configured target, audited start capital, cash, inventory and equity are
     // separate figures: a legacy account keeps its real balance.
     const configured = Number(live.configured_capital_eur ?? live.budget_eur);
@@ -1365,13 +1379,13 @@ function renderPaperLive() {
 window.addEventListener("resize", () => setTicker(tickerSource));
 
 byId("run-button").addEventListener("click", () => {
-    const running = !state.running;
-    act("/api/run", { running }, running ? "Papierhandel gestartet." : "Papierhandel pausiert.");
+    const current = Boolean(state?.paper_live?.running ?? state?.running);
+    act("/api/run", { running: !current }, current ? "Papierhandel pausiert." : "Papierhandel gestartet.");
 });
-byId("paper-live-button").addEventListener("click", () => {
+byId("paper-live-button")?.addEventListener("click", () => {
     const action = state?.paper_live?.running ? "stop" : "start";
     act("/api/paper-live", { action },
-        action === "start" ? "Papier-Ticks gestartet." : "Papier-Ticks angehalten.");
+        action === "start" ? "Spielgeldkonto gestartet." : "Spielgeldkonto angehalten.");
 });
 byId("paper-close-stables")?.addEventListener("click", () => {
     act("/api/paper-live", { action: "close-cash-like" },
@@ -1412,7 +1426,38 @@ byId("auto-button").addEventListener("click", () => {
     act("/api/ai", { automatic }, automatic ? "Automatische KI-Analyse aktiviert." : "Automatische KI-Analyse deaktiviert.");
 });
 
+const dashboardModeKey = "spreadwerk.dashboard-mode.v1";
 const collapsedPanelsKey = "spreadwerk.collapsed-panels.v1";
+
+function readDashboardMode() {
+    try {
+        return localStorage.getItem(dashboardModeKey) === "pro" ? "pro" : "calm";
+    } catch {
+        return "calm";
+    }
+}
+
+function applyDashboardMode(mode, persist = true) {
+    const selected = mode === "pro" ? "pro" : "calm";
+    document.body.dataset.dashboardMode = selected;
+    for (const button of document.querySelectorAll("button[data-dashboard-mode]")) {
+        button.setAttribute("aria-pressed", String(button.dataset.dashboardMode === selected));
+    }
+    for (const details of document.querySelectorAll("details.account-details, details.system-details")) {
+        details.open = selected === "pro";
+    }
+    if (persist) {
+        try {
+            localStorage.setItem(dashboardModeKey, selected);
+        } catch {
+            // The view preference is optional; blocking storage must not block the dashboard.
+        }
+    }
+}
+
+for (const button of document.querySelectorAll("button[data-dashboard-mode]")) {
+    button.addEventListener("click", () => applyDashboardMode(button.dataset.dashboardMode));
+}
 
 function readCollapsedPanels() {
     try {
@@ -1488,6 +1533,7 @@ window.addEventListener("resize", () => {
 });
 updateNav();
 setupPanelCollapses();
+applyDashboardMode(readDashboardMode(), false);
 const updateClock = () => setText("clock", clock.format(new Date()));
 updateClock();
 setInterval(updateClock, 1000);

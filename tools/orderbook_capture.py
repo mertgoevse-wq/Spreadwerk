@@ -5,6 +5,7 @@ import argparse
 import json
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -15,7 +16,7 @@ if str(ROOT) not in sys.path:
 
 from maker_execution import snapshot_path  # noqa: E402
 
-SPOT = "https://data-api.binance.vision/api/v3/ticker/bookTicker"
+SPOT = "https://api.binance.com/api/v3/ticker/bookTicker"
 PERP = "https://fapi.binance.com/fapi/v1/ticker/bookTicker"
 MAX_BYTES = 16_384
 
@@ -42,31 +43,75 @@ def snapshot_from_payload(payload, *, symbol, market, ts=None):
     return row if row["ask"] >= row["bid"] else None
 
 
+def _skew_summary(samples):
+    if not samples:
+        return {"pairs": 0, "median_ms": None, "p95_ms": None, "max_ms": None}
+    ordered = sorted(samples)
+    p95 = ordered[min(len(ordered) - 1, max(0, int(len(ordered) * 0.95) - 1))]
+    return {
+        "pairs": len(ordered),
+        "median_ms": round(ordered[len(ordered) // 2], 1),
+        "p95_ms": round(p95, 1),
+        "max_ms": round(ordered[-1], 1),
+    }
+
+
 def capture(data_dir, *, symbols, markets=("spot", "perp"), seconds=60,
             interval=2.0, fetch=fetch_book, now=time.time):
-    """Poll both public books and append one JSONL row per observation."""
+    """Poll both public books together and append paired JSONL observations.
+
+    A pair is written only when every requested leg succeeded.  The shared
+    ``pair_ts`` is the later local receive time; ``skew_ms`` is the measured
+    difference.  This is the closest a public REST poll can get to one moment;
+    it is not an exchange sequence or an atomic snapshot.
+    """
     data_dir = Path(data_dir)
+    markets = tuple(markets)
     paths = {(symbol, market): snapshot_path(data_dir, symbol, market)
              for symbol in symbols for market in markets}
     for path in paths.values():
         path.parent.mkdir(parents=True, exist_ok=True)
     written = {key: 0 for key in paths}
-    deadline = now() + max(0.0, seconds)
-    while now() < deadline:
-        for symbol in symbols:
-            for market in markets:
-                url = f"{(SPOT if market == 'spot' else PERP)}?symbol={symbol}"
+    failures = 0
+    skew_samples, start = [], now()
+    pair_index = 0
+    deadline = start + max(0.0, seconds)
+    workers = max(2, len(markets))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        while now() < deadline:
+            for symbol in symbols:
+                def fetch_leg(market):
+                    url = f"{(SPOT if market == 'spot' else PERP)}?symbol={symbol}"
+                    sent_ts = int(now() * 1000)
+                    payload = fetch(url)
+                    return market, sent_ts, int(now() * 1000), payload
+
+                results = {}
                 try:
-                    row = snapshot_from_payload(fetch(url), symbol=symbol,
-                                                market=market)
-                except (OSError, ValueError, KeyError):
+                    for market, sent_ts, recv_ts, payload in pool.map(fetch_leg, markets):
+                        row = snapshot_from_payload(payload, symbol=symbol,
+                                                    market=market, ts=recv_ts)
+                        if row:
+                            row["leg_ts"] = recv_ts
+                            row["leg_sent_ts"] = sent_ts
+                            results[market] = row
+                except (OSError, ValueError, KeyError, TypeError):
+                    failures += 1
                     continue
-                if not row:
+                if len(results) != len(markets):
+                    failures += 1
                     continue
-                with paths[(symbol, market)].open("a", encoding="utf-8") as stream:
-                    stream.write(json.dumps(row, separators=(",", ":")) + "\n")
-                written[(symbol, market)] += 1
-        time.sleep(max(0.25, interval))
+                pair_index += 1
+                pair_ts = max(row["ts"] for row in results.values())
+                skew = pair_ts - min(row["ts"] for row in results.values())
+                pair_id = f"{int(start * 1000)}-{pair_index}"
+                for market, row in results.items():
+                    row.update(pair_id=pair_id, pair_ts=pair_ts, skew_ms=skew)
+                    with paths[(symbol, market)].open("a", encoding="utf-8") as stream:
+                        stream.write(json.dumps(row, separators=(",", ":")) + "\n")
+                    written[(symbol, market)] += 1
+                skew_samples.append(skew)
+            time.sleep(max(0.25, interval))
     return {
         "status": "complete" if any(written.values()) else "unavailable",
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -74,6 +119,13 @@ def capture(data_dir, *, symbols, markets=("spot", "perp"), seconds=60,
         "written": {f"{symbol}-{market}": count
                     for (symbol, market), count in written.items()},
         "total": sum(written.values()),
+        "pairs": pair_index,
+        "failures": failures,
+        "skew": _skew_summary(skew_samples),
+        "note": ("Both legs are fetched concurrently in one poll. Timestamps are "
+                 "local send/receive times, not an exchange match sequence. The "
+                 "spot leg uses api.binance.com because the public data-api mirror "
+                 "was measured about 850 ms slower and would dominate the skew."),
     }
 
 

@@ -1,6 +1,6 @@
 # Spreadwerk
 
-Lokaler Papierhandel und Krypto-Forschung für Windows. Spreadwerk zeigt öffentliche Euro-Kurse, prüft Strategien nach Kosten und trainiert Modelle auf der CPU. Die Oberfläche ist in vier Tabs gegliedert — **Übersicht**, **Märkte**, **Training** und **Labor** —, sodass im Alltag nur Kontostand, Kurschart und der eine Trainingsknopf sichtbar sind. Alle Analyse-, Anbieter- und Schutzfunktionen bleiben unter **Labor** erhalten.
+Lokaler Papierhandel und Krypto-Forschung für Windows. Spreadwerk zeigt öffentliche Euro-Kurse, prüft Strategien nach Kosten und trainiert Modelle auf der CPU. Die Oberfläche ist in vier Tabs gegliedert — **Übersicht**, **Märkte**, **Training** und **Labor** — und kennt zwei Ansichten: **Aufgeräumt** zeigt nur das eine Spielgeldkonto, den Kurschart und die wichtigsten Schalter; **Profi** blendet News, Weltmärkte, Kontodetails und Systemstatus zusätzlich ein. Alle Analyse-, Anbieter- und Schutzfunktionen bleiben unter **Labor** erhalten.
 
 Ein Knopf startet die **Trainings-Suite**: FinBERT, LightGBM, PyTorch LSTM, FinRL/PPO, Orderbuch-Mikrostruktur, Qwen Lokal und den KI-Trainer nacheinander. Ein Dock im Kopf und eine Modellliste zeigen jederzeit, was gerade trainiert und wie weit der Lauf ist.
 
@@ -32,7 +32,9 @@ curl.exe http://127.0.0.1:8766/api/global
 curl.exe http://127.0.0.1:8766/api/news
 ```
 
-**Oberfläche:** Ruhiges helles Design ohne Neon, ab 1180 px ein einziger Bildschirm ohne Seitenscrollen. Links Kontostand, Training und Weltmärkte, rechts Kurschart und Börsen, darunter ein Live-Band mit echten Finanzschlagzeilen aus 14 RSS-Quellen. KI-generierte Bulletins werden bewusst weder als Nachricht noch als FinBERT-Trainingslabel verwendet.
+**Nachtrag 22.11.2026:** Spot und Perp werden jetzt parallel mit `pair_id`/`skew_ms` erfasst; der letzte 300-s-Lauf lieferte 333 Paare (Median 29 ms, p95 59 ms, 1 Ausreißer verworfen, 332 gültige Paare, Maker-Report p95 **62 ms**, `same_moment=true`). Mit realistischen Binance-Gebühren (Regular 10/2 bp, BNB 7,5/1,8 bp) bleiben **0** Reduced-Carry-Kandidaten; die 3 Kandidaten bei 2/2 bp sind ausdrücklich Annahme und **nicht freigegeben**. Der Paper-Forward-Test für BTC/ETH/XRP ist registriert und wartet auf Tagesdaten (`waiting_for_data`, 0 Trades). Details: [RESEARCH_NEXT_2026-11-22.md](docs/RESEARCH_NEXT_2026-11-22.md).
+
+**Oberfläche:** Ruhiges helles Design ohne Neon, ab 1180 px ein einziger Bildschirm ohne Seitenscrollen. **Aufgeräumt** zeigt links das eine Spielgeldkonto, Aktivität und Research-Status, rechts Kurschart und Börsen; **Profi** ergänzt Weltmärkte, News-Band, Chartdetails und Systemstatus. Alle Detailfelder sind zusätzlich einklappbar. KI-generierte Bulletins werden bewusst weder als Nachricht noch als FinBERT-Trainingslabel verwendet.
 
 ## Start
 
@@ -43,10 +45,11 @@ curl.exe http://127.0.0.1:8766/api/news
 
 **Weiterlesen** · [Training & Daten](docs/ML_LAB.md) · [Anbieter & Agenten](docs/OPENCLAW.md) · [Strategie-Schwarm](docs/SWARM_LAB.md) · [Agent-Skills](.agents/skills/README.md) · [Profitabilitätsplan](docs/PROFITABILITY_PLAN.md) · [Übergabe](docs/AGENT_HANDOFF.md)
 
-## Paper-Arbitrage (25 €) & Live-Prüfkonto
+## Ein Spielgeldkonto & Ausführungsprüfung
 
-- **Hauptkonto (`data/paper.db`)**: Startet mit je 12,50 € auf Kraken und Coinbase, baut auf Coinbase einmalig einen virtuellen Startbestand auf und prüft nach zwei frischen Kursbestätigungen auf Netto-Spreads nach Gebühren (`0,80 %` Kraken, `0,60 %` Coinbase, `0,05 %` Slippage und Nettopuffer). Zusätzlich werden `max_drawdown_pct`, `max_drawdown_eur` und `blocked_by_cost_count` ausgewiesen.
-- **Separates Live-Prüfkonto (`data/qualification-v1.db`)**: Prüft BTC/EUR zwischen Binance und Bitvavo mit eigenen 25 € Spielgeld, berücksichtigt vollständige Hin- und Rückumläufe (`cycle_hurdle_bps = 65` Bp., `max_drawdown_eur`) und vergleicht laufend gegen passives Halten desselben Startbestands.
+- **Ein Konto (`data/paper-multi-live.db`)**: Das sichtbare PaperLive-Konto ist der einzige Handelsbestand. Equity, PnL, Cash, Positionen, Abschlüsse und Kontoverlauf kommen aus diesem Ledger. Der Handelsknopf im Kopf startet und stoppt genau dieses Konto.
+- **Kein Zweitkonto**: Der ältere Arbitrage-Ledger (`data/paper.db`) bleibt nur als Markt-Scanner für Chancen und Kostenfilter aktiv (`running=False`); sein Guthaben wird nicht mehr als Konto angezeigt und nicht mit dem Spielgeldkonto vermischt. Die Historie bleibt unangetastet.
+- **Ausführungsprüfung (`data/qualification-v1.db`)**: Prüft BTC/EUR zwischen Binance und Bitvavo als separate Prüfstrecke (kein eigenes Handelskonto) und blockiert die Echtgeld-Schleuse bei zu wenigen positiven Umläufen.
 - **Sicherheit**: Spreadwerk nutzt ausschließlich öffentliche Marktdaten und enthält keine Schnittstelle für Echtgeldorders (`mode = "PAPER_ONLY"`).
 
 ## Historische Kalibrierung, KI-Modelllabor & Trainings-Register
@@ -66,7 +69,7 @@ Unter **KI-Modelllabor · Einklick-Training & Strategieprüfung** (`#strategy`) 
 ## Mikro-Kapital-Allokator & 5-Gate-Schutzschleuse (`#capital`)
 
 - **Mikro-Kapital-Allokator (`allocator.py`, `POST /api/allocation`)**: Verteilt das konfigurierbare Startbudget (Standard `25 €`, Reserve `20 %`, Max. Coin-Anteil `40 %`, Max. Tagesverlust `5 €`) nach Mindestordergröße (`min_quote`), Spread, Orderbuchtiefe, Hummingbot-Inventory-Skew und ML-Walk-Forward-Freigabe.
-- **5-Gate Echtgeld-Schutzschleuse (`live_gate.py`, `POST /api/live-gate`)**: Prüft objektiv `>= 3` verifizierte Trainingsläufe, bestandene Walk-Forward-Qualifikation, `>= 5` positive Umläufe im Prüfkonto, Drawdown `< 5,0 %` sowie manuelle Bestätigung (`"ECHTGELD-FREIGABE"`) inkl. Not-Aus-Kill-Switch. Das System bleibt unabhängig davon dauerhaft auf `mode == "PAPER_ONLY"`.
+- **5-Gate Echtgeld-Schutzschleuse (`live_gate.py`, `POST /api/live-gate`)**: Prüft objektiv `>= 3` verifizierte Trainingsläufe, bestandene Walk-Forward-Qualifikation, `>= 5` positive Umläufe in der Ausführungsprüfung, Drawdown `< 5,0 %` sowie manuelle Bestätigung (`"ECHTGELD-FREIGABE"`) inkl. Not-Aus-Kill-Switch. Das System bleibt unabhängig davon dauerhaft auf `mode == "PAPER_ONLY"`.
 
 ## KI-Anbieter, Rollenverteilung, OpenClaw & Agenten-API
 

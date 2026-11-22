@@ -1282,7 +1282,7 @@ byId("live-gate-arm")?.addEventListener("click", () => submitLiveGate(true));
 byId("live-gate-disarm")?.addEventListener("click", () => submitLiveGate(false));
 byId("qualification-run").addEventListener("click", () => {
     const running = !state.qualification.running;
-    act("/api/qualification", {running}, running ? "Live-Prüfkonto gestartet." : "Live-Prüfkonto pausiert.");
+    act("/api/qualification", {running}, running ? "Ausführungsprüfung gestartet." : "Ausführungsprüfung pausiert.");
 });
 
 function showQualification(candidate) {

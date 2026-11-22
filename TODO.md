@@ -100,3 +100,20 @@ Nach größeren Änderungen `python tools/project_graph.py` ausführen und die P
       sofort ab. 306 Tests grün.
 - [ ] **Walk-Forward:** 8 Märkte, 0 qualifiziert; nächster Schritt sind mehr
       Märkte und ein Vergleich der Faltungen gegen die Kostenstressstufe.
+
+## Erledigt am 22. November 2026
+- [x] **Dashboard aufgeräumt:** zwei Ansichten **Aufgeräumt/Profi**, Detailfelder
+      in `Kontodetails`/`Systemstatus`, News und Weltmärkte nur im Profi-Modus.
+- [x] **Ein Spielgeldkonto:** PaperLive ist das einzige sichtbare Konto; der alte
+      Arbitrage-Ledger ist ein schreibgeschützter Scanner, die Prüfstrecke kein Konto.
+- [x] **Gepaarte Spot/Perp-Snapshots:** beide Legs gleichzeitig, `pair_id`,
+      `pair_ts`, `leg_ts`, `skew_ms`; Maker-Budget verlangt Same-Moment-Gate.
+- [x] **Realistische Spot-Maker-Gebühren:** Regular 10 bp / BNB 7,5 bp;
+      Reduced-Kandidaten bestehen damit nicht (0 realistisch, 0 Promotion).
+- [x] **Paper-Forward-Test:** drei Reduced-Kandidaten vorab registriert, feste
+      3/3-bp-Annahme, realistische 8,5/2,8-bp-Überlagerung, CUSUM und Abbruchregeln;
+      Status `waiting_for_data`, 0 Trades, keine Freigabe.
+- [ ] **Historische Orderbuch-Historie:** weiterhin die größte Lücke für echte
+      Maker-Fills; die neue Stichprobe ersetzt keine Handelshistorie.
+- [ ] **Täglicher Forward-Refresh:** nach UTC-Close
+      `tools/carry_forward.py --data-dir data --refresh` einplanen.

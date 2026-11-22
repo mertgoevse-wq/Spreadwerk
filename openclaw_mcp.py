@@ -42,7 +42,7 @@ def status(snapshot):
     universe = obj(obj(snapshot.get("universe")).get("summary"))
     result = {
         "mode": "PAPER_ONLY",
-        "paper_running": snapshot.get("running") is True,
+        "paper_running": snapshot.get("paper_running", snapshot.get("running")) is True,
         "venues": {venue: counts(obj(coverage[venue]), "fresh", "eligible", "indications")
                    for venue in VENUES if venue in coverage},
         **counts(obj(snapshot.get("account")), "trade_count"),

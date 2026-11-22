@@ -107,7 +107,25 @@ code {
     color: var(--text);
     border-bottom-color: var(--copper);
 }
-.header-status { gap: 14px; font-size: 11px; color: var(--muted); }
+.header-status { gap: 12px; font-size: 11px; color: var(--muted); flex-wrap: wrap; justify-content: flex-end; }
+.view-switch { display: inline-flex; border: 1px solid var(--rule-strong); }
+.view-switch button {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: 650 8.5px var(--sans);
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    padding: 4px 7px;
+}
+.view-switch button + button { border-left: 1px solid var(--rule); }
+.view-switch button[aria-pressed="true"] { background: var(--text); color: #f8f5ee; }
+.view-switch button:hover { color: var(--text); }
+.view-switch button[aria-pressed="true"]:hover { color: #f8f5ee; }
+body[data-dashboard-mode="calm"] .calm-optional { display: none !important; }
+.account-details, .system-details { border-bottom: 1px solid var(--rule); }
+.account-details summary, .system-details summary { padding: 4px 1px; font-size: 9.5px; }
+.account-details .terminal-strip, .system-details .terminal-strip { border-top: 0; border-bottom: 0; }
 #clock { font-family: var(--mono); font-size: 11.5px; color: var(--muted); letter-spacing: 0.04em; }
 .feed-status { font-size: 10px; padding: 2px 0; border-radius: 0; background: transparent; letter-spacing: 0.06em; text-transform: uppercase; }
 .feed-status[data-tone="good"] { background: transparent; color: var(--good); }
@@ -252,6 +270,9 @@ code {
         padding: 10px 0 12px;
         overflow: hidden;
     }
+    body[data-dashboard-mode="calm"] main.workspace.dash-mode {
+        height: calc(100dvh - 92px);
+    }
     .dash-mode #overview {
         display: flex;
         flex-direction: column;
@@ -284,7 +305,7 @@ code {
     .dash-mode .terminal-log, .dash-mode .activity-details { display: none; }
     .dash-mode .terminal-head { padding: 0; gap: 6px; }
     .dash-mode .terminal-title { min-height: 18px; }
-    .dash-mode .terminal-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 5px; width: 100%; }
+    .dash-mode .terminal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 5px; width: 100%; }
     .dash-mode .terminal-actions .run-status { grid-column: 1 / -1; font-size: 10.5px; line-height: 1.2; }
     .dash-mode .terminal-actions .button { min-width: 0; min-height: 34px; padding: 5px 4px; font-size: 10.5px; line-height: 1.15; white-space: normal; }
     .dash-mode .terminal-actions .autopilot-button { min-width: 0; font: 600 10.5px var(--sans); letter-spacing: 0; text-transform: none; }

@@ -37,22 +37,38 @@ def _carry(data_dir, costs):
     }
 
 
+DEFAULT_MODES = (
+    ("public", 10.0, 2.0, "Binance Regular ohne BNB: 10 bp Spot-Maker, 2 bp Perp-Maker"),
+    ("realistic", 7.5, 1.8, "Binance Regular mit BNB-Rabatt: 7,5 bp Spot-Maker, 1,8 bp Perp-Maker"),
+    ("reduced", 2.0, 2.0, "Annahme: 2 bp Spot-Maker, 2 bp Perp-Maker (kein gemessener Tarif)"),
+)
+
+
 def review(data_dir, *, modes=None):
-    """Run public and reduced maker-fee scenarios on the same snapshots."""
-    modes = modes or (("public", 10.0, 2.0), ("reduced", 2.0, 2.0))
+    """Run public, realistic and assumed maker-fee scenarios on one sample."""
+    modes = modes or DEFAULT_MODES
     scenarios = {}
     assumed = []
-    for name, spot_fee, perp_fee in modes:
+    for name, spot_fee, perp_fee, fee_note in modes:
         measured = maker_review(
             data_dir, SYMBOLS, maker_fee_spot_bps=spot_fee,
             maker_fee_perp_bps=perp_fee, max_leg_bps=5.0,
         )
         carry = _carry(data_dir, measured.get("carry_costs"))
+        kind = "public" if name == "public" else "realistic" if name == "realistic" else "assumed"
         scenarios[name] = {"maker": measured, "carry": carry,
-                           "fee_scenario": "public" if name == "public" else "assumed"}
-        if name != "public" and carry:
+                           "fee_scenario": kind, "fee_note": fee_note}
+        if kind == "assumed" and carry:
             assumed.extend({**row, "scenario": name}
                            for row in carry["results"] if row.get("candidate"))
+    reduced_candidates = {
+        row["symbol"] for row in ((scenarios.get("reduced") or {}).get(
+            "carry") or {}).get("results", []) if row.get("candidate")
+    }
+    realistic_candidates = {
+        row["symbol"] for row in ((scenarios.get("realistic") or {}).get(
+            "carry") or {}).get("results", []) if row.get("candidate")
+    }
     return {
         "status": ("measured" if any(value["maker"]["measured"]
                                      for value in scenarios.values())
@@ -63,15 +79,29 @@ def review(data_dir, *, modes=None):
         "candidate_count": 0,
         "assumed_candidate_count": len(assumed),
         "assumed_candidates": assumed,
+        "realistic_candidate_count": len(realistic_candidates),
+        "realistic_candidates": sorted(realistic_candidates),
+        "reduced_survives_realistic": bool(
+            reduced_candidates and reduced_candidates <= realistic_candidates
+        ),
         "public_within_5bp": (scenarios.get("public") or {}).get(
+            "maker", {}).get("legs_within_5bp"),
+        "realistic_within_5bp": (scenarios.get("realistic") or {}).get(
             "maker", {}).get("legs_within_5bp"),
         "reduced_within_5bp": (scenarios.get("reduced") or {}).get(
             "maker", {}).get("legs_within_5bp"),
         "promotion_allowed": False,
         "orders": 0,
-        "note": ("Die reduzierte Gebührenstufe ist eine Annahme, kein "
-                 "gemessener Fill. Auch ein positives Carry-Ergebnis bleibt "
-                 "ohne Promotion gesperrt."),
+        "fee_sources": [
+            "https://www.binance.com/en/fee/trading",
+            "https://www.binance.com/en/vip-portal/liquidity-hub",
+        ],
+        "note": ("Der reduzierte Satz ist eine Annahme, kein gemessener Fill. "
+                 "Der realistische Satz ist Binance Regular mit BNB-Rabatt "
+                 "(7,5 bp Spot, 1,8 bp Perp) und schließt den Adverse-Abschlag "
+                 "des Maker-Modells ein. Ein 0-bp-Spot-Maker-Programm setzt "
+                 "eine gesonderte Zulassung voraus und wird nicht unterstellt. "
+                 "Kein Ergebnis öffnet eine Order."),
     }
 
 
@@ -87,6 +117,7 @@ def main():
                        encoding="utf-8")
     pending.replace(out)
     print(f"{payload['status']} · Public 5 bp {payload['public_within_5bp']} · "
+          f"Realistisch 5 bp {payload['realistic_within_5bp']} · "
           f"Reduziert 5 bp {payload['reduced_within_5bp']}")
     for name, scenario in payload["scenarios"].items():
         maker = scenario["maker"]
@@ -96,7 +127,9 @@ def main():
               f"innerhalb {maker['within_budget']} · "
               f"Carry-Kandidaten {carry.get('candidate_count')}{suffix}")
     print(f"Promotion-Kandidaten: {payload['candidate_count']} · "
-          f"nur unter Annahme: {payload['assumed_candidate_count']}")
+          f"nur unter Annahme: {payload['assumed_candidate_count']} · "
+          f"realistisch: {payload['realistic_candidate_count']} · "
+          f"Annahme überlebt realistische Gebühren: {payload['reduced_survives_realistic']}")
     print(f"Bericht: {out}")
 
 
