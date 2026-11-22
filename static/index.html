@@ -48,14 +48,12 @@
     <div class="ticker-band">
         <div class="shell ticker-inner">
             <span class="ticker-label"><i aria-hidden="true"></i>EUR-KURSBAND</span>
-            <div class="ticker-window" id="ticker-window">
+            <div class="ticker-window" id="ticker-window" tabindex="0" aria-label="EUR-Kursband">
                 <div class="ticker-track" id="ticker-track">
                     <span class="ticker-placeholder">Warte auf Euro-Kurse der Börsen …</span>
                 </div>
             </div>
-            <button type="button" class="ticker-control" id="ticker-control" aria-pressed="false" aria-label="Kursband anhalten">
-                <span aria-hidden="true"></span>
-            </button>
+            <span class="ticker-meta" id="ticker-meta">–</span>
         </div>
     </div>
 
@@ -82,14 +80,14 @@
                     <span class="run-status" id="run-status" data-tone="muted">Lade Kontostand …</span>
                     <button type="button" class="button autopilot-button" id="autopilot-button" disabled>
                         <span class="autopilot-dot" aria-hidden="true"></span>
-                        <span id="autopilot-button-label">Alles trainieren</span>
+                        <span id="autopilot-button-label">Training starten</span>
                     </button>
                     <button type="button" class="button secondary" id="paper-live-button" disabled>
-                        <span id="paper-live-label">Koordinator + Papier-Ticks</span>
+                        <span id="paper-live-label">Papier-Ticks</span>
                     </button>
                     <button type="button" class="button" id="run-button" disabled>
                         <span class="run-icon" aria-hidden="true"></span>
-                        <span id="run-button-label">Papierhandel starten</span>
+                        <span id="run-button-label">Handel starten</span>
                     </button>
                 </div>
             </div>
@@ -127,7 +125,7 @@
             </div>
 
             <div class="terminal-strip" aria-label="Systemstatus und Kontowartung">
-                <button type="button" class="button secondary strip-action-inline" id="paper-close-stables" hidden>Geerbte Stablecoins schließen</button>
+                <button type="button" class="button secondary strip-action-inline" id="paper-close-stables" hidden>Stablecoins schließen</button>
                 <span>Aktive Märkte <b id="active-markets">–</b></span>
                 <span>Datenqualität <b id="data-quality">–</b></span>
                 <span>Modelle <b id="model-state">–</b></span>

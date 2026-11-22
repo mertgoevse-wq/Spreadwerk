@@ -6,15 +6,12 @@ const chartContext = priceChart.getContext("2d");
 const equityChart = byId("equity-chart");
 const equityContext = equityChart.getContext("2d");
 const symbolPicker = byId("symbol-picker");
-const tickerWindow = byId("ticker-window");
 const tickerTrack = byId("ticker-track");
-const tickerControl = byId("ticker-control");
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const historyKey = "spreadwerk.market-history.v1";
 const historySeconds = 900;
 const defaultFreshSeconds = 4;
-const lineColors = ["#0d5c52", "#a6572a", "#3f5a7a", "#7a3f5a", "#6b6a2e", "#57534a"];
-const namedColors = { kraken: 1, bitstamp: 2, coinbase: 0, bitvavo: 3, binance: 4 };
+const lineColors = ["#0f6b5c", "#b45309", "#1d4ed8", "#a21caf", "#4d7c0f", "#475569"];
+const namedColors = { coinbase: 0, bitstamp: 1, kraken: 2, bitvavo: 3, binance: 4 };
 const venueNames = { kraken: "Kraken", bitstamp: "Bitstamp", coinbase: "Coinbase", bitvavo: "Bitvavo", binance: "Binance" };
 const money = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
 const signedMoney = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", signDisplay: "exceptZero" });
@@ -26,7 +23,7 @@ const percent = new Intl.NumberFormat("de-DE", { style: "percent", maximumFracti
 const units = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 9 });
 const clock = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const minuteClock = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit" });
-const usualAssets = ["BTC", "ETH", "SOL", "XRP", "LINK"];
+const usualAssets = ["BTC", "ETH", "SOL", "XRP", "LINK", "BNB", "DOGE", "ADA", "AVAX", "DOT", "LTC", "BCH"];
 const marketHistory = readHistory();
 let activeSymbol = "";
 let activeMinutes = 5;
@@ -38,6 +35,7 @@ let legendKey = "";
 const hiddenVenues = new Set();
 let tickerKeys = "";
 let tickerPrices = [];
+let tickerSource = [];
 let state = null;
 let connected = false;
 let busy = false;
@@ -165,40 +163,42 @@ function recordQuotes(quotes, now) {
 }
 
 function setTicker(quotes) {
-    const ordered = [...quotes].sort((a, b) => assetRank(a.symbol) - assetRank(b.symbol)
-        || a.symbol.localeCompare(b.symbol) || a.venue.localeCompare(b.venue)).slice(0, 14);
+    tickerSource = quotes;
+    const limit = window.innerWidth < 1380 ? 5 : window.innerWidth < 1600 ? 6 : 7;
+    const ranked = [...quotes].sort((a, b) => assetRank(a.symbol) - assetRank(b.symbol)
+        || a.symbol.localeCompare(b.symbol) || a.venue.localeCompare(b.venue));
+    const primary = new Map();
+    for (const quote of ranked) {
+        if (!primary.has(quote.symbol)) primary.set(quote.symbol, quote);
+    }
+    const ordered = [...primary.values()].slice(0, limit);
+    for (const quote of ranked) {
+        if (ordered.length >= limit) break;
+        if (!ordered.includes(quote)) ordered.push(quote);
+    }
     const keys = JSON.stringify(ordered.map(seriesKey));
     if (keys !== tickerKeys) {
         tickerKeys = keys;
         tickerPrices = [];
         tickerTrack.replaceChildren();
-        tickerWindow.classList.toggle("is-moving", ordered.length > 0);
-        tickerControl.disabled = !ordered.length;
         if (ordered.length) {
-            // Each half covers the viewport, even when only a few sources are live.
-            const repeats = Math.ceil(8 / ordered.length);
-            for (let half = 0; half < 2; half += 1) {
-                const group = node("div", undefined, "ticker-group");
-                if (half) group.setAttribute("aria-hidden", "true");
-                for (let repeat = 0; repeat < repeats; repeat += 1) {
-                    ordered.forEach((quote, index) => {
-                        const item = node("span", undefined, "ticker-item");
-                        if (repeat) item.setAttribute("aria-hidden", "true");
-                        const value = node("span", undefined, "ticker-price");
-                        item.append(node("span", pair(quote.symbol), "ticker-pair"), node("span", venueName(quote.venue), "ticker-venue"), value);
-                        group.append(item);
-                        tickerPrices.push({ value, index });
-                    });
-                }
-                tickerTrack.append(group);
+            for (const quote of ordered) {
+                const item = node("span", undefined, "ticker-item");
+                item.style.setProperty("--line-color", venueColor(quote.venue));
+                const value = node("span", undefined, "ticker-price");
+                item.append(node("span", undefined, "ticker-dot"),
+                    node("span", pair(quote.symbol), "ticker-pair"),
+                    node("span", venueName(quote.venue), "ticker-venue"), value);
+                tickerTrack.append(item);
+                tickerPrices.push({ value, quote });
             }
-            tickerWindow.style.setProperty("--ticker-speed", Math.max(28, ordered.length * repeats * 4) + "s");
         } else {
             tickerTrack.append(node("span", "Warte auf Euro-Kurse der Börsen …", "ticker-placeholder"));
         }
     }
-    for (const { value, index } of tickerPrices) {
-        const text = formatPrice(midprice(ordered[index]));
+    setText("ticker-meta", ordered.length ? ordered.length + " Kurse · EUR" : "–");
+    for (const { value, quote } of tickerPrices) {
+        const text = formatPrice(midprice(quote));
         if (value.textContent !== text) value.textContent = text;
     }
 }
@@ -209,9 +209,18 @@ function assetRank(symbol) {
 }
 
 function updateSymbols(quotes) {
-    const symbols = [...new Set([...quotes.map((quote) => quote.symbol),
-        ...[...marketHistory.values()].map((series) => series.symbol), activeSymbol].filter(Boolean))];
-    symbols.sort((a, b) => assetRank(a) - assetRank(b) || a.localeCompare(b));
+    const venuesBySymbol = new Map();
+    for (const { symbol, venue } of [...quotes, ...marketHistory.values()]) {
+        if (!symbol || !venue) continue;
+        const venues = venuesBySymbol.get(symbol) || new Set();
+        venues.add(venue);
+        venuesBySymbol.set(symbol, venues);
+    }
+    const symbols = [...venuesBySymbol.keys()]
+        .filter((symbol) => symbol === activeSymbol || venuesBySymbol.get(symbol).size > 1)
+        .sort((a, b) => assetRank(a) - assetRank(b) || a.localeCompare(b))
+        .slice(0, 30);
+    if (activeSymbol && !symbols.includes(activeSymbol)) symbols.push(activeSymbol);
     const existing = Array.from(symbolPicker.options, (option) => option.value);
     if (symbols.length && existing.join("|") !== symbols.join("|")) {
         symbolPicker.replaceChildren(...symbols.map((symbol) => {
@@ -433,7 +442,7 @@ function drawEquity(account) {
     const y = (value) => height - 8 - (value - min + padding) / (max - min + padding * 2) * (height - 16);
     if (Number.isFinite(initial)) {
         context.lineWidth = 1;
-        context.strokeStyle = "#cbd5e1";
+        context.strokeStyle = "#cfc5b4";
         context.setLineDash([3, 4]);
         context.beginPath();
         context.moveTo(0, y(initial));
@@ -473,7 +482,9 @@ function drawChart(now, series) {
         minimumFractionDigits: 0,
         maximumFractionDigits: max >= 10 ? 2 : 6,
     });
-    const start = now - activeMinutes * 60;
+    const firstSample = series.length
+        ? Math.min(...series.map((line) => line.points[0].ts)) : now;
+    const start = Math.max(now - activeMinutes * 60, firstSample - 2);
     const left = 12;
     const right = width - (observations.length ? (width < 500 ? 74 : 91) : 13);
     const top = 17;
@@ -482,11 +493,11 @@ function drawChart(now, series) {
     const y = (value) => bottom - (value - axisMin) / (axisMax - axisMin) * (bottom - top);
     chartLayout = { start, end: now, left, right };
 
-    context.font = "10.5px Inter, 'Segoe UI', system-ui, sans-serif";
+    context.font = "10px 'Cascadia Mono', Consolas, monospace";
     context.textBaseline = "middle";
     context.lineWidth = 1;
-    context.strokeStyle = "#eef2f7";
-    context.fillStyle = "#64748b";
+    context.strokeStyle = "#e8e0d2";
+    context.fillStyle = "#7c7364";
     for (let index = 0; index <= 4; index += 1) {
         const ordinate = top + (bottom - top) * index / 4;
         context.beginPath();
@@ -532,15 +543,18 @@ function drawChart(now, series) {
         context.stroke();
         const last = line.points.at(-1);
         context.beginPath();
-        context.arc(x(last.ts), y(last.price), 3.5, 0, Math.PI * 2);
+        context.arc(x(last.ts), y(last.price), 3.2, 0, Math.PI * 2);
         context.fill();
+        context.lineWidth = 1.4;
+        context.strokeStyle = "#fbf8f1";
+        context.stroke();
     }
     const cursor = Math.max(start, Math.min(now, chartCursor));
     const inspector = byId("chart-inspector");
     inspector.hidden = chartCursor === null || !series.length;
     if (!inspector.hidden) {
         const position = x(cursor);
-        context.strokeStyle = "#94a3b8";
+        context.strokeStyle = "#8a8172";
         context.lineWidth = 1;
         context.setLineDash([4, 4]);
         context.beginPath();
@@ -585,7 +599,17 @@ function nearestChartPoint(points, timestamp) {
 function chartLines(now) {
     return [...marketHistory.values()]
         .filter((line) => line.symbol === activeSymbol)
-        .map((line) => ({ venue: line.venue, points: line.points.filter((point) => point.ts >= now - activeMinutes * 60 && point.ts <= now) }))
+        .map((line) => {
+            const points = line.points.filter((point) => point.ts >= now - activeMinutes * 60 && point.ts <= now);
+            let first = 0;
+            for (let index = points.length - 1; index > 0; index -= 1) {
+                if (points[index].ts - points[index - 1].ts > 45) {
+                    first = index;
+                    break;
+                }
+            }
+            return { venue: line.venue, points: points.slice(first) };
+        })
         .filter((line) => line.points.length).sort((a, b) => a.venue.localeCompare(b.venue));
 }
 
@@ -737,7 +761,7 @@ function renderAutopilot() {
     const button = byId("autopilot-button");
     button.dataset.running = String(training);
     button.disabled = busy || !connected;
-    setText("autopilot-button-label", training ? "Training stoppen" : "Alles trainieren");
+    setText("autopilot-button-label", training ? "Training stoppen" : "Training starten");
     const statusLabels = { READY: "Abgeschlossen", FAILED: "Fehlgeschlagen", STOPPED: "Gestoppt" };
     const suiteStatus = ["complete", "stopped", "error"].includes(suite.status) ? suite.status : "";
     const suiteStatusText = suiteStatus === "complete" ? "Letzter Lauf abgeschlossen"
@@ -1174,7 +1198,7 @@ function render() {
     present("run-status", runLabel, !connected ? "warn" : state.error ? "bad" : running ? "good" : "muted");
     byId("run-status").title = state.error || "";
     byId("run-button").dataset.running = String(running);
-    setText("run-button-label", running ? "Papierhandel pausieren" : "Papierhandel starten");
+    setText("run-button-label", running ? "Handel pausieren" : "Handel starten");
     byId("run-button").disabled = busy || !connected || !canRun;
     renderAccount(account);
     renderPaperLive();
@@ -1291,20 +1315,13 @@ priceChart.addEventListener("keydown", (event) => {
     drawChart(chartLayout.end, chartSeries);
 });
 
-tickerControl.addEventListener("click", () => {
-    const paused = tickerControl.getAttribute("aria-pressed") !== "true";
-    tickerControl.setAttribute("aria-pressed", String(paused));
-    tickerControl.setAttribute("aria-label", paused ? "Kursband fortsetzen" : "Kursband anhalten");
-    tickerWindow.dataset.paused = String(paused);
-});
-
 function renderPaperLive() {
     const live = state?.paper_live || {};
     const button = byId("paper-live-button");
     const running = Boolean(live.running);
     button.disabled = busy || !connected || state?.mode !== "PAPER_ONLY";
     button.dataset.running = String(running);
-    setText("paper-live-label", running ? "Ticks anhalten" : "Koordinator + Papier-Ticks");
+    setText("paper-live-label", running ? "Ticks anhalten" : "Papier-Ticks");
     const count = Number(live.position_count || 0);
     present("paper-live-state", running ? count + " offen" : "aus", running ? "good" : "muted");
     const cash = live.cash_by_quote || {};
@@ -1340,16 +1357,12 @@ function renderPaperLive() {
         closeButton.hidden = cashLike <= 0;
         closeButton.disabled = busy || !connected;
         closeButton.textContent = cashLike
-            ? `${cashLike} geerbte Stablecoin-Positionen schließen`
-            : "Geerbte Stablecoins schließen";
+            ? `${cashLike} Stablecoins schließen`
+            : "Stablecoins schließen";
     }
 }
 
-function updateMotion() {
-    tickerWindow.tabIndex = reducedMotion.matches ? 0 : -1;
-}
-reducedMotion.addEventListener("change", updateMotion);
-updateMotion();
+window.addEventListener("resize", () => setTicker(tickerSource));
 
 byId("run-button").addEventListener("click", () => {
     const running = !state.running;
@@ -1358,11 +1371,11 @@ byId("run-button").addEventListener("click", () => {
 byId("paper-live-button").addEventListener("click", () => {
     const action = state?.paper_live?.running ? "stop" : "start";
     act("/api/paper-live", { action },
-        action === "start" ? "Koordinator und Papier-Ticks gestartet." : "Papier-Ticks angehalten.");
+        action === "start" ? "Papier-Ticks gestartet." : "Papier-Ticks angehalten.");
 });
 byId("paper-close-stables")?.addEventListener("click", () => {
     act("/api/paper-live", { action: "close-cash-like" },
-        "Geerbte Stablecoin-Positionen wurden als normale Verkäufe gebucht.");
+        "Stablecoin-Positionen wurden als normale Verkäufe gebucht.");
 });
 byId("autopilot-button").addEventListener("click", () => {
     const suite = state?.strategy?.suite || state?.suite || {};
@@ -1422,6 +1435,7 @@ function setPanelCollapsed(panel, button, collapsed, saved) {
     panel.classList.toggle("is-collapsed", collapsed);
     button.setAttribute("aria-expanded", String(!collapsed));
     button.querySelector(".panel-toggle-mark").textContent = collapsed ? "+" : "−";
+    button.querySelector(".panel-toggle-label").textContent = collapsed ? "Ausklappen" : "Einklappen";
     button.querySelector(".sr-only").textContent = collapsed ? "Details ausklappen" : "Details einklappen";
     if (saved) {
         const key = panel.dataset.collapseKey;
@@ -1445,7 +1459,8 @@ function setupPanelCollapses() {
         button.title = "Details ein- oder ausklappen";
         button.setAttribute("aria-expanded", "true");
         button.append(node("span", "−", "panel-toggle-mark"),
-            node("span", "Details einklappen", "sr-only"));
+            node("span", "Einklappen", "panel-toggle-label"),
+            node("span", "Details ein- oder ausklappen", "sr-only"));
         button.addEventListener("click", () => setPanelCollapsed(
             panel, button, !panel.classList.contains("is-collapsed"), saved));
         head.append(button);

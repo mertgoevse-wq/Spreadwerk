@@ -149,30 +149,12 @@ section[id] { scroll-margin-top: 80px; }
 .ticker-label i { width: 7px; height: 7px; border: 1px solid currentColor; transform: rotate(45deg); }
 .ticker-window { min-width: 0; overflow: hidden; }
 .ticker-track { display: flex; width: max-content; align-items: center; white-space: nowrap; }
-.ticker-window.is-moving .ticker-track { animation: scroll-quotes var(--ticker-speed, 42s) linear infinite; }
-.ticker-window:hover .ticker-track, .ticker-window[data-paused="true"] .ticker-track { animation-play-state: paused; }
 .ticker-placeholder, .ticker-item { padding: 0 19px; font-size: 12px; }
 .ticker-placeholder { color: var(--muted); }
-.ticker-group { display: flex; align-items: stretch; }
 .ticker-item { display: flex; align-items: baseline; gap: 8px; padding-block: 10px; border-right: 1px solid var(--border); }
 .ticker-pair { min-width: 57px; font-weight: 750; }
 .ticker-venue { min-width: 60px; color: var(--muted); }
 .ticker-price { min-width: 92px; text-align: right; color: var(--accent); font: 12px var(--mono); }
-.ticker-control {
-    display: grid;
-    place-items: center;
-    align-self: stretch;
-    width: 39px;
-    color: var(--muted);
-    background: none;
-    border: 0;
-    border-left: 1px solid var(--border);
-}
-.ticker-control:hover { color: var(--text); background: var(--surface-raised); }
-.ticker-control span { width: 9px; height: 10px; border-inline: 2px solid currentColor; }
-.ticker-control[aria-pressed="true"] span { width: 0; height: 0; border: 5px solid transparent; border-left: 8px solid currentColor; border-right: 0; }
-@keyframes scroll-quotes { to { transform: translateX(-50%); } }
-
 .workspace {
     position: relative;
     padding-block: 24px 48px;
@@ -928,7 +910,6 @@ tbody tr:hover { background: var(--surface-raised); }
     .brand { font-size: 19px; gap: 7px; }
     .brand-mark { width: 26px; height: 26px; }
     .ticker-label { padding-right: 10px; font-size: 9px; gap: 5px; }
-    .ticker-control { width: 39px; }
     .ticker-placeholder, .ticker-item { padding-inline: 10px; }
     .workspace { padding-top: 15px; }
     .intro { align-items: stretch; gap: 13px; flex-direction: column; margin-bottom: 10px; border-radius: 13px; }
@@ -969,8 +950,6 @@ tbody tr:hover { background: var(--surface-raised); }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }
     .ticker-window { overflow-x: auto; scrollbar-width: thin; }
-    .ticker-group[aria-hidden="true"] { display: none; }
-    .ticker-control { visibility: hidden; }
 }
 
 /* --- Minimal trading terminal ------------------------------------------------ */

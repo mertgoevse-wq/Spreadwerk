@@ -148,7 +148,7 @@ umgetauscht.
 
 `Spreadwerk-Paper.cmd` startet die vorhandene Desktop-App und ruft danach
 `tools/paper_live_start.py` auf. Derselbe Weg steckt hinter dem Knopf
-**Koordinator + Papier-Ticks** in der Übersicht (`POST /api/paper-live`,
+**Papier-Ticks** in der Übersicht (`POST /api/paper-live`,
 `{"action":"start"|"stop"}`). `paper_live.PaperLive` hält das Multi-Quote-Konto
 (`data/paper-multi-live.db`), tickt alle 20 s gegen die Live-Quotes des
 Dashboards, nimmt Gewinn/Stop mit, hält 20 % Reserve (`max_exposure_share=0.8`)

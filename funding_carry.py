@@ -34,6 +34,7 @@ DEFAULT_LOOKBACK_DAYS = 5
 DEFAULT_ENTRY_BPS = 0.5
 DEFAULT_MIN_TRADES = 8
 HOLDOUT_SHARE = 0.40
+MIN_FUNDING_COVERAGE = 0.90
 MAX_BYTES = 4_194_304
 
 
@@ -242,12 +243,20 @@ def _metrics(trades):
 
 
 def evaluate_market(spot_bars, perp_bars, funding, *, costs_bps=DEFAULT_COSTS_BPS,
+                    spot_costs_bps=None, perp_costs_bps=None,
                     hold_days=DEFAULT_HOLD_DAYS, lookback_days=DEFAULT_LOOKBACK_DAYS,
                     entry_bps=DEFAULT_ENTRY_BPS, min_trades=DEFAULT_MIN_TRADES,
                     holdout_share=HOLDOUT_SHARE):
-    """Evaluate one delta-neutral carry policy on aligned daily bars."""
+    """Evaluate one delta-neutral carry policy on aligned daily bars.
+
+    ``spot_costs_bps`` and ``perp_costs_bps`` override the symmetric
+    ``costs_bps`` so a measured maker scenario can price the two venues
+    differently.  The four fee legs remain explicit.
+    """
     if hold_days < 1 or lookback_days < 1 or min_trades < 1:
         raise ValueError("Haltedauer, Lookback und Mindesttrades müssen positiv sein.")
+    spot_fee = costs_bps if spot_costs_bps is None else spot_costs_bps
+    perp_fee = costs_bps if perp_costs_bps is None else perp_costs_bps
     spot_by_day = {_date(bar.start): bar for bar in spot_bars}
     perp_by_day = {_date(bar.start): bar for bar in perp_bars}
     days = sorted(set(spot_by_day) & set(perp_by_day))
@@ -258,7 +267,7 @@ def evaluate_market(spot_bars, perp_bars, funding, *, costs_bps=DEFAULT_COSTS_BP
     funding_daily = _daily_funding(funding)
     rates = [funding_daily.get(day, 0.0) for day in days]
     threshold = entry_bps / 10_000
-    fee_pct = 4 * costs_bps / 100
+    fee_pct = 2 * (spot_fee + perp_fee) / 100
     trades = []
     index = lookback_days - 1
     while index < len(days) - 1:
@@ -309,20 +318,22 @@ def evaluate_market(spot_bars, perp_bars, funding, *, costs_bps=DEFAULT_COSTS_BP
         sum(1 for trade in trades if trade["funding_pct"] > 0) / len(trades)
         if trades else None
     )
+    funding_coverage = sum(1 for day in days if day in funding_daily) / len(days)
     candidate = bool(
         trades and full["trades"] >= min_trades
         and selection["trades"] >= 2 and holdout["trades"] >= 2
         and full["mean_net_pct"] > 0 and selection["mean_net_pct"] > 0
         and holdout["mean_net_pct"] > 0
+        and funding_coverage >= MIN_FUNDING_COVERAGE
     )
     return {
         "status": "measured",
         "days": len(days),
         "first": days[0], "last": days[-1],
         "funding_days": len(funding_daily),
-        "funding_coverage": round(
-            sum(1 for day in days if day in funding_daily) / len(days), 4),
-        "costs_bps_per_leg_side": costs_bps,
+        "funding_coverage": round(funding_coverage, 4),
+        "costs_bps_per_leg_side": round((spot_fee + perp_fee) / 2, 4),
+        "spot_costs_bps": spot_fee, "perp_costs_bps": perp_fee,
         "hold_days": hold_days, "lookback_days": lookback_days,
         "entry_bps_per_8h": entry_bps,
         "full": full, "selection": selection, "holdout": holdout,
@@ -335,11 +346,19 @@ def evaluate_market(spot_bars, perp_bars, funding, *, costs_bps=DEFAULT_COSTS_BP
 
 
 def review(data_dir, symbols=SYMBOLS, *, refresh=False, fetch=_get_json,
-           costs_bps=DEFAULT_COSTS_BPS, hold_days=DEFAULT_HOLD_DAYS,
-           lookback_days=DEFAULT_LOOKBACK_DAYS, entry_bps=DEFAULT_ENTRY_BPS,
-           min_trades=DEFAULT_MIN_TRADES):
-    """Run the carry policy on every available liquid USDⓈ-M market."""
+           allow_fetch=True, costs_bps=DEFAULT_COSTS_BPS,
+           spot_costs_bps=None, perp_costs_bps=None,
+           hold_days=DEFAULT_HOLD_DAYS, lookback_days=DEFAULT_LOOKBACK_DAYS,
+           entry_bps=DEFAULT_ENTRY_BPS, min_trades=DEFAULT_MIN_TRADES):
+    """Run the carry policy on every available liquid USDⓈ-M market.
+
+    ``allow_fetch=False`` lets the autopilot reuse the cache without turning a
+    cold cache into a slow network job.  The standalone report keeps fetching.
+    """
     data_dir = Path(data_dir)
+    if not allow_fetch:
+        def fetch(_url):
+            raise OSError("cache only")
     results, errors = [], {}
     for symbol in symbols:
         try:
@@ -348,11 +367,13 @@ def review(data_dir, symbols=SYMBOLS, *, refresh=False, fetch=_get_json,
             points = _funding_from_cache(loaded)
             result = evaluate_market(
                 spot, perp, points, costs_bps=costs_bps,
+                spot_costs_bps=spot_costs_bps, perp_costs_bps=perp_costs_bps,
                 hold_days=hold_days, lookback_days=lookback_days,
                 entry_bps=entry_bps, min_trades=min_trades,
             )
             gross = evaluate_market(
                 spot, perp, points, costs_bps=0.0,
+                spot_costs_bps=0.0, perp_costs_bps=0.0,
                 hold_days=hold_days, lookback_days=lookback_days,
                 entry_bps=entry_bps, min_trades=min_trades,
             )
@@ -385,7 +406,11 @@ def review(data_dir, symbols=SYMBOLS, *, refresh=False, fetch=_get_json,
         "mode": "PAPER_ONLY",
         "source": "Binance USDⓈ-M funding + spot/perp daily klines",
         "parameters": {
-            "costs_bps_per_leg_side": costs_bps,
+            "costs_bps_per_leg_side": round((
+                (costs_bps if spot_costs_bps is None else spot_costs_bps)
+                + (costs_bps if perp_costs_bps is None else perp_costs_bps)) / 2, 4),
+            "spot_costs_bps": costs_bps if spot_costs_bps is None else spot_costs_bps,
+            "perp_costs_bps": costs_bps if perp_costs_bps is None else perp_costs_bps,
             "hold_days": hold_days, "lookback_days": lookback_days,
             "entry_bps_per_8h": entry_bps, "min_trades": min_trades,
         },

@@ -135,7 +135,7 @@ class AutopilotApiTests(unittest.TestCase):
         self.assertTrue(raw.startswith(b"\x00\x00\x01\x00"))
         status, _, raw = self._request("GET", "/")
         self.assertEqual(status, 200)
-        self.assertIn(b"Alles trainieren", raw)
+        self.assertIn(b"Training starten", raw)
         self.assertIn(b"Spreadwerk", raw)
 
     def test_invalid_actions_are_rejected(self):

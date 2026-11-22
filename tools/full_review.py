@@ -25,6 +25,9 @@ REPORTS = {
     "quality": "quality-factor.json",
     "carry": "carry-review.json",
     "funding_carry": "funding-carry.json",
+    "funding_cross": "funding-cross-section.json",
+    "maker_fill": "maker-fill.json",
+    "maker_execution": "maker-execution.json",
     "pead": "pead-review.json",
     "meta_gate": "meta-label-gate.json",
     "meta_pooled": "meta-pooled.json",
@@ -56,6 +59,9 @@ def summarize(directory):
     quality = loaded.get("quality") or {}
     carry = loaded.get("carry") or {}
     funding_carry = loaded.get("funding_carry") or {}
+    funding_cross = loaded.get("funding_cross") or {}
+    maker_fill = loaded.get("maker_fill") or {}
+    maker_execution = loaded.get("maker_execution") or {}
     pead = loaded.get("pead") or {}
     leadlag = loaded.get("leadlag") or {}
     news = loaded.get("news") or {}
@@ -101,6 +107,15 @@ def summarize(directory):
             "commodity_curves": (carry.get("commodity") or {}).get("status"),
             "funding_carry_status": funding_carry.get("status"),
             "funding_carry_candidates": funding_carry.get("candidate_count"),
+            "funding_cross_status": funding_cross.get("status"),
+            "funding_cross_candidate": funding_cross.get("candidate"),
+            "funding_cross_holdout_pct": (funding_cross.get("holdout") or {}).get("mean_net_pct"),
+            "maker_fill_status": maker_fill.get("status"),
+            "maker_public_within_5bp": maker_fill.get("public_within_5bp"),
+            "maker_reduced_within_5bp": maker_fill.get("reduced_within_5bp"),
+            "maker_candidate_count": maker_fill.get("candidate_count"),
+            "maker_assumed_candidates": maker_fill.get("assumed_candidate_count"),
+            "maker_legs_within_5bp": maker_execution.get("legs_within_5bp"),
             "pead_candidate": (pead.get("pooled") or {}).get("candidate"),
             "pead_exploratory_candidate": (pead.get("pooled") or {}).get("exploratory_candidate"),
             "pead_holdout_positive": len(pead.get("holdout_positive") or ()),

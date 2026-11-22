@@ -375,8 +375,8 @@ class JobQueue:
             rows = db.execute("SELECT state FROM jobs WHERE cycle_id=?", (cycle_id,)).fetchall()
         return bool(rows) and all(row["state"] in TERMINAL for row in rows)
 
-    def cycle_state(self, cycle_id):
-        jobs = self.jobs(cycle_id=cycle_id, limit=500)
+    @staticmethod
+    def _state_from_jobs(jobs):
         if not jobs:
             return "IDLE"
         if any(job["state"] == FAILED for job in jobs):
@@ -388,10 +388,12 @@ class JobQueue:
             # FAILED left the panel showing "Fehlgeschlagen" long after the
             # run had ended, although nothing was running any more.
             return "STOPPED"
-        running = next((job for job in jobs if job["state"] == RUNNING), None)
-        if running:
+        if any(job["state"] == RUNNING for job in jobs):
             return "RUNNING"
         return "QUEUED"
+
+    def cycle_state(self, cycle_id):
+        return self._state_from_jobs(self.jobs(cycle_id=cycle_id, limit=500))
 
     # --------------------------------------------------------------- events
     def event(self, job_id, cycle_id, level, message, data=None):
@@ -415,13 +417,17 @@ class JobQueue:
         return [dict(row) for row in rows]
 
     def snapshot(self):
+        """Return one internally consistent view of the latest cycle.
+
+        Reading the running job and the cycle state in separate queries made a
+        finishing report visible as RUNNING while the job list already showed
+        COMPLETED.  Derive both from the same job rows instead.
+        """
         cycle = self.latest_cycle()
-        current = None
-        state = "IDLE"
+        jobs = self.jobs(cycle_id=cycle["id"], limit=100) if cycle else self.jobs(limit=12)
+        current = next((job for job in jobs if job["state"] == RUNNING), None)
+        state = self._state_from_jobs(jobs) if cycle else "IDLE"
         if cycle:
-            jobs = self.jobs(cycle_id=cycle["id"], limit=100)
-            current = next((job for job in jobs if job["state"] == RUNNING), None)
-            state = self.cycle_state(cycle["id"])
             # The stored row can lag behind its jobs (a stop does not rewrite it).
             # Report both under the state derived from the jobs so the payload
             # never claims FAILED for work the user simply stopped.
@@ -432,7 +438,7 @@ class JobQueue:
             "continuous": bool(self.get_meta("continuous", True)),
             "cycle": cycle,
             "current": current,
-            "jobs": self.jobs(limit=12),
+            "jobs": jobs[:12],
             "events": self.events(limit=12),
             "state": state,
         }

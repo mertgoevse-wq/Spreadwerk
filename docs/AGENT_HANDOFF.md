@@ -6,7 +6,11 @@
 
 **Neue Research:** `funding_carry.py` misst delta-neutralen Spot-/Perp-Carry mit Funding, Basisänderung und vier Gebührenbeinen. Lauf über BTC/ETH/SOL/XRP/BNB, 10 bp je Leg und Seite, 14 Tage: **0 Kandidaten**. Der Bruttocarry ist positiv (+0,12 bis +0,39 % je Trade), aber das Kostenbudget liegt nur bei rund 8 bp je Leg und Seite; der Holdout ist in allen fünf Märkten negativ. Keine Promotion, keine Echtgeld-Freigabe. Details: [RESEARCH_NEXT_2026-11-21.md](RESEARCH_NEXT_2026-11-21.md).
 
-**Dashboard:** Training-Details starten eingeklappt; jedes Panel mit Kopfzeile hat einen persistenten Details-Schalter (Local Storage). Die Panels bleiben funktional, die Ansicht wird kürzer. Keine neue Orderfunktion.
+**Maker-Fill und Cross-Section (gleicher Lauf):** `maker_fill_report.py` kombiniert 380 lokale Top-of-Book-Snapshots (38 je Markt und Seite, 5 Minuten, 2-s-Intervall) mit dem Funding-Cache. Public (Spot 10 bp + Perp 2 bp, plus Adverse Selection) ergibt **11/3 bp, 0/5 Beine innerhalb von 5 bp, 0 Carry-Kandidaten**. Reduced (2/2 bp, ausdrücklich Annahme) ergibt **3/3 bp, 5/5 innerhalb von 5 bp** und drei Carry-Kandidaten nur unter dieser Gebührenannahme: BTC Holdout +0,0459 %, ETH +0,0222 %, XRP +0,0110 %. **Promotion-Kandidaten: 0.** `funding_cross_section.py` handelt long die niedrigste und short die höchste Funding-Rate, delta-neutral mit Spot-Borrow: **5 Märkte, 53 Trades, Mittel −0,3615 %, Holdout −0,6901 %, 0 Kandidaten**. Die Snapshot-Messung ist eine kurze Live-Stichprobe, kein historischer Fill-Nachweis; ohne bestandenen Holdout und Vorwärtstest bleibt alles gesperrt.
+
+**Dashboard:** Training-Details starten eingeklappt; jedes Panel mit Kopfzeile hat einen persistenten Details-Schalter (Local Storage). Das EUR-Kursband ist statisch und zeigt je Fensterbreite 5–7 Kurse statt einer Marquee-Kopie; die Serienfarben sind Teal, Amber, Blau, Magenta und Olive. Der Chart-X-Bereich startet bei der ersten Messung, statt eine leere 5-Minuten-Fläche zu zeigen, bricht bei Datenlücken ab und das Paar-Auswahlfeld enthält nur 30 Paare mit mindestens zwei Börsen. Sichtprüfung bei 1440×900 und 1280×800: kein Seitenüberlauf, kein interner Rail-Scroll, Schalter sichtbar. Keine neue Orderfunktion.
+
+**Validierung:** Gesamtsuite **633 Tests, 2 übersprungen, OK**; `node --check` für `app.js` und `workbench.js` OK. `tools/research_gates.py` endet mit `Status: ok` über 56 Märkte; `funding_carry_candidates=0`, `funding_cross_candidate=false`, `maker_legs_within_5bp=false`. `tools/full_review.py` meldet keine fehlenden Berichte.
 
 ## Neue Gates: Borrow, Auktion, Options, Ton, Qualität (21. November 2026, spät)
 
@@ -481,7 +485,7 @@ Stand 19. November 2026 (konsolidiert auf Branch `main`). Projektordner `C:\User
 ## Ein-Klick-Papierstart und eine Backtest-Engine (20. November 2026)
 
 - **Ein Knopf, kein neuer Hauptknopf:** In der Übersicht sitzt neben
-  **Papierhandel starten** der sekundäre Knopf **Koordinator + Papier-Ticks**
+  **Handel starten** der sekundäre Knopf **Papier-Ticks**
   (`#paper-live-button`, Statuszeile `#paper-live-state`/`#paper-live-note`).
   Er ruft `POST /api/paper-live` mit `{"action":"start"|"stop"}` auf. Der
   Dienst `paper_live.py` hält das Multi-Quote-Konto, tickt alle 20 s, hält 20 %

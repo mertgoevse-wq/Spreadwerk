@@ -5,7 +5,7 @@ kein Nachtraining kann eine Order auslösen oder eine Risikoregel ändern.
 
 ## 1. Zwei Einstiege, ein Trainer
 
-Der Übersichtsknopf „Alles trainieren“ startet jetzt den **Autopilot-Zyklus**
+Der Übersichtsknopf „Training starten“ startet jetzt den **Autopilot-Zyklus**
 (`POST /api/autopilot`, `scope=everything`, `all_models=true`,
 `wait_for_quotes=false`) mit Datenprüfung, Warmup, Volltraining, Validierung,
 Research-Gates, Schwarm, Papiermodus, KI-Review, Aktivierung, Bereinigung und

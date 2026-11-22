@@ -15,13 +15,13 @@
     --text: #191613;
     --muted: #625b50;
     --faint: #8d8476;
-    --accent: #0d5c52;
+    --accent: #0f5c4d;
     --accent-soft: #e6efea;
-    --copper: #a6572a;
-    --pink: #8f2f2f;
-    --amber: #9a5b12;
-    --good: #17634b;
-    --bad: #8f2f2f;
+    --copper: #a35a1f;
+    --pink: #8f2f3f;
+    --amber: #8a5a0a;
+    --good: #146b4f;
+    --bad: #9b2c2c;
     --rule: #e2dacb;
     --rule-strong: #c9bfae;
     --panel-shadow: none;
@@ -131,10 +131,10 @@ code {
     background: transparent;
     border-bottom: 1px solid var(--rule);
 }
-.ticker-inner { min-height: 31px; gap: 14px; }
+.ticker-inner { min-height: 34px; gap: 12px; }
 .ticker-label {
-    font-size: 9.5px;
-    letter-spacing: 0.14em;
+    font-size: 9px;
+    letter-spacing: 0.15em;
     font-weight: 650;
     color: var(--faint);
     display: inline-flex;
@@ -147,10 +147,26 @@ code {
 .news-band { background: rgba(251, 248, 241, 0.55); }
 .news-band .ticker-inner { min-height: 35px; }
 .ticker-track { gap: 0; font-size: 12px; color: #3d3831; }
-.ticker-item { font-family: var(--mono); font-size: 11.5px; }
-.ticker-item b { font-weight: 650; color: var(--text); }
-.ticker-item .up { color: var(--good); }
-.ticker-item .down { color: var(--bad); }
+#ticker-window {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+#ticker-window::-webkit-scrollbar { display: none; }
+#ticker-track { display: flex; width: max-content; min-width: 100%; }
+.ticker-item {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    padding: 7px 9px;
+    border-right: 1px solid var(--rule);
+    white-space: nowrap;
+}
+.ticker-dot { width: 5px; height: 5px; background: var(--line-color, var(--accent)); align-self: center; }
+.ticker-pair { min-width: 0; font-family: var(--sans); font-size: 10px; font-weight: 650; letter-spacing: 0.02em; color: var(--text); }
+.ticker-venue { min-width: 0; font-size: 8px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); }
+.ticker-price { min-width: 0; margin-left: auto; text-align: right; font-family: var(--serif); font-size: 13px; font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }
+.ticker-meta { font-size: 9.5px; color: var(--faint); white-space: nowrap; font-family: var(--mono); }
 .ticker-sep { color: var(--rule-strong); padding: 0 14px; }
 /* Zwei echte Schlagzeilen nebeneinander statt einer abgeschnittenen Laufschrift. */
 #news-track {
@@ -167,8 +183,6 @@ code {
 .news-item[data-tone="good"] .dot { background: var(--good); }
 .news-item[data-tone="bad"] .dot { background: var(--bad); }
 .news-meta { font-size: 10.5px; color: var(--faint); white-space: nowrap; font-family: var(--mono); }
-.ticker-control { border-color: var(--rule); background: transparent; border-radius: 0; }
-
 /* ---------- Grundraster: Papier statt Karten ---------- */
 .workspace { padding: 12px 0 18px; }
 .panel {
@@ -187,19 +201,21 @@ code {
     gap: 5px;
     margin-left: auto;
     min-width: 24px;
-    min-height: 22px;
-    padding: 3px 5px;
+    min-height: 24px;
+    padding: 3px 2px 3px 7px;
     border: 0;
     border-bottom: 1px solid var(--rule-strong);
     border-radius: 0;
     background: transparent;
     color: var(--faint);
-    font: 600 9px var(--mono);
-    letter-spacing: 0.04em;
+    font: 500 10.5px var(--sans);
+    letter-spacing: 0.02em;
     white-space: nowrap;
 }
 .panel-toggle:hover { color: var(--text); border-bottom-color: var(--text); }
-.panel-toggle-mark { display: inline-block; width: 9px; text-align: center; font-size: 12px; line-height: 1; }
+.panel-toggle-label { display: inline; }
+.panel-toggle-mark { display: inline-block; width: 11px; text-align: center; font-size: 13px; line-height: 1; color: var(--rule-strong); }
+.panel-toggle:hover .panel-toggle-mark { color: var(--text); }
 .panel.is-collapsed > :not(.panel-head) { display: none; }
 .panel.is-collapsed .panel-head { padding-bottom: 8px; }
 .panel.is-collapsed .panel-toggle { color: var(--muted); }
@@ -292,16 +308,12 @@ code {
     .dash-mode .strip-action-inline { flex: 0 0 auto; align-self: center; min-height: 20px; padding: 2px 7px; font-size: 9.5px; border-radius: 6px; }
     .dash-mode .terminal-strip:not(#paper-capital-strip) {
         display: flex;
-        flex-wrap: nowrap;
-        gap: 0 12px;
-        overflow-x: auto;
-        overflow-y: hidden;
+        flex-wrap: wrap;
+        gap: 1px 12px;
         padding: 5px 9px;
         font-size: 9px;
         line-height: 1.5;
-        scrollbar-width: none;
     }
-    .dash-mode .terminal-strip:not(#paper-capital-strip)::-webkit-scrollbar { display: none; }
     .dash-mode .terminal-strip:not(#paper-capital-strip) > span { flex: 0 0 auto; }
     .dash-mode .terminal-strip small { display: none; }
     .dash-mode .terminal-activity { padding: 6px 9px; }
@@ -459,7 +471,7 @@ code {
 .icon-button:hover { background: transparent; color: var(--copper); border-bottom-color: var(--copper); }
 
 /* ---------- Chart ---------- */
-.chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 9px 1px 0; }
+.chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 6px 10px; padding: 9px 1px 0; }
 .asset-label select {
     border: 0;
     border-bottom: 1px solid var(--rule-strong);
@@ -494,7 +506,7 @@ code {
 .chart-stats { display: flex; gap: 14px; padding: 5px 1px 0; font-size: 9.5px; color: var(--faint); flex-wrap: wrap; border-top: 1px solid var(--rule); margin-top: 6px; }
 .chart-stats b { color: #3d3831; font-weight: 600; font-family: var(--mono); }
 .chart-plot { position: relative; margin: 4px 0 0; min-height: 260px; }
-.chart-plot canvas { width: 100%; height: 100%; display: block; background: #f8f5ee; }
+.chart-plot canvas { width: 100%; height: 100%; display: block; background: #fbf8f1; }
 .chart-foot { display: flex; justify-content: space-between; gap: 10px; padding: 3px 1px 6px; font-size: 9px; color: var(--faint); border-top: 1px solid var(--rule); }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .chart-empty strong { color: var(--muted); font-size: 12px; font-weight: 500; }
@@ -631,7 +643,4 @@ progress::-webkit-progress-value { border-radius: 0; background: var(--accent); 
     .news-meta { display: none; }
     #news-track { grid-template-columns: minmax(0, 1fr); }
     .news-band .ticker-inner { min-height: 52px; }
-}
-@media (prefers-reduced-motion: reduce) {
-    .ticker-track { animation: none !important; }
 }

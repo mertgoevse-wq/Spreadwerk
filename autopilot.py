@@ -930,20 +930,6 @@ class Autopilot:
                 ]
                 payload["ready"] = all(
                     item["state"] == COMPLETED for item in payload["jobs"])
-            elif payload.get("ready") is True:
-                # A report from an older database may have no job rows left.
-                # If it was already marked ready, only terminalize the two
-                # jobs that can legitimately be mid-write in the snapshot.
-                for row in payload.get("jobs") or ():
-                    if (row.get("kind") in {"report", "cleanup"}
-                            and row.get("state") != COMPLETED):
-                        row.update(state=COMPLETED, progress=100.0,
-                                   message="Zyklusbericht abgeschlossen.",
-                                   error=None,
-                                   finished_at=row.get("finished_at") or time())
-                payload["ready"] = all(
-                    row.get("state") == COMPLETED
-                    for row in payload.get("jobs") or ())
             cls._normalize_report(payload)
             rendered = json.dumps(payload, ensure_ascii=False, indent=2)
             if not path.is_file() or path.read_text(encoding="utf-8") != rendered:
