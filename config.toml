@@ -11,6 +11,29 @@ min_net_bps = 10
 Kraken = 80
 Coinbase = 60
 
+[microtrade]
+# Autonomer Mikrohandel auf dem internen Spielgeld-Ledger. Keine Börsenorder.
+# Der Dienst startet die Politik nur bei autostart = true (oder --microtrade).
+autostart = false
+# Anteil je Ticket am Eigenkapital; harte Obergrenze in Euro.
+ticket_share = 0.02
+max_ticket_eur = 25.0
+max_positions = 25
+# Harte Risikoschwellen: Tagesverlust und Kill-Drawdown in Prozent.
+daily_loss_limit_pct = 3.0
+kill_drawdown_pct = 10.0
+# Einstieg nur bei frischem, engem Zwei-Seiten-Kurs.
+max_spread_bps = 40.0
+window = 20
+min_samples = 12
+entry_z = 1.5
+exit_z = 0.25
+take_profit_bps = 120.0
+stop_bps = 90.0
+max_hold_seconds = 900.0
+max_entries_per_hour = 60
+max_entries_per_day = 400
+
 [ai]
 # off, ollama, bionic, lmstudio, nvidia oder custom
 provider = "off"

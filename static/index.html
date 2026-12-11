@@ -130,6 +130,20 @@
                 </div>
             </details>
 
+            <details class="account-details" id="microtrade">
+                <summary>Mikrohandel <b id="micro-title" data-tone="muted">aus</b></summary>
+                <div class="terminal-strip">
+                    <span>Status <b id="micro-state">–</b><small id="micro-note">Autonom · PAPER ONLY</small></span>
+                    <span>Netto <b id="micro-pnl">–</b></span>
+                    <span>Trades <b id="micro-trades">–</b><small id="micro-winrate">keine Abschlüsse</small></span>
+                    <span>Tageslimit <b id="micro-day">–</b></span>
+                    <span>Letzter Stopp <b id="micro-halt">–</b></span>
+                    <button type="button" class="button secondary strip-action-inline" id="micro-button" disabled>Mikrohandel starten</button>
+                    <button type="button" class="button secondary strip-action-inline" id="micro-kill" disabled>Notaus</button>
+                    <button type="button" class="button secondary strip-action-inline" id="micro-reset" disabled>Neu scharf</button>
+                </div>
+            </details>
+
             <div class="terminal-strip status-strip" aria-label="Systemstatus">
                 <button type="button" class="button secondary strip-action-inline" id="paper-close-stables" hidden>Stablecoins schließen</button>
                 <span>Aktive Märkte <b id="active-markets">–</b></span>

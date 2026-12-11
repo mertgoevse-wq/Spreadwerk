@@ -1220,6 +1220,7 @@ function render() {
     byId("run-button").disabled = busy || !connected || !canRun;
     renderAccount(account);
     renderPaperLive();
+    renderMicrotrade();
     renderAutopilot();
     renderSuite();
     renderSwarm();
@@ -1376,6 +1377,51 @@ function renderPaperLive() {
     }
 }
 
+function renderMicrotrade() {
+    // One autonomous policy on the shared paper ledger. Every figure here is
+    // game money; order_permission stays false on the server.
+    const micro = state?.paper_live?.microtrade || state?.microtrade || {};
+    const active = Boolean(micro.active);
+    const halted = Boolean(micro.halted);
+    const stats = micro.stats || {};
+    const day = micro.day || {};
+    present("micro-title", active ? (halted ? "gesperrt" : "autonom") : "aus",
+        halted ? "bad" : active ? "good" : "muted");
+    present("micro-state", active ? (halted ? "gestoppt" : "läuft") : "aus",
+        halted ? "bad" : active ? "good" : "muted");
+    const realized = Number(stats.realized_eur);
+    present("micro-pnl", Number.isFinite(realized) ? signedMoney.format(realized) : "–",
+        realized > 0 ? "good" : realized < 0 ? "bad" : "muted");
+    const trades = Number(stats.trades || 0);
+    const open = Number((micro.counts || {}).open || 0);
+    setText("micro-trades", `${trades} / ${open}`);
+    setText("micro-winrate", trades
+        ? `${percent.format(Number(stats.win_rate || 0))} Treffer · ${signedDecimal.format(Number(stats.expectancy_bps || 0))} bp Erwartung`
+        : `${open} offen · keine Abschlüsse`);
+    const dayPnl = Number(day.pnl_pct);
+    const limit = Number(day.loss_limit_pct);
+    setText("micro-day", Number.isFinite(dayPnl)
+        ? `${signedDecimal.format(dayPnl)} % / −${decimal.format(Number.isFinite(limit) ? limit : 0)} %`
+        : "–");
+    const ready = Number((micro.signal_counts || {}).ready || 0);
+    const heartbeat = Number(micro.heartbeat_age_s);
+    const stale = active && Number.isFinite(heartbeat) && heartbeat > 120;
+    const note = stale ? `kein Puls seit ${Math.round(heartbeat)} s`
+        : micro.entries_blocked || micro.halt_reason || micro.last_error
+        || (ready === 0 ? "sammelt Kurse" : micro.last_tick ? "wartet auf Signal" : "wartet auf Kurse");
+    setText("micro-note", note);
+    setText("micro-halt", micro.halt_reason || "keiner");
+    const button = byId("micro-button");
+    if (button) {
+        button.disabled = busy || !connected;
+        button.textContent = active ? "Mikrohandel stoppen" : "Mikrohandel starten";
+    }
+    const kill = byId("micro-kill");
+    if (kill) kill.disabled = busy || !connected || !active || halted;
+    const reset = byId("micro-reset");
+    if (reset) reset.disabled = busy || !connected || !halted;
+}
+
 window.addEventListener("resize", () => setTicker(tickerSource));
 
 byId("run-button").addEventListener("click", () => {
@@ -1386,6 +1432,20 @@ byId("paper-live-button")?.addEventListener("click", () => {
     const action = state?.paper_live?.running ? "stop" : "start";
     act("/api/paper-live", { action },
         action === "start" ? "Spielgeldkonto gestartet." : "Spielgeldkonto angehalten.");
+});
+byId("micro-button")?.addEventListener("click", () => {
+    const active = Boolean((state?.paper_live?.microtrade || state?.microtrade || {}).active);
+    act("/api/microtrade", { action: active ? "stop" : "start" },
+        active ? "Mikrohandel gestoppt." : "Autonomer Mikrohandel gestartet.");
+});
+byId("micro-kill")?.addEventListener("click", () => {
+    act("/api/microtrade", { action: "kill" },
+        "Notaus: Mikrohandel gesperrt, offene Positionen werden geschlossen.");
+});
+byId("micro-reset")?.addEventListener("click", () => {
+    const confirm = window.prompt("Zum Wieder-Scharfschalten exakt MIKRO-NEUSTART eingeben:");
+    if (confirm === null) return;
+    act("/api/microtrade", { action: "reset", confirm }, "Mikrohandel wieder scharf.");
 });
 byId("paper-close-stables")?.addEventListener("click", () => {
     act("/api/paper-live", { action: "close-cash-like" },

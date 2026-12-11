@@ -7,13 +7,16 @@ place an exchange order and never leaves ``PAPER_ONLY``.
 """
 from __future__ import annotations
 
+import sqlite3
 import threading
 from collections import deque
 from math import isfinite
+from pathlib import Path
 from time import time
 
 import local_ai
 from market import MAX_AGE_SECONDS
+from microtrade import MicroConfig, MicroTrader
 from multi_quote_live import LiveMultiQuote, is_cash_like
 from multi_quote_paper import QUOTES, MultiQuotePaper
 
@@ -71,7 +74,8 @@ def split_market(market):
 
 class PaperLive:
     def __init__(self, data_dir, *, budget_eur=DEFAULT_BUDGET_EUR, interval=DEFAULT_INTERVAL,
-                 max_positions=50, max_share=0.02, coordinator=None, quotes=None):
+                 max_positions=50, max_share=0.02, coordinator=None, quotes=None,
+                 microtrade=None):
         self.account = MultiQuotePaper(data_dir / "paper-multi-live.db", fee_bps=10)
         # Legacy ledgers predate the funding table; derive one audit row from
         # their own trades without changing a single balance or position.
@@ -79,6 +83,13 @@ class PaperLive:
         self.engine = LiveMultiQuote(self.account, budget_eur=budget_eur,
                                      max_positions=max_positions, max_share=max_share,
                                      min_ticket=1.0)
+        # The autonomous micro policy trades the same ledger. It is off unless
+        # it is started explicitly (API, CLI or ``[microtrade] autostart``).
+        micro_mapping = ({key: value for key, value in microtrade.items() if key != "autostart"}
+                         if isinstance(microtrade, dict) else {})
+        micro_config = MicroConfig.from_mapping(micro_mapping)
+        self.microtrade = MicroTrader(self.account, config=micro_config,
+                                      state_path=Path(data_dir) / "microtrade-state.json")
         self.interval = max(5.0, float(interval))
         self.coordinator = coordinator or local_ai.LocalCoordinator()
         self._lock = threading.RLock()
@@ -122,6 +133,7 @@ class PaperLive:
         with self._lock:
             stop, self._stop = self._stop, None
             thread, self._thread = self._thread, None
+        self.microtrade.stop()
         if stop is not None:
             stop.set()
         if thread is not None:
@@ -134,7 +146,7 @@ class PaperLive:
             if self.last_tick is None or time() - self.last_tick >= self.interval:
                 try:
                     self.tick()
-                except (ValueError, OSError):
+                except (ValueError, OSError, sqlite3.Error):
                     self.last_report = {"error": "Papier-Tick fehlgeschlagen.", "ts": time()}
 
     def tick(self, quotes=None):
@@ -147,6 +159,16 @@ class PaperLive:
             return self.last_report
         # Fresh ledger, or fully wiped: funding is recorded once and never re-applied.
         self.engine.fund(self.engine.budget_eur)
+        if self.microtrade.active:
+            report = self.microtrade.step(sides, now)
+            with self._lock:
+                self.last_report = report
+                for ticket in report.get("opened") or ():
+                    self.tickets.append({**ticket, "ts": report["ts"]})
+                for ticket in report.get("closed") or ():
+                    self.tickets.append({"side": "SELL", **ticket})
+                del self.tickets[:-MAX_TICKETS]
+            return report
         if not self.halted:
             self.engine.max_exposure_eur = self.engine.capital_eur() * self.engine.exposure_share
         for market, (bid, ask) in sides.items():
@@ -200,6 +222,26 @@ class PaperLive:
                                 "skipped": len(skipped), "ts": now}
         return {"closed": closed, "skipped": skipped, "snapshot": self.snapshot()}
 
+    def start_microtrade(self, quotes=None):
+        """Start the loop and the autonomous micro policy on the same ledger."""
+        self.microtrade.start()
+        if not self.running:
+            self.start(quotes if quotes is not None else self._quotes)
+        return self.snapshot()
+
+    def stop_microtrade(self):
+        """Stop the policy and the loop: a stopped policy must not hand the
+        ledger back to the legacy ticket loop without the user knowing."""
+        self.microtrade.stop()
+        self.stop()
+        return self.snapshot()
+
+    def kill_microtrade(self, reason="Manueller Notaus"):
+        return self.microtrade.kill(reason)
+
+    def reset_microtrade(self, confirm):
+        return self.microtrade.reset(confirm)
+
     def _guard(self, equity):
         """Stop opening tickets after a deep drawdown; exits keep running."""
         self.peak_equity = max(self.peak_equity, float(equity))
@@ -231,8 +273,8 @@ class PaperLive:
     def snapshot(self):
         # Mark the inventory even while stopped; remembered prices are flagged
         # as stale so a valuation is never presented as fresh when it is not.
-        fresh = {market: bid for market, (bid, _) in
-                 sides_from_quotes(self._quotes(), now=time()).items()}
+        sides = sides_from_quotes(self._quotes(), now=time())
+        fresh = {market: bid for market, (bid, _) in sides.items()}
         account = self.engine.snapshot(fresh)
         stale = [position["market"] for position in account["positions"]
                  if position["market"] not in fresh]
@@ -294,5 +336,7 @@ class PaperLive:
             "trades": account["trades"][:30],
             "history": history,
             "coordinator": coordinator,
-            "last_error": self.engine.last_error,
+            "mode": "MICROTRADE" if self.microtrade.active else "TICKETS",
+            "microtrade": self.microtrade.snapshot(sides),
+            "last_error": self.engine.last_error or self.microtrade.last_error,
         }

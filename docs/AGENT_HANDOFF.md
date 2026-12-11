@@ -1,5 +1,39 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
+## Vollautonomer Mikrohandel als Produkt (11. Dezember 2026)
+
+**Arbeitsbaum:** `main`, kein Push. Der Modus bleibt `PAPER_ONLY`.
+
+- **Neues Modul `microtrade.py`:** autonome Mikro-Politik auf dem bestehenden
+  Spielgeldkonto. Signal ist ein kausaler z-Wert der letzten 20 Ticks
+  (Einstieg ab −1,5), Ticket 2 % des Eigenkapitals (1–25 €), Ausstieg über
+  Take-Profit 120 bp, Stop 90 bp, Zeitstopp 900 s oder Rücksprung. Long-only,
+  EUR, ein Ticket je Symbol, nur frische Zwei-Seiten-Kurse bis 40 bp Spread.
+- **Harte Grenzen:** Tagesverlust 3 % sperrt Einstiege bis zum nächsten
+  UTC-Tag; Kill-Drawdown 10 % sperrt und stellt glatt; 25 Positionen; 60 %
+  Exposure; 60 Einstiege je Stunde und 400 je Tag; 15 s Mindestabstand;
+  60 s Cooldown nach Stop. Kill-Zustand und Zähler liegen in
+  `data/microtrade-state.json` und überleben einen Neustart; ein gesperrter
+  Bestand wird auch danach glattgestellt. Fehlt ein frischer Kurs, bewertet
+  der Motor mit dem letzten Bid, nie mit null. Reset nur mit `MIKRO-NEUSTART`.
+- **Dienst:** `POST /api/microtrade` mit `start`, `stop`, `kill`, `reset`;
+  `GET /api/state` liefert `microtrade` (Konfiguration, Grenzen, Journal,
+  Statistik). `stop` stoppt bewusst den ganzen Papier-Loop, damit das Konto
+  nicht still an den alten Ticket-Loop zurückfällt. Autostart über
+  `app.py --microtrade` oder `[microtrade] autostart = true`.
+- **Oberfläche:** Panel **Mikrohandel** in den Kontodetails mit
+  Start/Stop, **Notaus** (sperren und glattstellen), **Neu scharf** (nur mit
+  `MIKRO-NEUSTART`), realisiertem Netto, Trades, Trefferquote, Tagesergebnis
+  gegen Limit und Sperrgrund.
+- **CLI:** `tools/microtrade.py --status|--start|--stop|--kill|--reset|--report`.
+- **Tests:** `tests/test_microtrade.py` (25 Fälle, inklusive Kausalität,
+  Neustart-Persistenz, Glattstellung nach Kill und beiden Gebühren) und
+  `tests/test_microtrade_service.py` (4 Fälle über `PaperLive` und die API).
+- **Grenze:** Paper-Fills sind gestellte Kurse, kein Queue-Modell. Ein
+  positiver Journal-Wert über wenige Trades ist kein Vorteil. Die
+  Echtgeld-Schleuse (`live_gate.py`) bleibt zu; Details und die fehlenden
+  Nachweise stehen in [MICROTRADE.md](MICROTRADE.md).
+
 ## Review 93eb7c7, täglicher Forward-Refresh und laufender Autopilot (22. November 2026, nachmittags)
 
 **Arbeitsbaum:** `main`, kein Push. **657 Tests, 2 übersprungen, OK.** Dienst:

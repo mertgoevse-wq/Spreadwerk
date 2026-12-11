@@ -14,6 +14,12 @@ Ein Knopf startet die **Trainings-Suite**: FinBERT, LightGBM, PyTorch LSTM, FinR
 | KI-Anbieter | Schnellauswahl für geprüfte Paper-Routen, Trainer für Ergebnisse, Analyst für manuelle Marktanalysen |
 | Strategietest | Bis zu 300.000 Parameterkombinationen, getrennte Prüffenster und Kostenstress für eingefrorene Finalisten |
 
+## Vollautonomer Mikrohandel (Spielgeld)
+
+Ein Schalter startet den autonomen Mikrohandel auf dem bestehenden Spielgeldkonto. Der Motor (`microtrade.py`) handelt kleine Tickets (2 % des Eigenkapitals, 1–25 €), kauft nur bei einem frischen, engen Zwei-Seiten-Kurs nach einem kurzfristigen Kursrückgang und schließt über Take-Profit, Stop, Zeitstopp oder Mean-Reversion. Harte Grenzen begrenzen Tagesverlust (3 %), Drawdown (10 %, Kill-Switch mit Glattstellung), Positionen, Exposure, Einstiege pro Stunde und den Abstand zwischen Trades. Der Kill-Zustand überlebt einen Neustart, stellt offene Positionen auch danach glatt und löst sich nur mit der Bestätigung `MIKRO-NEUSTART`. Im Panel gibt es dafür **Notaus** und **Neu scharf**.
+
+Der Dienst kann die Politik beim Start selbst aktivieren (`python app.py --microtrade` oder `[microtrade] autostart = true`). Danach läuft sie ohne Eingriff. Jede Antwort trägt `paper_only: true` und `order_permission: false`: Es gibt keinen Schlüssel, keine Börsen-API und keinen Orderpfad. „Vollautonom“ heißt hier autonom auf dem internen Ledger, nicht autonom am Markt. Bedienung, Grenzen und die fehlenden Nachweise für Echtgeld stehen in [docs/MICROTRADE.md](docs/MICROTRADE.md).
+
 ## Weltmärkte, neue Strategien und Wahrscheinlichkeit
 
 Spreadwerk beobachtet neben den EUR-Kryptobörsen **56 Instrumente weltweit**: US- und europäische Aktien (u. a. NVIDIA, Apple, SAP, ASML, LVMH), Indizes (S&P 500, Nasdaq 100, DAX, Nikkei), Rohstoffe (Gold, Silber, Öl, Kupfer) und Devisen. Die Tagesdaten kommen ohne Schlüssel von Yahoo Finance, liegen split- und dividendenbereinigt in einem begrenzten lokalen Zwischenspeicher (`data/global`, 10 MB) und sind über `GET /api/global` abrufbar.

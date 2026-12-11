@@ -1,12 +1,12 @@
 {
- "generated_at": "2026-11-21T19:52:15+00:00",
+ "generated_at": "2026-12-11T19:59:03+00:00",
  "root": "Tradingbot",
  "stats": {
-  "modules": 197,
-  "imports": 350,
-  "endpoints": 44,
-  "tests": 84,
-  "docs": 26
+  "modules": 228,
+  "imports": 413,
+  "endpoints": 45,
+  "tests": 98,
+  "docs": 30
  },
  "nodes": [
   {
@@ -33,7 +33,7 @@
   {
    "id": "app.py",
    "kind": "module",
-   "lines": 1906,
+   "lines": 2006,
    "functions": [
     "numeric",
     "ai_config",
@@ -87,6 +87,7 @@
     "model_advisor",
     "model_services",
     "paper_live",
+    "forward_refresh",
     "provider_registry",
     "providers",
     "qualification",
@@ -146,7 +147,7 @@
   {
    "id": "autopilot.py",
    "kind": "module",
-   "lines": 927,
+   "lines": 1056,
    "functions": [
     "_read_json",
     "_report_fresh"
@@ -301,6 +302,22 @@
    ]
   },
   {
+   "id": "cache_freshness.py",
+   "kind": "module",
+   "lines": 105,
+   "functions": [
+    "_timestamp",
+    "inspect_cache"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "json",
+    "datetime",
+    "pathlib"
+   ]
+  },
+  {
    "id": "carry.py",
    "kind": "module",
    "lines": 267,
@@ -331,9 +348,41 @@
    ]
   },
   {
+   "id": "carry_forward.py",
+   "kind": "module",
+   "lines": 497,
+   "functions": [
+    "_now",
+    "registration_path",
+    "report_path",
+    "write_report",
+    "load_registration",
+    "_baselines",
+    "register",
+    "_frame",
+    "_funding_pct",
+    "_basis_pct",
+    "_consecutive_losses",
+    "_cusum",
+    "evaluate_candidate",
+    "review",
+    "_portfolio_mean",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "json",
+    "datetime",
+    "pathlib",
+    "statistics",
+    "funding_carry"
+   ]
+  },
+  {
    "id": "champions.py",
    "kind": "module",
-   "lines": 267,
+   "lines": 320,
    "functions": [
     "_ending"
    ],
@@ -462,9 +511,37 @@
    ]
   },
   {
+   "id": "earnings_tone.py",
+   "kind": "module",
+   "lines": 246,
+   "functions": [
+    "_parse_time",
+    "score_text",
+    "load_transcripts",
+    "_market_map",
+    "_entry_index",
+    "evaluate_call",
+    "_metrics",
+    "review"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "json",
+    "math",
+    "re",
+    "bisect",
+    "datetime",
+    "pathlib",
+    "statistics",
+    "cache_freshness",
+    "probability"
+   ]
+  },
+  {
    "id": "ecb_fx.py",
    "kind": "module",
-   "lines": 210,
+   "lines": 229,
    "functions": [
     "_ssl_context",
     "fetch_csv",
@@ -485,7 +562,8 @@
     "datetime",
     "pathlib",
     "time",
-    "urllib.request"
+    "urllib.request",
+    "cache_freshness"
    ]
   },
   {
@@ -573,6 +651,31 @@
    ]
   },
   {
+   "id": "forward_refresh.py",
+   "kind": "module",
+   "lines": 170,
+   "functions": [
+    "_now",
+    "state_path",
+    "next_run",
+    "_read_state",
+    "_write_state",
+    "_moment"
+   ],
+   "classes": [
+    "ForwardRefresh"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "logging",
+    "datetime",
+    "pathlib",
+    "threading",
+    "carry_forward"
+   ]
+  },
+  {
    "id": "forward_test.py",
    "kind": "module",
    "lines": 272,
@@ -602,9 +705,62 @@
    ]
   },
   {
+   "id": "funding_carry.py",
+   "kind": "module",
+   "lines": 430,
+   "functions": [
+    "_get_json",
+    "_date",
+    "_parse_bars",
+    "_parse_funding",
+    "_fetch_klines",
+    "_fetch_funding",
+    "_cache_path",
+    "_read_cache",
+    "_fresh",
+    "load_market",
+    "_bars_from_cache",
+    "_funding_from_cache",
+    "_daily_funding",
+    "_metrics",
+    "evaluate_market",
+    "review"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "json",
+    "math",
+    "datetime",
+    "pathlib",
+    "time",
+    "urllib.parse",
+    "urllib.request",
+    "model_features"
+   ]
+  },
+  {
+   "id": "funding_cross_section.py",
+   "kind": "module",
+   "lines": 208,
+   "functions": [
+    "_frame",
+    "_funding_pct",
+    "_basis_pct",
+    "evaluate_cross_section",
+    "review_cross_section"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "pathlib",
+    "funding_carry"
+   ]
+  },
+  {
    "id": "global_markets.py",
    "kind": "module",
-   "lines": 419,
+   "lines": 430,
    "functions": [
     "_number",
     "parse_chart",
@@ -652,7 +808,7 @@
   {
    "id": "jobs.py",
    "kind": "module",
-   "lines": 434,
+   "lines": 445,
    "functions": [
     "_now",
     "_iso"
@@ -772,6 +928,29 @@
     "time",
     "urllib.error",
     "urllib.request"
+   ]
+  },
+  {
+   "id": "maker_execution.py",
+   "kind": "module",
+   "lines": 296,
+   "functions": [
+    "parse_snapshots",
+    "_percentile",
+    "pair_snapshots",
+    "snapshot_path",
+    "load_snapshots",
+    "spread_bps",
+    "simulate_fill",
+    "measure_snapshots",
+    "review"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "json",
+    "pathlib",
+    "statistics"
    ]
   },
   {
@@ -916,6 +1095,35 @@
     "strategies",
     "strategy_validation",
     "walk_forward"
+   ]
+  },
+  {
+   "id": "microtrade.py",
+   "kind": "module",
+   "lines": 764,
+   "functions": [
+    "_finite",
+    "_bounded",
+    "_quote_of"
+   ],
+   "classes": [
+    "MicroConfig",
+    "MicroTrader"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "math",
+    "sqlite3",
+    "threading",
+    "collections",
+    "dataclasses",
+    "datetime",
+    "pathlib",
+    "statistics",
+    "time",
+    "multi_quote_live",
+    "multi_quote_paper"
    ]
   },
   {
@@ -1388,6 +1596,40 @@
    ]
   },
   {
+   "id": "options_vrp.py",
+   "kind": "module",
+   "lines": 308,
+   "functions": [
+    "_number",
+    "_date",
+    "parse_snapshot",
+    "load_snapshots",
+    "_nearest",
+    "_atm",
+    "_realized_vol",
+    "_forward_return",
+    "features",
+    "_split",
+    "_buckets",
+    "review",
+    "main"
+   ],
+   "classes": [
+    "OptionsDataError"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "math",
+    "bisect",
+    "datetime",
+    "pathlib",
+    "statistics",
+    "cache_freshness",
+    "probability"
+   ]
+  },
+  {
    "id": "orderbook_lab.py",
    "kind": "module",
    "lines": 194,
@@ -1423,6 +1665,33 @@
    ]
   },
   {
+   "id": "overnight_reversal.py",
+   "kind": "module",
+   "lines": 290,
+   "functions": [
+    "_iso",
+    "_number",
+    "load_auctions",
+    "_auction_price",
+    "_zscore",
+    "symbol_rows",
+    "_metrics",
+    "review",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "json",
+    "math",
+    "collections",
+    "datetime",
+    "pathlib",
+    "statistics",
+    "probability"
+   ]
+  },
+  {
    "id": "pairs.py",
    "kind": "module",
    "lines": 123,
@@ -1444,7 +1713,7 @@
   {
    "id": "pairs_backtest.py",
    "kind": "module",
-   "lines": 272,
+   "lines": 307,
    "functions": [
     "align",
     "_log_returns",
@@ -1522,7 +1791,7 @@
   {
    "id": "paper_live.py",
    "kind": "module",
-   "lines": 281,
+   "lines": 343,
    "functions": [
     "prices_from_quotes",
     "sides_from_quotes",
@@ -1534,11 +1803,15 @@
    ],
    "imports": [
     "__future__",
+    "sqlite3",
     "threading",
+    "collections",
     "math",
+    "pathlib",
     "time",
     "local_ai",
     "market",
+    "microtrade",
     "multi_quote_live",
     "multi_quote_paper"
    ]
@@ -1546,7 +1819,7 @@
   {
    "id": "pead.py",
    "kind": "module",
-   "lines": 545,
+   "lines": 576,
    "functions": [
     "_ssl_context",
     "_get_json",
@@ -1585,6 +1858,7 @@
     "pathlib",
     "random",
     "statistics",
+    "cache_freshness",
     "probability",
     "time",
     "urllib.request"
@@ -1699,6 +1973,44 @@
     "decimal",
     "pathlib",
     "arbitrage"
+   ]
+  },
+  {
+   "id": "quality_factor.py",
+   "kind": "module",
+   "lines": 476,
+   "functions": [
+    "_ssl_context",
+    "_get_json",
+    "_annual_rows",
+    "_instant_rows",
+    "_first_available",
+    "parse_companyfacts",
+    "load_fundamentals",
+    "_month_key",
+    "monthly_returns",
+    "_score",
+    "_eligible",
+    "review",
+    "fetch_fundamentals",
+    "save_fundamentals",
+    "main"
+   ],
+   "classes": [
+    "FundamentalsError"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "math",
+    "ssl",
+    "bisect",
+    "datetime",
+    "pathlib",
+    "statistics",
+    "time",
+    "cache_freshness",
+    "probability"
    ]
   },
   {
@@ -1910,7 +2222,7 @@
   {
    "id": "rotation_risk.py",
    "kind": "module",
-   "lines": 288,
+   "lines": 298,
    "functions": [
     "_basket_vol",
     "risk_path",
@@ -2243,7 +2555,7 @@
   {
    "id": "tests/test_api_autopilot.py",
    "kind": "module",
-   "lines": 442,
+   "lines": 504,
    "functions": [],
    "classes": [
     "AutopilotApiTests"
@@ -2321,7 +2633,7 @@
   {
    "id": "tests/test_autopilot.py",
    "kind": "module",
-   "lines": 317,
+   "lines": 497,
    "functions": [],
    "classes": [
     "FakeModels",
@@ -2487,6 +2799,29 @@
    ]
   },
   {
+   "id": "tests/test_cache_freshness.py",
+   "kind": "module",
+   "lines": 103,
+   "functions": [],
+   "classes": [
+    "CacheFreshnessTests"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "os",
+    "tempfile",
+    "time",
+    "unittest",
+    "datetime",
+    "pathlib",
+    "cache_freshness",
+    "ecb_fx",
+    "pead",
+    "quality_factor"
+   ]
+  },
+  {
    "id": "tests/test_carry.py",
    "kind": "module",
    "lines": 118,
@@ -2508,9 +2843,31 @@
    ]
   },
   {
+   "id": "tests/test_carry_forward.py",
+   "kind": "module",
+   "lines": 118,
+   "functions": [
+    "day",
+    "frame",
+    "registration"
+   ],
+   "classes": [
+    "CarryForwardTest"
+   ],
+   "imports": [
+    "json",
+    "datetime",
+    "tempfile",
+    "unittest",
+    "carry_forward",
+    "funding_carry",
+    "model_features"
+   ]
+  },
+  {
    "id": "tests/test_champions.py",
    "kind": "module",
-   "lines": 149,
+   "lines": 204,
    "functions": [
     "report"
    ],
@@ -2518,6 +2875,7 @@
     "ChampionTests"
    ],
    "imports": [
+    "json",
     "pathlib",
     "tempfile",
     "unittest",
@@ -2597,6 +2955,29 @@
     "struct",
     "pathlib",
     "unittest"
+   ]
+  },
+  {
+   "id": "tests/test_earnings_tone.py",
+   "kind": "module",
+   "lines": 105,
+   "functions": [
+    "bars",
+    "stamp"
+   ],
+   "classes": [
+    "FakeWorld",
+    "ToneTests"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "tempfile",
+    "unittest",
+    "datetime",
+    "pathlib",
+    "earnings_tone",
+    "model_features"
    ]
   },
   {
@@ -2719,6 +3100,25 @@
    ]
   },
   {
+   "id": "tests/test_forward_refresh.py",
+   "kind": "module",
+   "lines": 55,
+   "functions": [],
+   "classes": [
+    "ForwardRefreshTest"
+   ],
+   "imports": [
+    "json",
+    "datetime",
+    "pathlib",
+    "tempfile",
+    "unittest",
+    "unittest.mock",
+    "forward_refresh",
+    "forward_refresh"
+   ]
+  },
+  {
    "id": "tests/test_forward_test.py",
    "kind": "module",
    "lines": 120,
@@ -2740,6 +3140,46 @@
     "datetime",
     "pathlib",
     "forward_test"
+   ]
+  },
+  {
+   "id": "tests/test_funding_carry.py",
+   "kind": "module",
+   "lines": 121,
+   "functions": [
+    "bars",
+    "funding"
+   ],
+   "classes": [
+    "FundingCarryTests"
+   ],
+   "imports": [
+    "json",
+    "datetime",
+    "pathlib",
+    "tempfile",
+    "unittest",
+    "funding_carry",
+    "model_features"
+   ]
+  },
+  {
+   "id": "tests/test_funding_cross_section.py",
+   "kind": "module",
+   "lines": 88,
+   "functions": [
+    "frame"
+   ],
+   "classes": [
+    "FundingCrossSectionTests"
+   ],
+   "imports": [
+    "datetime",
+    "tempfile",
+    "unittest",
+    "funding_cross_section",
+    "funding_carry",
+    "model_features"
    ]
   },
   {
@@ -2765,7 +3205,7 @@
   {
    "id": "tests/test_global_markets.py",
    "kind": "module",
-   "lines": 91,
+   "lines": 110,
    "functions": [
     "chart_payload"
    ],
@@ -2807,7 +3247,7 @@
   {
    "id": "tests/test_jobs.py",
    "kind": "module",
-   "lines": 114,
+   "lines": 122,
    "functions": [],
    "classes": [
     "JobQueueTests"
@@ -2870,6 +3310,26 @@
    "imports": [
     "unittest",
     "local_ai"
+   ]
+  },
+  {
+   "id": "tests/test_maker_execution.py",
+   "kind": "module",
+   "lines": 115,
+   "functions": [
+    "snap"
+   ],
+   "classes": [
+    "MakerExecutionTests"
+   ],
+   "imports": [
+    "json",
+    "pathlib",
+    "tempfile",
+    "unittest",
+    "funding_carry",
+    "maker_execution",
+    "model_features"
    ]
   },
   {
@@ -2962,6 +3422,45 @@
     "meta_labeling",
     "model_features",
     "walk_forward"
+   ]
+  },
+  {
+   "id": "tests/test_microtrade.py",
+   "kind": "module",
+   "lines": 331,
+   "functions": [
+    "micro_config"
+   ],
+   "classes": [
+    "MicroTraderTest",
+    "MicroConfigTest"
+   ],
+   "imports": [
+    "json",
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "microtrade",
+    "multi_quote_paper"
+   ]
+  },
+  {
+   "id": "tests/test_microtrade_service.py",
+   "kind": "module",
+   "lines": 85,
+   "functions": [
+    "quote_rows"
+   ],
+   "classes": [
+    "PaperLiveMicrotradeTest"
+   ],
+   "imports": [
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "time",
+    "app",
+    "paper_live"
    ]
   },
   {
@@ -3215,7 +3714,7 @@
   {
    "id": "tests/test_optimizer.py",
    "kind": "module",
-   "lines": 39,
+   "lines": 41,
    "functions": [],
    "classes": [
     "OptimizerTests"
@@ -3228,6 +3727,29 @@
     "unittest.mock",
     "app",
     "research"
+   ]
+  },
+  {
+   "id": "tests/test_options_vrp.py",
+   "kind": "module",
+   "lines": 97,
+   "functions": [
+    "bars",
+    "day",
+    "snapshot"
+   ],
+   "classes": [
+    "OptionsTests"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "tempfile",
+    "unittest",
+    "datetime",
+    "pathlib",
+    "model_features",
+    "options_vrp"
    ]
   },
   {
@@ -3254,6 +3776,46 @@
    ]
   },
   {
+   "id": "tests/test_orderbook_pairing.py",
+   "kind": "module",
+   "lines": 116,
+   "functions": [
+    "book"
+   ],
+   "classes": [
+    "PairingTest"
+   ],
+   "imports": [
+    "json",
+    "tempfile",
+    "unittest",
+    "maker_execution",
+    "tools.orderbook_capture"
+   ]
+  },
+  {
+   "id": "tests/test_overnight_reversal.py",
+   "kind": "module",
+   "lines": 93,
+   "functions": [
+    "make_bars",
+    "day"
+   ],
+   "classes": [
+    "OvernightTests"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "tempfile",
+    "unittest",
+    "datetime",
+    "pathlib",
+    "model_features",
+    "overnight_reversal"
+   ]
+  },
+  {
    "id": "tests/test_pairs.py",
    "kind": "module",
    "lines": 72,
@@ -3274,7 +3836,7 @@
   {
    "id": "tests/test_pairs_backtest.py",
    "kind": "module",
-   "lines": 91,
+   "lines": 118,
    "functions": [
     "_uniform",
     "cointegrated_bars",
@@ -3368,7 +3930,7 @@
   {
    "id": "tests/test_pead.py",
    "kind": "module",
-   "lines": 147,
+   "lines": 157,
    "functions": [
     "bars",
     "iso"
@@ -3460,6 +4022,29 @@
     "unittest",
     "pathlib",
     "qualification"
+   ]
+  },
+  {
+   "id": "tests/test_quality_factor.py",
+   "kind": "module",
+   "lines": 111,
+   "functions": [
+    "fact",
+    "companyfacts",
+    "bars"
+   ],
+   "classes": [
+    "FundamentalsTests"
+   ],
+   "imports": [
+    "__future__",
+    "json",
+    "tempfile",
+    "unittest",
+    "datetime",
+    "pathlib",
+    "model_features",
+    "quality_factor"
    ]
   },
   {
@@ -3648,6 +4233,23 @@
     "math",
     "model_features",
     "tools.session_leadlag"
+   ]
+  },
+  {
+   "id": "tests/test_single_paper_account.py",
+   "kind": "module",
+   "lines": 70,
+   "functions": [],
+   "classes": [
+    "SinglePaperAccountTest"
+   ],
+   "imports": [
+    "tempfile",
+    "unittest",
+    "pathlib",
+    "unittest.mock",
+    "app",
+    "paper_live"
    ]
   },
   {
@@ -3943,6 +4545,19 @@
    ]
   },
   {
+   "id": "tools/carry_forward.py",
+   "kind": "module",
+   "lines": 15,
+   "functions": [],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "sys",
+    "pathlib",
+    "carry_forward"
+   ]
+  },
+  {
    "id": "tools/carry_report.py",
    "kind": "module",
    "lines": 46,
@@ -4047,7 +4662,7 @@
   {
    "id": "tools/full_review.py",
    "kind": "module",
-   "lines": 125,
+   "lines": 176,
    "functions": [
     "_load",
     "summarize",
@@ -4062,6 +4677,40 @@
     "datetime",
     "pathlib",
     "deflated_sharpe"
+   ]
+  },
+  {
+   "id": "tools/funding_carry_report.py",
+   "kind": "module",
+   "lines": 55,
+   "functions": [
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "pathlib",
+    "funding_carry"
+   ]
+  },
+  {
+   "id": "tools/funding_cross_section_report.py",
+   "kind": "module",
+   "lines": 51,
+   "functions": [
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "pathlib",
+    "funding_cross_section"
    ]
   },
   {
@@ -4141,6 +4790,26 @@
    ]
   },
   {
+   "id": "tools/maker_fill_report.py",
+   "kind": "module",
+   "lines": 137,
+   "functions": [
+    "_carry",
+    "review",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "pathlib",
+    "funding_carry",
+    "maker_execution"
+   ]
+  },
+  {
    "id": "tools/meta_pooled_report.py",
    "kind": "module",
    "lines": 70,
@@ -4159,6 +4828,27 @@
     "global_markets",
     "meta_labeling",
     "tools.global_backtest"
+   ]
+  },
+  {
+   "id": "tools/microtrade.py",
+   "kind": "module",
+   "lines": 124,
+   "functions": [
+    "call",
+    "wait_for_dashboard",
+    "summary",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "time",
+    "urllib.error",
+    "urllib.request"
    ]
   },
   {
@@ -4286,6 +4976,32 @@
    ]
   },
   {
+   "id": "tools/orderbook_capture.py",
+   "kind": "module",
+   "lines": 192,
+   "functions": [
+    "fetch_book",
+    "snapshot_from_payload",
+    "_skew_summary",
+    "capture",
+    "prune_snapshots",
+    "main"
+   ],
+   "classes": [],
+   "imports": [
+    "__future__",
+    "argparse",
+    "json",
+    "sys",
+    "time",
+    "concurrent.futures",
+    "datetime",
+    "pathlib",
+    "urllib.request",
+    "maker_execution"
+   ]
+  },
+  {
    "id": "tools/paper_live_start.py",
    "kind": "module",
    "lines": 86,
@@ -4353,7 +5069,7 @@
   {
    "id": "tools/research_gates.py",
    "kind": "module",
-   "lines": 140,
+   "lines": 182,
    "functions": [
     "_write",
     "run",
@@ -4367,7 +5083,15 @@
     "sys",
     "pathlib",
     "carry",
+    "carry_forward",
     "cost_calibration",
+    "earnings_tone",
+    "funding_carry",
+    "funding_cross_section",
+    "maker_execution",
+    "overnight_reversal",
+    "options_vrp",
+    "quality_factor",
     "execution_reality",
     "global_markets",
     "leadlag",
@@ -4726,6 +5450,11 @@
   },
   {
    "from": "app",
+   "to": "forward_refresh",
+   "kind": "import"
+  },
+  {
+   "from": "app",
    "to": "provider_registry",
    "kind": "import"
   },
@@ -4815,6 +5544,11 @@
    "kind": "import"
   },
   {
+   "from": "carry_forward",
+   "to": "funding_carry",
+   "kind": "import"
+  },
+  {
    "from": "coinbase_history",
    "to": "market",
    "kind": "import"
@@ -4837,6 +5571,21 @@
   {
    "from": "desktop",
    "to": "app",
+   "kind": "import"
+  },
+  {
+   "from": "earnings_tone",
+   "to": "cache_freshness",
+   "kind": "import"
+  },
+  {
+   "from": "earnings_tone",
+   "to": "probability",
+   "kind": "import"
+  },
+  {
+   "from": "ecb_fx",
+   "to": "cache_freshness",
    "kind": "import"
   },
   {
@@ -4900,6 +5649,21 @@
    "kind": "import"
   },
   {
+   "from": "forward_refresh",
+   "to": "carry_forward",
+   "kind": "import"
+  },
+  {
+   "from": "funding_carry",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "funding_cross_section",
+   "to": "funding_carry",
+   "kind": "import"
+  },
+  {
    "from": "global_markets",
    "to": "model_features",
    "kind": "import"
@@ -4957,6 +5721,16 @@
   {
    "from": "meta_labeling",
    "to": "walk_forward",
+   "kind": "import"
+  },
+  {
+   "from": "microtrade",
+   "to": "multi_quote_live",
+   "kind": "import"
+  },
+  {
+   "from": "microtrade",
+   "to": "multi_quote_paper",
    "kind": "import"
   },
   {
@@ -5085,6 +5859,16 @@
    "kind": "import"
   },
   {
+   "from": "options_vrp",
+   "to": "cache_freshness",
+   "kind": "import"
+  },
+  {
+   "from": "options_vrp",
+   "to": "probability",
+   "kind": "import"
+  },
+  {
    "from": "orderbook_lab",
    "to": "model_data",
    "kind": "import"
@@ -5112,6 +5896,11 @@
   {
    "from": "orderbook_lab",
    "to": "strategy_lab",
+   "kind": "import"
+  },
+  {
+   "from": "overnight_reversal",
+   "to": "probability",
    "kind": "import"
   },
   {
@@ -5146,12 +5935,22 @@
   },
   {
    "from": "paper_live",
+   "to": "microtrade",
+   "kind": "import"
+  },
+  {
+   "from": "paper_live",
    "to": "multi_quote_live",
    "kind": "import"
   },
   {
    "from": "paper_live",
    "to": "multi_quote_paper",
+   "kind": "import"
+  },
+  {
+   "from": "pead",
+   "to": "cache_freshness",
    "kind": "import"
   },
   {
@@ -5177,6 +5976,16 @@
   {
    "from": "qualification",
    "to": "arbitrage",
+   "kind": "import"
+  },
+  {
+   "from": "quality_factor",
+   "to": "cache_freshness",
+   "kind": "import"
+  },
+  {
+   "from": "quality_factor",
+   "to": "probability",
    "kind": "import"
   },
   {
@@ -5390,12 +6199,47 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_cache_freshness",
+   "to": "cache_freshness",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_cache_freshness",
+   "to": "ecb_fx",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_cache_freshness",
+   "to": "pead",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_cache_freshness",
+   "to": "quality_factor",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_carry",
    "to": "carry",
    "kind": "import"
   },
   {
    "from": "tests/test_carry",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_carry_forward",
+   "to": "carry_forward",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_carry_forward",
+   "to": "funding_carry",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_carry_forward",
    "to": "model_features",
    "kind": "import"
   },
@@ -5432,6 +6276,16 @@
   {
    "from": "tests/test_deflated_sharpe",
    "to": "deflated_sharpe",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_earnings_tone",
+   "to": "earnings_tone",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_earnings_tone",
+   "to": "model_features",
    "kind": "import"
   },
   {
@@ -5495,8 +6349,43 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_forward_refresh",
+   "to": "forward_refresh",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_forward_refresh",
+   "to": "forward_refresh",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_forward_test",
    "to": "forward_test",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_funding_carry",
+   "to": "funding_carry",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_funding_carry",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_funding_cross_section",
+   "to": "funding_cross_section",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_funding_cross_section",
+   "to": "funding_carry",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_funding_cross_section",
+   "to": "model_features",
    "kind": "import"
   },
   {
@@ -5547,6 +6436,21 @@
   {
    "from": "tests/test_local_ai",
    "to": "local_ai",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_maker_execution",
+   "to": "funding_carry",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_maker_execution",
+   "to": "maker_execution",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_maker_execution",
+   "to": "model_features",
    "kind": "import"
   },
   {
@@ -5607,6 +6511,26 @@
   {
    "from": "tests/test_meta_labeling_pooled",
    "to": "walk_forward",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_microtrade",
+   "to": "microtrade",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_microtrade",
+   "to": "multi_quote_paper",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_microtrade_service",
+   "to": "app",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_microtrade_service",
+   "to": "paper_live",
    "kind": "import"
   },
   {
@@ -5755,6 +6679,16 @@
    "kind": "import"
   },
   {
+   "from": "tests/test_options_vrp",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_options_vrp",
+   "to": "options_vrp",
+   "kind": "import"
+  },
+  {
    "from": "tests/test_orderbook_lab",
    "to": "orderbook_lab",
    "kind": "import"
@@ -5767,6 +6701,21 @@
   {
    "from": "tests/test_orderbook_lab",
    "to": "research",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_orderbook_pairing",
+   "to": "maker_execution",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_overnight_reversal",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_overnight_reversal",
+   "to": "overnight_reversal",
    "kind": "import"
   },
   {
@@ -5847,6 +6796,16 @@
   {
    "from": "tests/test_qualification",
    "to": "qualification",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_quality_factor",
+   "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_quality_factor",
+   "to": "quality_factor",
    "kind": "import"
   },
   {
@@ -5937,6 +6896,16 @@
   {
    "from": "tests/test_session_leadlag",
    "to": "model_features",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_single_paper_account",
+   "to": "app",
+   "kind": "import"
+  },
+  {
+   "from": "tests/test_single_paper_account",
+   "to": "paper_live",
    "kind": "import"
   },
   {
@@ -6080,6 +7049,11 @@
    "kind": "import"
   },
   {
+   "from": "tools/carry_forward",
+   "to": "carry_forward",
+   "kind": "import"
+  },
+  {
    "from": "tools/carry_report",
    "to": "carry",
    "kind": "import"
@@ -6120,6 +7094,16 @@
    "kind": "import"
   },
   {
+   "from": "tools/funding_carry_report",
+   "to": "funding_carry",
+   "kind": "import"
+  },
+  {
+   "from": "tools/funding_cross_section_report",
+   "to": "funding_cross_section",
+   "kind": "import"
+  },
+  {
    "from": "tools/global_backtest",
    "to": "execution_reality",
    "kind": "import"
@@ -6157,6 +7141,16 @@
   {
    "from": "tools/leadlag_scan",
    "to": "leadlag",
+   "kind": "import"
+  },
+  {
+   "from": "tools/maker_fill_report",
+   "to": "funding_carry",
+   "kind": "import"
+  },
+  {
+   "from": "tools/maker_fill_report",
+   "to": "maker_execution",
    "kind": "import"
   },
   {
@@ -6220,6 +7214,11 @@
    "kind": "import"
   },
   {
+   "from": "tools/orderbook_capture",
+   "to": "maker_execution",
+   "kind": "import"
+  },
+  {
    "from": "tools/regime_overlay",
    "to": "probability",
    "kind": "import"
@@ -6231,7 +7230,47 @@
   },
   {
    "from": "tools/research_gates",
+   "to": "carry_forward",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
    "to": "cost_calibration",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "earnings_tone",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "funding_carry",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "funding_cross_section",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "maker_execution",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "overnight_reversal",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "options_vrp",
+   "kind": "import"
+  },
+  {
+   "from": "tools/research_gates",
+   "to": "quality_factor",
    "kind": "import"
   },
   {
@@ -6414,6 +7453,7 @@
   "/api/health",
   "/api/lifecycle",
   "/api/live-gate",
+  "/api/microtrade",
   "/api/news",
   "/api/optimize",
   "/api/paper-live",
@@ -6462,19 +7502,25 @@
   "tests/test_bot_network_coordinator.py",
   "tests/test_bot_sizing.py",
   "tests/test_broad_universe.py",
+  "tests/test_cache_freshness.py",
   "tests/test_carry.py",
+  "tests/test_carry_forward.py",
   "tests/test_champions.py",
   "tests/test_coinbase_history.py",
   "tests/test_cost_calibration.py",
   "tests/test_deflated_sharpe.py",
   "tests/test_desktop_icon.py",
+  "tests/test_earnings_tone.py",
   "tests/test_ecb_fx.py",
   "tests/test_ensemble_benchmark_tool.py",
   "tests/test_execution_reality.py",
   "tests/test_explain.py",
   "tests/test_finbert_auto.py",
   "tests/test_finbert_integration.py",
+  "tests/test_forward_refresh.py",
   "tests/test_forward_test.py",
+  "tests/test_funding_carry.py",
+  "tests/test_funding_cross_section.py",
   "tests/test_global_backtest_selection.py",
   "tests/test_global_markets.py",
   "tests/test_history_completion.py",
@@ -6482,10 +7528,13 @@
   "tests/test_leadlag.py",
   "tests/test_lifecycle.py",
   "tests/test_local_ai.py",
+  "tests/test_maker_execution.py",
   "tests/test_market.py",
   "tests/test_mass_data.py",
   "tests/test_meta_labeling.py",
   "tests/test_meta_labeling_pooled.py",
+  "tests/test_microtrade.py",
+  "tests/test_microtrade_service.py",
   "tests/test_model_advisor.py",
   "tests/test_model_lab.py",
   "tests/test_monthly_report.py",
@@ -6499,7 +7548,10 @@
   "tests/test_openclaw_bridge.py",
   "tests/test_openclaw_mcp.py",
   "tests/test_optimizer.py",
+  "tests/test_options_vrp.py",
   "tests/test_orderbook_lab.py",
+  "tests/test_orderbook_pairing.py",
+  "tests/test_overnight_reversal.py",
   "tests/test_pairs.py",
   "tests/test_pairs_backtest.py",
   "tests/test_paper_budget.py",
@@ -6511,6 +7563,7 @@
   "tests/test_provider_registry.py",
   "tests/test_providers.py",
   "tests/test_qualification.py",
+  "tests/test_quality_factor.py",
   "tests/test_qwen_and_finbert_sync.py",
   "tests/test_regime.py",
   "tests/test_regime_overlay.py",
@@ -6520,6 +7573,7 @@
   "tests/test_rotation_risk.py",
   "tests/test_router.py",
   "tests/test_session_leadlag.py",
+  "tests/test_single_paper_account.py",
   "tests/test_strategies.py",
   "tests/test_strategy_bars.py",
   "tests/test_strategy_lookahead.py",
@@ -6541,6 +7595,7 @@
   "docs/FX_DATA.md",
   "docs/GITHUB_RESEARCH.md",
   "docs/LOCAL_AI_STACK.md",
+  "docs/MICROTRADE.md",
   "docs/ML_LAB.md",
   "docs/OPENCLAW.md",
   "docs/ORDERBOOK_LAB.md",
@@ -6549,6 +7604,9 @@
   "docs/PROJECT_GRAPH.md",
   "docs/PROJEKTANALYSE_2026-11-19.md",
   "docs/RESEARCH_2026-11-21.md",
+  "docs/RESEARCH_NEXT_2026-11-21.md",
+  "docs/RESEARCH_NEXT_2026-11-22.md",
+  "docs/REVIEW_AND_RUN_2026-11-22.md",
   "docs/ROADMAP.md",
   "docs/STRATEGY_RESEARCH_2026-11.md",
   "docs/SWARM_LAB.md",
@@ -6569,10 +7627,14 @@
    "FX_DATA.md",
    "GITHUB_RESEARCH.md",
    "LOCAL_AI_STACK.md",
+   "MICROTRADE.md",
    "ML_LAB.md",
    "OPENCLAW.md",
    "PROJECT_GRAPH.md",
    "RESEARCH_2026-11-21.md",
+   "RESEARCH_NEXT_2026-11-21.md",
+   "RESEARCH_NEXT_2026-11-22.md",
+   "REVIEW_AND_RUN_2026-11-22.md",
    "ROADMAP.md",
    "SWARM_LAB.md",
    "UNIVERSE.md",
@@ -6589,6 +7651,7 @@
   "docs/FX_DATA.md": [],
   "docs/GITHUB_RESEARCH.md": [],
   "docs/LOCAL_AI_STACK.md": [],
+  "docs/MICROTRADE.md": [],
   "docs/ML_LAB.md": [
    "GITHUB_RESEARCH.md",
    "OPENCLAW.md",
@@ -6610,6 +7673,9 @@
    "PREREGISTRATION_ROTATION_RISK.md",
    "UNIVERSE.md"
   ],
+  "docs/RESEARCH_NEXT_2026-11-21.md": [],
+  "docs/RESEARCH_NEXT_2026-11-22.md": [],
+  "docs/REVIEW_AND_RUN_2026-11-22.md": [],
   "docs/ROADMAP.md": [
    "FORWARD_TEST.md",
    "FX_DATA.md",

@@ -101,6 +101,25 @@ Nach größeren Änderungen `python tools/project_graph.py` ausführen und die P
 - [ ] **Walk-Forward:** 8 Märkte, 0 qualifiziert; nächster Schritt sind mehr
       Märkte und ein Vergleich der Faltungen gegen die Kostenstressstufe.
 
+## Erledigt am 11. Dezember 2026
+- [x] **Vollautonomer Mikrohandel:** `microtrade.py` handelt das bestehende
+      Spielgeldkonto mit kleinen Tickets (2 %, 1–25 €) aus einem kausalen
+      Tick-z-Wert. Harte Grenzen: Tagesverlust 3 %, Kill-Drawdown 10 % mit
+      Glattstellung, 25 Positionen, 60 % Exposure, 60 Einstiege/Stunde,
+      Mindestabstand, Cooldown nach Stop. Zustand und Kill-Sperre überleben
+      den Neustart; ein gesperrter Bestand wird auch danach glattgestellt.
+- [x] **Produktoberfläche:** `POST /api/microtrade` (start/stop/kill/reset),
+      `GET /api/state` → `microtrade`, Panel „Mikrohandel“ in den Kontodetails,
+      CLI `tools/microtrade.py` und Autostart über `app.py --microtrade` bzw.
+      `[microtrade] autostart`. Im Panel gibt es Notaus und „Neu scharf“.
+- [x] **Tests und Dokumentation:** 25 Engine-Tests plus vier Dienst-Tests in
+      `tests/test_microtrade.py` und `tests/test_microtrade_service.py`;
+      [MICROTRADE.md](docs/MICROTRADE.md) beschreibt Betrieb, Grenzen und die
+      fehlenden Echtgeld-Nachweise.
+- [ ] **Mikrohandel-Messwoche:** eine Woche unbeaufsichtigt laufen lassen und
+      mit `tools/microtrade.py --report` gegen Cash und passives Halten
+      vergleichen. Danach über Parameter entscheiden, nicht vorher.
+
 ## Erledigt am 22. November 2026
 - [x] **Dashboard aufgeräumt:** zwei Ansichten **Aufgeräumt/Profi**, Detailfelder
       in `Kontodetails`/`Systemstatus`, News und Weltmärkte nur im Profi-Modus.

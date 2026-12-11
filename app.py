@@ -224,12 +224,14 @@ class Application:
         self.shutdown_event = Event()
         self.feed = MarketFeed()
         paper_config = settings.get("paper", {}) if isinstance(settings, dict) else {}
+        micro_config = settings.get("microtrade") if isinstance(settings, dict) else None
         self.paper_live = PaperLive(
             data_dir,
             budget_eur=float(paper_config.get("capital_eur", 250.0)),
             max_positions=200,
             max_share=0.005,
             quotes=lambda: list(self.frame.get("quotes") or ()),
+            microtrade=micro_config if isinstance(micro_config, dict) else None,
         )
         self.frame = {"quotes": [], "venues": {}}
         self.scan_fees = dict(WATCH_FEES_BPS)
@@ -1079,6 +1081,42 @@ class Application:
             LOG.exception("Schwarm-Auftrag fehlgeschlagen")
             return 503, {"message": "Schwarm-Labor momentan nicht erreichbar."}
 
+    def microtrade_command(self, data):
+        """Start, stop, kill or re-arm the autonomous micro policy.
+
+        Start and stop own the whole paper loop. A policy that is stopped must
+        not silently hand the same ledger back to the legacy ticket loop.
+        """
+        if not isinstance(data, dict) or set(data) - {"action", "confirm"}:
+            return 400, {"message": "Ungültige Mikrohandel-Anfrage."}
+        action = data.get("action")
+        try:
+            if action == "start":
+                self.paper_live.start_microtrade(
+                    lambda: list(self.frame.get("quotes") or ()))
+                self._set_running(True)
+                self.revision += 1
+                return 202, {"ok": True, "microtrade": self.paper_live.microtrade.snapshot(),
+                             "paper_live": self.paper_live.snapshot()}
+            if action == "stop":
+                self.paper_live.stop_microtrade()
+                self._set_running(False)
+                self.revision += 1
+                return 202, {"ok": True, "microtrade": self.paper_live.microtrade.snapshot(),
+                             "paper_live": self.paper_live.snapshot()}
+            if action == "kill":
+                self.paper_live.kill_microtrade()
+                self.revision += 1
+                return 202, {"ok": True, "microtrade": self.paper_live.microtrade.snapshot()}
+            if action == "reset":
+                self.paper_live.reset_microtrade(data.get("confirm"))
+                self.revision += 1
+                return 200, {"ok": True, "microtrade": self.paper_live.microtrade.snapshot()}
+        except ValueError as exc:
+            return 409, {"message": str(exc),
+                         "microtrade": self.paper_live.microtrade.snapshot()}
+        return 400, {"message": "Unbekannte Mikrohandel-Aktion."}
+
     def paper_live_command(self, data):
         """Start or stop the one-click paper loop (coordinator plus tickets)."""
         action = data.get("action") if isinstance(data, dict) else None
@@ -1114,6 +1152,8 @@ class Application:
             return self.provider_command(path, data)
         if path == "/api/paper-live":
             return self.paper_live_command(data)
+        if path == "/api/microtrade":
+            return self.microtrade_command(data)
         if path.startswith("/api/autopilot"):
             return self.autopilot_command(path, data)
         if path == "/api/lifecycle":
@@ -1587,6 +1627,7 @@ class Application:
                 lifecycle=self.autopilot.lifecycle.snapshot(),
                 champions=self.autopilot.champions.summary(),
                 paper_live=live_snap,
+                microtrade=live_snap.get("microtrade"),
                 forward_test=self.forward.snapshot(),
                 # The dashboard polls every second; full history stays on /api/global.
                 world={key: value for key, value in self.world.snapshot().items() if key != "markets"},
@@ -1921,6 +1962,8 @@ def main():
     parser.add_argument("--open", action="store_true", help="Dashboard im Browser öffnen")
     parser.add_argument("--paper", action="store_true", help="Paper-Simulation sofort aktivieren")
     parser.add_argument("--research", action="store_true", help="Historische Auswertung sofort starten")
+    parser.add_argument("--microtrade", action="store_true",
+                        help="Autonomen Mikrohandel sofort starten (PAPER_ONLY)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     if (args.open and not (args.paper or args.research or args.config)
@@ -1937,6 +1980,13 @@ def main():
             app.start()
             if args.research:
                 app.command("/api/research", {})
+            micro_settings = settings.get("microtrade")
+            autostart = bool(isinstance(micro_settings, dict)
+                             and micro_settings.get("autostart") is True)
+            if args.microtrade or autostart:
+                status, _ = app.command("/api/microtrade", {"action": "start"})
+                print(f"Mikrohandel {'aktiv' if status == 202 else 'nicht gestartet'} · PAPER_ONLY",
+                      flush=True)
             if args.open:
                 timer = Timer(0.3, webbrowser.open, args=(url,))
                 timer.daemon = True
