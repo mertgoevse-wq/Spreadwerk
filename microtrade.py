@@ -642,8 +642,16 @@ class MicroTrader:
         gross = [float(row.get("gross_bps") or 0.0) for row in rows]
         gains = sum(value for value in net if value > 0)
         pain = -sum(value for value in net if value < 0)
+        # Positions inherited from the old 1-EUR loop belong to the account, not
+        # to the registered policy.  They are closed and journaled, but they
+        # must not enter the policy's own trade count or expectancy.
+        policy = [row for row in rows if not row.get("adopted")]
+        policy_net = [float(row.get("net_bps_estimate") or 0.0) for row in policy]
         return {
             "trades": trades,
+            "policy_trades": len(policy),
+            "inherited_trades": trades - len(policy),
+            "policy_expectancy_bps": round(fmean(policy_net), 2) if policy_net else None,
             "wins": wins,
             "losses": losses,
             "win_rate": round(wins / trades, 4) if trades else None,

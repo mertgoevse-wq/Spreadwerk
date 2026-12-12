@@ -857,6 +857,8 @@ tbody tr:hover { background: var(--surface-raised); }
     overflow-wrap: anywhere;
 }
 .site-footer { border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; }
+.footer-status { font-variant-numeric: tabular-nums; text-align: right; }
+.footer-status .stale { color: var(--danger, #ff9ca5); font-weight: 600; }
 .footer-inner { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 55px; }
 .footer-inner > span:first-child { font-size: 14px; font-weight: 700; color: var(--text); letter-spacing: -0.055em; }
 

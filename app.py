@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sqlite3
 import time
 import tomllib
@@ -24,6 +25,8 @@ from uuid import uuid4
 from allocator import compute_allocation
 from arbitrage import WATCH_FEES_BPS, PaperArbitrage
 import broad_universe
+import heartbeat
+from demo_mode import DemoFeed
 from autopilot import Autopilot
 import local_ai
 import openclaw_bridge
@@ -37,9 +40,11 @@ from model_services import ModelServices
 from paper_live import PaperLive
 from forward_refresh import ForwardRefresh
 from provider_registry import VALID_ROLES, ProviderRegistry
+from preregistration import status as registration_status
 from providers import ProviderConfig, ProviderError, automatic_inference_policy, verified_free_inference
 from qualification import Qualification
 from research import recover_research_staging, run_research
+from version import RELEASE_NAME, __version__, version_info
 
 ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
@@ -206,6 +211,16 @@ def _parse_agent_command(text):
     return None
 
 
+def _iso(moment=None):
+    """UTC timestamp for a POSIX time, or ``None``."""
+    if not isinstance(moment, (int, float)):
+        return None
+    try:
+        return datetime.fromtimestamp(float(moment), UTC).isoformat(timespec="seconds")
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def _finite_or_none(value, digits=None):
     if isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value):
         return round(float(value), digits) if digits is not None else float(value)
@@ -213,16 +228,21 @@ def _finite_or_none(value, digits=None):
 
 
 class Application:
-    def __init__(self, data_dir, settings, running=False):
+    def __init__(self, data_dir, settings, running=False, *, feed=None, offline=False):
         self.data_dir = data_dir
         self.settings = settings
+        self.offline = bool(offline)
+        self.started_at = None
+        self.last_loop_at = None
+        self._heartbeat_at = 0.0
+        self._health_cache = (0.0, None)
         self.bridge = None
         self.gateway = None
         self.models = ModelServices(data_dir)
         self.world = WorldMarkets(data_dir)
         self.lock = RLock()
         self.shutdown_event = Event()
-        self.feed = MarketFeed()
+        self.feed = feed if feed is not None else MarketFeed()
         paper_config = settings.get("paper", {}) if isinstance(settings, dict) else {}
         micro_config = settings.get("microtrade") if isinstance(settings, dict) else None
         self.paper_live = PaperLive(
@@ -332,22 +352,73 @@ class Application:
             LOG.warning("Wiederherstellung der temporären Kursdateien derzeit nicht möglich")
         self.autopilot = Autopilot(self)
         self.forward = ForwardRefresh(data_dir)
+        try:
+            self.registration = registration_status(data_dir,
+                                                    settings_path=ROOT / "config.toml")
+        except (OSError, ValueError, TypeError):
+            LOG.exception("Vorab-Registrierung konnte nicht gelesen werden")
+            self.registration = {"registered": False, "reason": "nicht lesbar"}
+
+    def health(self):
+        """Small status payload for probes, the dashboard and ``tools/ops.py``.
+
+        Cached for two seconds: the desktop and the watchdog poll it often and
+        neither should touch SQLite just to see that the process is alive.
+        """
+        moment = time.time()
+        cached_at, cached = self._health_cache
+        if cached is not None and moment - cached_at < 2.0:
+            return dict(cached)
+        beat = heartbeat.read(self.data_dir)
+        last_loop = self.last_loop_at or (beat.get("last_loop_at") if beat else None)
+        try:
+            free_mb = round(shutil.disk_usage(str(self.data_dir)).free / (1024 ** 2), 1)
+        except OSError:
+            free_mb = None
+        payload = {
+            "app": "spreadwerk",
+            "mode": "PAPER_ONLY",
+            "paper_only": True,
+            "order_permission": False,
+            **version_info(),
+            "data_dir": str(self.data_dir),
+            "demo": bool(self.offline),
+            "pid": os.getpid(),
+            "started_at": _iso(self.started_at),
+            "uptime_s": round(moment - self.started_at, 1) if self.started_at else 0.0,
+            "last_tick": _iso(last_loop),
+            "last_tick_age_s": round(max(0.0, moment - last_loop), 1) if last_loop else None,
+            "paper_running": self.paper_live.running,
+            "paper_mode": "MICROTRADE" if self.paper_live.microtrade.active else "TICKETS",
+            "paper_last_tick": _iso(self.paper_live.last_tick),
+            "database_ok": (self.data_dir / "paper-multi-live.db").exists(),
+            "disk_free_mb": free_mb,
+            "registration": self.registration,
+            "error": self.error,
+        }
+        self._health_cache = (moment, payload)
+        return dict(payload)
 
     def start(self):
-        self.bridge = openclaw_bridge.start(self.settings)
-        self.gateway = respan_bridge.start(self.settings)
+        self.started_at = time.time()
+        if not self.offline:
+            self.bridge = openclaw_bridge.start(self.settings)
+            self.gateway = respan_bridge.start(self.settings)
         self.feed.start()
-        self.models.start()
-        self.world.start()
-        self.autopilot.start_worker()
-        self.forward.start()
+        if not self.offline:
+            self.models.start()
+            self.world.start()
+            self.autopilot.start_worker()
+            self.forward.start()
         Thread(target=self._loop, name="paper-engine", daemon=True).start()
 
     def stop(self):
         self.shutdown_event.set()
-        self.forward.stop()
+        if not self.offline:
+            self.forward.stop()
         self.paper_live.stop()
-        self.autopilot.stop_worker()
+        if not self.offline:
+            self.autopilot.stop_worker()
         if self.bridge is not None:
             self.bridge.stop()
             self.bridge = None
@@ -355,9 +426,12 @@ class Application:
             self.gateway.stop()
             self.gateway = None
         self.research_cancel.set()
-        self.world.stop()
+        if not self.offline:
+            self.world.stop()
         self.feed.stop()
-        self.models.stop()
+        if not self.offline:
+            self.models.stop()
+        heartbeat.clear(self.data_dir)
         with self.lock:
             if self.qualification:
                 self.qualification.flush()
@@ -384,11 +458,22 @@ class Application:
                 with self.lock:
                     self.frame = frame
                     now = time.time()
-                    self.models.offer(frame["quotes"], now)
+                    self.last_loop_at = now
+                    if now - self._heartbeat_at >= 10:
+                        self._heartbeat_at = now
+                        heartbeat.write(self.data_dir, {
+                            "role": "service", "last_loop_at": now,
+                            "port": getattr(self, "port", None),
+                            "version": __version__, "demo": self.offline,
+                            "paper_running": self.paper_live.running,
+                        })
+                    if not self.offline:
+                        self.models.offer(frame["quotes"], now)
                     # The legacy arbitrage ledger is a read-only scanner now.
                     # The single paper account is PaperLive, started explicitly.
                     self.account.update(frame["quotes"], now, running=False)
-                    self._update_qualification(frame["quotes"], now)
+                    if not self.offline:
+                        self._update_qualification(frame["quotes"], now)
                     if len({quote.venue for quote in self.account.quotes.values()}) == len(self.account.fees):
                         self.last_complete_feed = time.monotonic()
                     self.error = None
@@ -1119,13 +1204,25 @@ class Application:
 
     def paper_live_command(self, data):
         """Start or stop the one-click paper loop (coordinator plus tickets)."""
-        action = data.get("action") if isinstance(data, dict) else None
-        if set(data or {}) != {"action"} or action not in {"start", "stop", "close-cash-like"}:
+        data = data if isinstance(data, dict) else {}
+        action = data.get("action")
+        if action not in {"start", "stop", "close-cash-like", "flatten"}:
+            return 400, {"message": "Ungültige Aktion."}
+        if action == "flatten" and data.get("confirm") != "GLATTSTELLEN":
+            return 400, {"message": "Bestätigung GLATTSTELLEN erforderlich."}
+        if set(data) - ({"action", "confirm"} if action == "flatten" else {"action"}):
             return 400, {"message": "Ungültige Aktion."}
         if action == "start":
             self._start_paper()
         elif action == "stop":
             self._stop_paper()
+        elif action == "flatten":
+            if self.paper_live.microtrade.active:
+                return 409, {"message": "Mikrohandel zuerst stoppen, dann glattstellen."}
+            result = self.paper_live.flatten_all()
+            self.revision += 1
+            return 200, {"paper_live": result["snapshot"],
+                          "closed": len(result["closed"]), "skipped": result["skipped"]}
         else:
             result = self.paper_live.close_cash_like()
             self.revision += 1
@@ -1790,7 +1887,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self._own_host():
             self._json(403, {"message": "Nur lokaler Zugriff."})
         elif self.path == "/api/health":
-            self._json(200, {"app": "spreadwerk", "mode": "PAPER_ONLY"})
+            self._json(200, self.server.application.health())
         elif self.path in ("/api/state", "/api/dashboard"):
             try:
                 app = self.server.application
@@ -1955,36 +2052,56 @@ def single_workspace(path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Spreadwerk – lokale EUR-Arbitrage-Simulation")
+    parser = argparse.ArgumentParser(description="Spreadwerk – lokale EUR-Papier-Simulation")
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
     parser.add_argument("--config", type=Path)
     parser.add_argument("--open", action="store_true", help="Dashboard im Browser öffnen")
-    parser.add_argument("--paper", action="store_true", help="Paper-Simulation sofort aktivieren")
+    parser.add_argument("--paper", action="store_true", help="Papier-Simulation sofort aktivieren")
     parser.add_argument("--research", action="store_true", help="Historische Auswertung sofort starten")
     parser.add_argument("--microtrade", action="store_true",
                         help="Autonomen Mikrohandel sofort starten (PAPER_ONLY)")
+    parser.add_argument("--demo", action="store_true",
+                        help="Offline-Demo: leeres Papierkonto, keine Netzverbindung")
+    parser.add_argument("--version", action="store_true", help="Version ausgeben")
     args = parser.parse_args()
+    if args.version:
+        print(f"{RELEASE_NAME} {__version__}")
+        return
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    if args.demo:
+        # A demo never writes into the live ledger and never opens a socket.
+        args.data_dir = ROOT / "demo"
+        args.paper = args.microtrade = args.research = args.open = False
     if (args.open and not (args.paper or args.research or args.config)
             and args.data_dir == ROOT / "data"
             and open_running_dashboard(f"http://{HOST}:{args.port}")):
         return
     try:
         settings = load_settings(args.config)
+        if args.demo:
+            settings.setdefault("paper", {})["capital_eur"] = 100.0
         args.data_dir.mkdir(parents=True, exist_ok=True)
+        feed = DemoFeed() if args.demo else None
         with single_workspace(args.data_dir / "spreadwerk.lock"), Server((HOST, args.port), Handler) as server:
-            app = server.application = Application(args.data_dir, settings, running=args.paper)
+            app = server.application = Application(args.data_dir, settings, running=args.paper,
+                                                   feed=feed, offline=args.demo)
+            app.port = server.server_port
             url = f"http://{HOST}:{server.server_port}"
-            print(f"Spreadwerk läuft unter {url} · PAPER_ONLY", flush=True)
+            print(f"Spreadwerk {__version__} läuft unter {url} · PAPER_ONLY", flush=True)
             app.start()
             if args.research:
                 app.command("/api/research", {})
+            if args.demo:
+                # Show a funded account with zero trades and zero positions.
+                app.paper_live.engine.fund(app.paper_live.engine.budget_eur)
+                print("Demo-Modus: keine Netzverbindung, Konto startet leer.", flush=True)
             micro_settings = settings.get("microtrade")
             autostart = bool(isinstance(micro_settings, dict)
                              and micro_settings.get("autostart") is True)
-            if args.microtrade or autostart:
-                status, _ = app.command("/api/microtrade", {"action": "start"})
+            if not args.demo and (args.microtrade or autostart):
+                result = app.command("/api/microtrade", {"action": "start"})
+                status = result[0] if isinstance(result, tuple) else 202
                 print(f"Mikrohandel {'aktiv' if status == 202 else 'nicht gestartet'} · PAPER_ONLY",
                       flush=True)
             if args.open:

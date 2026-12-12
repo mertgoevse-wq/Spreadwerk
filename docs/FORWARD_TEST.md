@@ -60,14 +60,18 @@ Prüfung, keine Orderfreigabe.
 ## Aktueller Stand
 
 ```
-Status insufficient_trades · 0/182 Tage · 0/30 geschlossene Trades
-Realisiert 0.0 % · erwartet 0.0 % · Drift 0.0 pp · DD 0.0 %
+Status insufficient_trades · 21/182 Tage · 9/30 geschlossene Trades
+Realisiert 0.1632 % · erwartet 0.1201 % · Drift 0.0431 pp · DD 0.0214 %
 Freigabe: nein
 ```
 
-Der Dienst läuft weiter im Papierbetrieb. Der Test braucht Kalenderzeit; er
-kann nicht durch einen schnelleren Replay ersetzt werden, ohne seinen Zweck zu
-verlieren.
+Stand 12. Dezember 2026, geprüft mit `forward_test.py --status`. Die neun
+Trades sind FIFO-Treffer auf dem alten 1-€-Sammel-Loop bis zum 22.11.; sie
+gehören keiner registrierten Politik und belegen keinen Vorteil. Nach dem
+22.11. kam kein Trade hinzu, weil der Dienst aus ist.
+
+Der Test braucht Kalenderzeit; er kann nicht durch einen schnelleren Replay
+ersetzt werden, ohne seinen Zweck zu verlieren.
 
 ## Befehle
 

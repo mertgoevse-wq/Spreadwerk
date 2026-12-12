@@ -1424,6 +1424,29 @@ function renderMicrotrade() {
 
 window.addEventListener("resize", () => setTicker(tickerSource));
 
+// Version and last tick come from /api/health, the same payload the watchdog
+// reads. A stale tick turns red instead of failing silently in a log file.
+async function refreshHealth() {
+    try {
+        const response = await fetch("/api/health", { cache: "no-store" });
+        if (!response.ok) return;
+        const health = await response.json();
+        const build = byId("build-info");
+        if (build) build.textContent = `Version ${health.version || "?"}`;
+        const tick = byId("tick-info");
+        if (tick) {
+            const age = Number(health.last_tick_age_s);
+            const known = Number.isFinite(age);
+            tick.textContent = known ? `Letzter Tick vor ${Math.max(0, Math.round(age))} s` : "Kein Tick";
+            tick.classList.toggle("stale", !known || age > 300);
+        }
+    } catch {
+        // The probe is cosmetic; the dashboard keeps its last good values.
+    }
+}
+setInterval(refreshHealth, 30000);
+refreshHealth();
+
 byId("run-button").addEventListener("click", () => {
     const current = Boolean(state?.paper_live?.running ?? state?.running);
     act("/api/run", { running: !current }, current ? "Papierhandel pausiert." : "Papierhandel gestartet.");

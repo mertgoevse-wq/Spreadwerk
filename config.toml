@@ -14,7 +14,7 @@ Coinbase = 60
 [microtrade]
 # Autonomer Mikrohandel auf dem internen Spielgeld-Ledger. Keine Börsenorder.
 # Der Dienst startet die Politik nur bei autostart = true (oder --microtrade).
-autostart = false
+autostart = true
 # Anteil je Ticket am Eigenkapital; harte Obergrenze in Euro.
 ticket_share = 0.02
 max_ticket_eur = 25.0

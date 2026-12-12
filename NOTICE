@@ -1,0 +1,43 @@
+# NOTICE · Fremdkomponenten und Quellen
+
+Spreadwerk bündelt oder nutzt die folgenden Fremdkomponenten. Jede Komponente
+bleibt unter ihrer eigenen Lizenz; die Lizenz von Spreadwerk (`LICENSE`) ändert
+diese Rechte nicht.
+
+## Laufzeit
+
+| Komponente | Version | Zweck | Lizenz |
+| --- | --- | --- | --- |
+| Python | 3.11+ | Laufzeit | PSF License 2.0 |
+| pywebview | 6.2.1 | natives Fenster | BSD-3-Clause |
+| WebView2 Runtime | System | Rendering unter Windows | Microsoft Verteilungsbedingungen |
+| websockets | 15–17 | öffentliche Kurs-Streams | BSD-3-Clause |
+| numpy | 1.26–2.x | Numerik | BSD-3-Clause |
+| respan-gateway | 0.3.0 | lokales KI-Gateway | siehe Paket-Metadaten |
+
+Die optionalen ML-Pakete (LightGBM, PyTorch, FinRL, Transformers) liegen in
+`requirements-ml.txt` und werden nur in `.venv-ml` installiert. Sie sind nicht
+Teil des Papier-Grundpakets.
+
+## Modelle und Daten
+
+- Modellartefakte (FinBERT, Qwen, LightGBM, LSTM, PPO) werden lokal trainiert
+  oder heruntergeladen. Sie sind **nicht** im Repository und **nicht** im
+  Installer enthalten.
+- Marktdaten kommen aus öffentlichen Schnittstellen (Binance, Bitstamp,
+  Bitvavo, Coinbase, Kraken, Yahoo Finance, EZB, SEC). Es gelten die
+  Bedingungen der jeweiligen Anbieter. Spreadwerk speichert nur begrenzte
+  lokale Zwischenspeicher.
+- Nachrichten-Schlagzeilen werden nur lokal ausgewertet und nicht
+  weiterverkauft.
+
+## Skills und Methodenhinweise
+
+`.agents/skills/` enthält Methodenhinweise aus fremden Quellen. Herkunft und
+Lizenz jeder Sammlung stehen in `.agents/skills/README.md`. Diese Texte sind
+keine Programmteile und werden nicht ausgeliefert.
+
+## Keine Anlageberatung
+
+Spreadwerk ist eine Papier-Simulation. Es gibt keinen Broker-Schlüssel, keine
+Exchange-Order und keine Renditeaussage. Siehe `LICENSE`, Abschnitt 3.

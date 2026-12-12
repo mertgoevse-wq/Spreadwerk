@@ -1,5 +1,54 @@
 # Übergabe an Antigravity, Gemini und Freebuff
 
+## Release 1.0, Dauerbetrieb und Vorab-Registrierung (12. Dezember 2026)
+
+**Arbeitsbaum:** `main`. Modus unverändert `PAPER_ONLY`.
+
+- **Version 1.0.0.** `version.py` ist die einzige Quelle. `GET /api/health`
+  liefert `version`, `name`, `data_dir`, `started_at`, `uptime_s`, `last_tick`,
+  `last_tick_age_s`, `demo`, `database_ok`, `disk_free_mb` und die
+  Vorab-Registrierung. Der Footer zeigt Version und Tick-Alter.
+- **Dauerbetrieb seit 12.12., 22:39.** `tools/watchdog.py` startet `app.py`
+  und prüft ihn alle 15 s; Hänger werden über `data/ops/heartbeat.json`
+  erkannt (alt > 120 s). Autostart:
+  `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Spreadwerk Dienst.cmd`.
+  Status: `tools/ops.py --status`, Vorflug: `--doctor`.
+- **Eine Politik vorab registriert:** `microtrade-z1`, Hash
+  `2e2ed8f034e0c22b87d8dbbf29f4bca2068bbfbed5b5144a71389081e60f6c35`
+  (SHA-256 über kanonisches JSON), Lauf 12.12.2026 bis 11.01.2027 oder
+  60 Politik-Trades. `tools/preregister.py --status` prüft Datei und
+  `config.toml`. Details: `docs/PREREGISTRATION_MICROTRADE.md`.
+- **Alttickets getrennt.** Die 90 Positionen aus dem alten 1-€-Loop werden
+  übernommen und geschlossen, zählen aber mit `adopted: true` nicht als
+  Politik-Trades. `microtrade.stats()` trennt `policy_trades` und
+  `inherited_trades`.
+- **Release-Hülle:** `LICENSE`, `NOTICE`, `.github/workflows/ci.yml`,
+  `install.ps1`, `Install-Spreadwerk.cmd`, `uninstall.ps1`, `CHANGELOG.md`.
+- **Demo:** `app.py --demo` nutzt `demo/`, feste Kurse und startet weder
+  Modelle noch Weltmärkte, Autopilot oder Forward-Refresh. Geprüft: 100 €
+  Cash, 0 Positionen, 0 Trades, `demo: true`.
+- **50 Verbesserungen:** `docs/IMPROVEMENTS_2026-12-12.md`.
+- **Betrieb:** `docs/OPERATIONS.md`. Tests für Ops, Registrierung, Demo und
+  Health: `tests/test_ops.py`, `tests/test_preregistration.py`,
+  `tests/test_demo_mode.py`, `tests/test_health.py`.
+
+## Release- und Profitanalyse (12. Dezember 2026)
+
+**Arbeitsbaum:** `main`, kein Push. Modus unverändert `PAPER_ONLY`.
+
+Die Analyse steht in [RELEASE_AND_PROFIT_2026-12-12.md](RELEASE_AND_PROFIT_2026-12-12.md).
+Kurz: der Dienst ist aus und die Sperrdatei verwaist; letzter Papier-Trade am
+22.11., 20:19. `forward_test.py --status` meldet **21/182 Tage, 9/30 Trades,
++0,1632 %** – die neun Trades stammen aus dem alten 1-€-Sammel-Loop, nicht aus
+einer registrierten Politik. Der Carry-Forward-Test steht bei 0/6.
+`data/microtrade-state.json` fehlt, also lief der Mikrohandel nie. Gesamtsuite
+am 12.12. geprüft: **687 Tests, 2 übersprungen, OK** (142 s). Das Konto hat
+1.348 Trades mit 1,92 € Gebühren auf 1.921 € Nominal erzeugt; Equity ≈ 97 € zu
+Einstand bei 99,53 € Einzahlung. Empfehlung: Release-Hülle (Version, Lizenz,
+CI, Installer, Demo-Ordner, Backup/Export, Migration) und ein einziges vorab
+registriertes Handelsexperiment mit gleicher Exposition als Benchmark; kein
+Echtgeld.
+
 ## Vollautonomer Mikrohandel als Produkt (11. Dezember 2026)
 
 **Arbeitsbaum:** `main`, kein Push. Der Modus bleibt `PAPER_ONLY`.

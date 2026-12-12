@@ -3,6 +3,8 @@ __pycache__/
 .venv/
 .venv-ml/
 data/
+demo/*
+!demo/README.md
 config.local.toml
 .env
 .env.local

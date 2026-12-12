@@ -222,6 +222,40 @@ class PaperLive:
                                 "skipped": len(skipped), "ts": now}
         return {"closed": closed, "skipped": skipped, "snapshot": self.snapshot()}
 
+    def flatten_all(self, *, reason="policy_transition"):
+        """Sell every open position at a fresh bid as a normal paper trade.
+
+        Used once, before a registered policy starts from a clean book.  It is
+        an exit, not a history rewrite: the trades stay in the ledger and a
+        position without a fresh quote is skipped instead of being sold at an
+        invented price.  Callers must stop the micro policy first, because its
+        own book would otherwise point at positions that no longer exist.
+        """
+        with self._lock:
+            now = time()
+            prices = {market: bid for market, (bid, _) in
+                      sides_from_quotes(self._quotes(), now=now).items()}
+            closed, skipped = [], []
+            for row in self.account.position_rows():
+                market = row["market"]
+                price = prices.get(market)
+                if price is None:
+                    skipped.append({"market": market, "reason": "kein frischer Kurs"})
+                    continue
+                try:
+                    result = self.account.sell(market, price)
+                except ValueError as exc:
+                    self.last_error = f"{type(exc).__name__}: {exc}"[:200]
+                    skipped.append({"market": market, "reason": str(exc)[:120]})
+                    continue
+                closed.append({"side": "SELL", "ts": now, "market": market,
+                               "reason": reason, **result})
+            self.tickets.extend(closed)
+            del self.tickets[:-MAX_TICKETS]
+            self.last_report = {"closed_flatten": len(closed),
+                                "skipped": len(skipped), "ts": now}
+        return {"closed": closed, "skipped": skipped, "snapshot": self.snapshot()}
+
     def start_microtrade(self, quotes=None):
         """Start the loop and the autonomous micro policy on the same ledger."""
         self.microtrade.start()

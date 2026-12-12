@@ -42,6 +42,37 @@ curl.exe http://127.0.0.1:8766/api/news
 
 **Oberfläche:** Ruhiges helles Design ohne Neon, ab 1180 px ein einziger Bildschirm ohne Seitenscrollen. **Aufgeräumt** zeigt links das eine Spielgeldkonto, Aktivität und Research-Status, rechts Kurschart und Börsen; **Profi** ergänzt Weltmärkte, News-Band, Chartdetails und Systemstatus. Alle Detailfelder sind zusätzlich einklappbar. KI-generierte Bulletins werden bewusst weder als Nachricht noch als FinBERT-Trainingslabel verwendet.
 
+## Installation (Release 1.0)
+
+Ein frischer Windows-Rechner braucht Python 3.11+ und WebView2. Danach:
+
+```powershell
+# Installer: venv, Abhängigkeiten, Verknüpfung, Autostart, Start
+powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
+
+# oder Doppelklick auf Install-Spreadwerk.cmd
+```
+
+Ohne Installation, nur ansehen:
+
+```powershell
+.\.venv\Scripts\python.exe app.py --demo
+```
+
+Die Demo startet **ohne Netz** mit festen Kursen, 100 € Guthaben und einem
+leeren Konto. Das echte Ledger bleibt unberührt.
+
+Betrieb prüfen:
+
+```powershell
+.\.venv\Scripts\python.exe tools\ops.py --status
+.\.venv\Scripts\python.exe tools\ops.py --doctor
+```
+
+`--status` zeigt Dienst, letzten Tick, Watchdog, Autostart und die
+vorab registrierte Politik mit Hash. Die vollständige Anleitung steht in
+[docs/OPERATIONS.md](docs/OPERATIONS.md).
+
 ## Start
 
 1. **Windows-Desktop**: Doppelklicke auf `Spreadwerk.cmd` (öffnet WebView2-Fenster und lokalen Dienst unter `http://127.0.0.1:8766`; Port `8765` bleibt bewusst frei).
