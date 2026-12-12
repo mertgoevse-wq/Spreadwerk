@@ -372,6 +372,12 @@ class Application:
         beat = heartbeat.read(self.data_dir)
         last_loop = self.last_loop_at or (beat.get("last_loop_at") if beat else None)
         try:
+            # Recompute, so a config edit shows up without a restart.
+            self.registration = registration_status(self.data_dir,
+                                                    settings_path=ROOT / "config.toml")
+        except (OSError, ValueError, TypeError):
+            pass
+        try:
             free_mb = round(shutil.disk_usage(str(self.data_dir)).free / (1024 ** 2), 1)
         except OSError:
             free_mb = None
@@ -2072,7 +2078,7 @@ def main():
     if args.demo:
         # A demo never writes into the live ledger and never opens a socket.
         args.data_dir = ROOT / "demo"
-        args.paper = args.microtrade = args.research = args.open = False
+        args.paper = args.microtrade = args.research = False
     if (args.open and not (args.paper or args.research or args.config)
             and args.data_dir == ROOT / "data"
             and open_running_dashboard(f"http://{HOST}:{args.port}")):

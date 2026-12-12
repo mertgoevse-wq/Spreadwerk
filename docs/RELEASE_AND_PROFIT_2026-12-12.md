@@ -257,13 +257,19 @@ ein gutes Jahr, kein sicherer Plan.
 - Echtgeld mit 100 € und ohne Vorwärtsevidenz.
 - Features bauen, bevor ein Fremder das Programm starten kann.
 
-## 9. Offene Entscheidungen
+## 9. Entscheidungen (Stand 12. Dezember 2026)
 
-1. **Ziel:** Software verkaufen (Weg B) oder eigenes Konto handeln (Weg A)?
-2. **Kapital:** Wie viel echtes Geld ist für Weg A überhaupt vorgesehen?
-3. **Zeit:** Wie viele Stunden pro Woche stehen für Betrieb und Vertrieb bereit?
+1. **Ziel:** beides getrennt. Weg B (Produkt) ist der Release-Pfad; Weg A
+   (eigenes Konto) läuft als **ein** vorab registriertes Experiment mit.
+2. **Kapital:** **20 €**, und erst dann, wenn der Mikrohandel über
+   Kalenderzeit nachweislich nach Kosten positiv war. Kein Echtgeld aus dem
+   bisherigen Papierlauf. Die 20 € sind eine Obergrenze, keine Zielgröße.
+3. **Betrieb:** **24/7** auf diesem Rechner, mit Watchdog und Autostart. Die
+   Grenze steht in [OPERATIONS.md](OPERATIONS.md): Der Autostart greift nach
+   der Windows-Anmeldung. Ohne angemeldeten Benutzer startet Windows nichts.
 
-Ohne diese drei Antworten bleibt jede Priorisierung eine Vermutung.
+Offen bleibt nur die Zeit für Vertrieb und Fremdtest. Ohne diese Angabe
+bleibt die Wochenplanung eine Vermutung.
 
 ## 10. Umsetzung am 12. Dezember 2026
 
@@ -300,8 +306,17 @@ meldet `version 1.0.0`, `demo: true`; das Konto zeigt 100 € Cash,
 **50 Verbesserungen** sind in [IMPROVEMENTS_2026-12-12.md](IMPROVEMENTS_2026-12-12.md)
 nummeriert und mit ihrer Datei belegt. Sie ändern keinen Orderpfad.
 
+**Erste Messung (23:07 UTC, rund 28 Minuten Laufzeit):** 24 Politik-Trades,
+89 übernommene Alttickets geschlossen, Netto **−0,1376 €**, Erwartung
+**−32,61 bp** je Trade, maximaler Drawdown **0,14 %**. Der Lauf steht auf
+`running`. Die Abbruchgrenzen (60 Trades, 3 Verluste in Folge) liest der Motor
+jetzt aus der Registrierungsdatei; vorher waren sie nur dokumentiert. Nach
+24 Trades ist das kein Urteil, aber die erste Zahl, die nicht aus dem alten
+Sammel-Loop stammt. Sie zeigt in dieselbe Richtung wie die Forschung: Die
+Kosten sind größer als der gemessene Vorteil.
+
 Was weiterhin offen ist: ein Fremdtest auf einem sauberen Rechner (Abnahme
-für v1.0), die 30 Tage Kalenderzeit und die drei Produktentscheidungen aus
+für v1.0), die 30 Tage Kalenderzeit und die Produktentscheidung aus
 Abschnitt 9.
 
 ## Belege

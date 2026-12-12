@@ -28,6 +28,22 @@ EQUITY_HISTORY_SECONDS = 86_400
 EQUITY_HISTORY_INTERVAL = 30.0
 
 
+def _policy_limits(data_dir):
+    """Read the trade caps from the pre-registration, if one exists."""
+    try:
+        from preregistration import load_registration
+
+        registration = load_registration(data_dir)
+        document = (registration or {}).get("document") or {}
+        run = document.get("run") or {}
+        stop = document.get("stop_rules") or {}
+        limits = {"max_trades": int(run.get("max_closed_trades") or 0),
+                  "consecutive_losses": int(stop.get("consecutive_losses") or 0)}
+    except (OSError, ValueError, TypeError, ImportError):
+        return None
+    return limits if any(limits.values()) else None
+
+
 def prices_from_quotes(quotes):
     """Map ``venue:symbol`` to its mid price; only two-sided quotes count."""
     return {market: (bid + ask) / 2 for market, (bid, ask) in sides_from_quotes(quotes).items()}
@@ -89,7 +105,8 @@ class PaperLive:
                          if isinstance(microtrade, dict) else {})
         micro_config = MicroConfig.from_mapping(micro_mapping)
         self.microtrade = MicroTrader(self.account, config=micro_config,
-                                      state_path=Path(data_dir) / "microtrade-state.json")
+                                      state_path=Path(data_dir) / "microtrade-state.json",
+                                      policy_limits=_policy_limits(data_dir))
         self.interval = max(5.0, float(interval))
         self.coordinator = coordinator or local_ai.LocalCoordinator()
         self._lock = threading.RLock()

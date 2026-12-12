@@ -68,6 +68,24 @@ rund 27 bp. Sicher messbar ist erst ein Effekt von etwa 80 bp. Ein Vorteil von
 20 bp bleibt im Rauschen. Der Lauf ist ein **Smoke-Test**: Er kann eine
 schlechte Politik sauber beenden, aber einen kleinen Vorteil nicht beweisen.
 
+## Erste Messung
+
+Stand 12.12.2026, 23:07 UTC, rund 28 Minuten nach dem Start:
+
+| Feld | Wert |
+| --- | --- |
+| Politik-Trades | 24 |
+| Übernommene Alttickets geschlossen | 89 |
+| Netto | **−0,1376 €** |
+| Erwartung je Trade | **−32,61 bp** nach 20 bp Rundlaufkosten |
+| Maximaler Drawdown | 0,14 % |
+| Zustand | `running` |
+
+Das ist kein Urteil nach 24 Trades. Es ist die erste Zahl aus der
+registrierten Politik statt aus dem alten Sammel-Loop, und sie liegt unter den
+Kosten. Genau dafür gibt es die Registrierung: Der Lauf kann schlecht
+aussehen, ohne dass jemand die Regel im Nachhinein ändert.
+
 ## Übernommene Alttickets
 
 Beim Start lagen 90 Positionen aus dem alten 1-€-Sammel-Loop im Konto. Der
@@ -87,3 +105,16 @@ in die Erwartung der Politik. `tools/ops.py --status` zeigt sie getrennt als
 `Prüfung: unverändert` bedeutet: Datei-Hash stimmt und die laufende
 `[microtrade]`-Konfiguration entspricht dem registrierten Dokument. Eine
 Abweichung listet die betroffenen Parameter und macht den Lauf ungültig.
+
+Der Zustand `state` ist einer von:
+
+| Zustand | Bedeutung |
+| --- | --- |
+| `running` | Lauf ist offen, Limits sind nicht erreicht |
+| `completed` | 60 Politik-Trades oder 30 Kalendertage erreicht |
+| `aborted` | drei Verluste in Folge; der Motor sperrt und stellt glatt |
+| `failed_min_trades` | Horizont erreicht, aber weniger als 10 Trades |
+| `invalid` | Datei-Hash oder Konfiguration weicht ab |
+
+Die Abbruchgrenzen (60 Trades, 3 Verluste) liest der Motor aus der
+Registrierungsdatei; sie stehen nicht als zweite Kopie im Code.

@@ -94,15 +94,17 @@ def start_service(*, root: Path = ROOT, data_dir: Path = DATA_DIR, port: int = P
     """Start the service detached from this process (no console window)."""
     log_path = log_path or (heartbeat.ops_dir(data_dir) / "service.log")
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    handle = open(log_path, "ab", buffering=0)
     flags = 0
     if os.name == "nt":
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    return subprocess.Popen(
-        service_command(root=root, data_dir=data_dir, port=port, microtrade=microtrade),
-        cwd=str(root), stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT,
-        creationflags=flags, close_fds=True,
-    )
+    # The child inherits the descriptor; the parent must not keep it open, or
+    # every restart leaks one handle on the log file.
+    with open(log_path, "ab", buffering=0) as handle:
+        return subprocess.Popen(
+            service_command(root=root, data_dir=data_dir, port=port, microtrade=microtrade),
+            cwd=str(root), stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT,
+            creationflags=flags, close_fds=True,
+        )
 
 
 def stop_service(data_dir: Path = DATA_DIR, *, port: int = PORT, timeout: float = 10.0) -> dict:

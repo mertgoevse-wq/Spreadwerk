@@ -134,6 +134,10 @@ unberührt.
 - Ein Prozess je Datenordner. Die Sperrdatei verhindert zwei Dienste.
 - Windows-only für Autostart und Desktop-Fenster. Der Browserbetrieb läuft
   auch auf anderen Systemen.
+- **24/7 heißt hier: ab der Windows-Anmeldung.** Der Autostart liegt im
+  Startup-Ordner des Benutzers. Ohne angemeldete Sitzung startet Windows
+  nichts. Für Betrieb ohne Anmeldung braucht es einen Dienst (Windows Service)
+  oder einen Rechner, der dauerhaft angemeldet bleibt.
 - Der Watchdog ersetzt kein Monitoring von außen. Für einen Server gehört
   zusätzlich ein Prozesswächter des Betriebssystems dazu.
 - Alle Zahlen sind Papier. Es gibt keine Echtgeld-Freigabe.

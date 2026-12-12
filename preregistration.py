@@ -220,7 +220,42 @@ def status(data_dir, *, settings=None, settings_path=None, now=None) -> dict:
     ends = started + timedelta(days=horizon)
     verdict = verify(data_dir, settings=settings, settings_path=settings_path)
     closed = _closed_trades(data_dir)
+    rows = closed["rows"]
+    run = document.get("run") or {}
+    stop = document.get("stop_rules") or {}
+    capital = float(run.get("capital_eur") or PAPER_CAPITAL_EUR)
+    net = [float(row.get("net_bps_estimate") or 0.0) for row in rows]
+    pnl = [float(row.get("pnl_eur") or 0.0) for row in rows]
+    cumulative = peak = worst = 0.0
+    for value in pnl:
+        cumulative += value
+        peak = max(peak, cumulative)
+        worst = max(worst, peak - cumulative)
+    consecutive = 0
+    for row in reversed(rows):
+        if row.get("won"):
+            break
+        consecutive += 1
+    max_trades = int(run.get("max_closed_trades") or MAX_CLOSED_TRADES)
+    min_trades = int(run.get("min_closed_trades") or MIN_CLOSED_TRADES)
+    stop_losses = int(stop.get("consecutive_losses") or 0)
+    if not verdict["verified"]:
+        state = "invalid"
+    elif len(rows) >= max_trades:
+        state = "completed"
+    elif stop_losses and consecutive >= stop_losses:
+        state = "aborted"
+    elif moment >= ends:
+        state = "completed" if len(rows) >= min_trades else "failed_min_trades"
+    else:
+        state = "running"
     return {
+        "state": state,
+        "net_pnl_eur": round(sum(pnl), 4),
+        "expectancy_bps": round(sum(net) / len(net), 2) if net else None,
+        "max_drawdown_pct": round(worst / capital * 100, 4) if capital > 0 else None,
+        "consecutive_losses": consecutive,
+        "stop_consecutive_losses": stop_losses,
         "registered": True,
         "id": document.get("id") or POLICY_ID,
         "title": document.get("title"),
@@ -233,8 +268,8 @@ def status(data_dir, *, settings=None, settings_path=None, now=None) -> dict:
         "days_remaining": max(0, (ends - moment).days),
         "closed_trades": closed["policy"],
         "inherited_trades": closed["inherited"],
-        "min_closed_trades": int((document.get("run") or {}).get("min_closed_trades") or MIN_CLOSED_TRADES),
-        "max_closed_trades": int((document.get("run") or {}).get("max_closed_trades") or MAX_CLOSED_TRADES),
+        "min_closed_trades": min_trades,
+        "max_closed_trades": max_trades,
         "verified": verdict["verified"],
         "mismatches": verdict["mismatches"],
         "reason": verdict["reason"],
@@ -251,15 +286,16 @@ def _closed_trades(data_dir) -> dict:
     limit in its first minutes and would credit the policy with old noise.
     """
     path = Path(data_dir) / "microtrade-state.json"
+    empty = {"policy": 0, "inherited": 0, "rows": []}
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"policy": 0, "inherited": 0}
+        return empty
     journal = payload.get("journal")
     if not isinstance(journal, list):
-        return {"policy": 0, "inherited": 0}
-    inherited = sum(1 for row in journal if isinstance(row, dict) and row.get("adopted"))
-    return {"policy": len(journal) - inherited, "inherited": inherited}
+        return empty
+    rows = [row for row in journal if isinstance(row, dict) and not row.get("adopted")]
+    return {"policy": len(rows), "inherited": len(journal) - len(rows), "rows": rows}
 
 
 def main():
@@ -291,7 +327,10 @@ def main():
     print(f"Politik {payload['id']} · registriert {payload['registered_at']}")
     print(f"Hash {payload['hash']} ({payload['hash_algorithm']})")
     print(f"Lauf {payload['started_at']} bis {payload['ends_at']} · "
-          f"{payload['closed_trades']}/{payload['min_closed_trades']} Trades")
+          f"{payload['closed_trades']}/{payload['min_closed_trades']} Trades · "
+          f"{payload['state']}")
+    print(f"Netto {payload['net_pnl_eur']} € · Erwartung {payload['expectancy_bps']} bp · "
+          f"DD {payload['max_drawdown_pct']} %")
     print(f"Prüfung: {'unverändert' if payload['verified'] else payload['reason']}")
 
 

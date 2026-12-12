@@ -30,7 +30,7 @@ jobs:
           python -m pip install -r requirements.txt
 
       - name: Kompilieren
-        run: python -m compileall -q app.py ops.py version.py heartbeat.py preregistration.py demo_mode.py
+        run: python -m compileall -q app.py service_ops.py version.py heartbeat.py preregistration.py demo_mode.py tools
 
       - name: Node-Syntax
         run: |
@@ -41,30 +41,4 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Demo-Start ohne Netz
-        run: |
-          python - <<'PY'
-          import json, subprocess, sys, time, urllib.request
-          process = subprocess.Popen([sys.executable, "app.py", "--demo", "--port", "8798"],
-                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-          try:
-              for _ in range(40):
-                  time.sleep(0.5)
-                  try:
-                      with urllib.request.urlopen("http://127.0.0.1:8798/api/health", timeout=1) as r:
-                          health = json.load(r)
-                      break
-                  except OSError:
-                      continue
-              else:
-                  raise SystemExit("Demo antwortet nicht")
-              assert health["demo"] is True
-              assert health["paper_only"] is True
-              with urllib.request.urlopen("http://127.0.0.1:8798/api/state", timeout=2) as r:
-                  state = json.load(r)
-              paper = state.get("paper_live") or {}
-              assert paper.get("position_count") == 0, paper.get("position_count")
-              assert paper.get("opened_total") == 0, paper.get("opened_total")
-              print("Demo OK", health["version"], paper.get("equity_eur"))
-          finally:
-              process.terminate()
-          PY
+        run: python tools/demo_smoke.py

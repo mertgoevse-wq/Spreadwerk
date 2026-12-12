@@ -87,6 +87,9 @@ def main(argv=None) -> int:
         print(f"Registriert {reg['registered_at']} · Lauf bis {reg['ends_at']} · "
               f"{reg['closed_trades']}/{reg['min_closed_trades']} Politik-Trades · "
               f"{reg.get('inherited_trades', 0)} Alttickets")
+        print(f"Lauf: {reg['state']} · {reg['net_pnl_eur']} € netto · "
+              f"Erwartung {reg['expectancy_bps']} bp · DD {reg['max_drawdown_pct']} % · "
+              f"{reg['consecutive_losses']} Verluste in Folge")
         print(f"Prüfung: {'unverändert' if reg['verified'] else reg['reason']}")
     else:
         print("Politik: nicht registriert")

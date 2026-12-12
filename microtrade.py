@@ -152,11 +152,15 @@ def _quote_of(market):
 class MicroTrader:
     """Stateful micro policy for the shared paper account."""
 
-    def __init__(self, account, *, config=None, state_path=None, clock=time):
+    def __init__(self, account, *, config=None, state_path=None, clock=time,
+                 policy_limits=None):
         self.account = account
         self.config = config if isinstance(config, MicroConfig) else MicroConfig(**(config or {}))
         self.state_path = Path(state_path) if state_path else None
         self.clock = clock
+        # Limits come from the pre-registration document, never from a guess.
+        # Without a registration (unit tests, ad-hoc runs) the engine has none.
+        self.policy_limits = dict(policy_limits or {})
         self.lock = threading.RLock()
         self.active = False
         self.started_at = None
@@ -491,6 +495,23 @@ class MicroTrader:
             self._flatten = False
         return closed
 
+    def _policy_abort(self):
+        """Stop the registered run at its own written-down limits.
+
+        Only counts positions the policy opened; inherited 1-EUR tickets are
+        closed but never end the run.  Returns the reason, or ``None``.
+        """
+        maximum = self.policy_limits.get("max_trades")
+        consecutive = self.policy_limits.get("consecutive_losses")
+        rows = [row for row in self.journal if not row.get("adopted")]
+        if isinstance(maximum, int) and maximum > 0 and len(rows) >= maximum:
+            return f"{maximum} Politik-Trades erreicht"
+        if isinstance(consecutive, int) and consecutive > 0 and len(rows) >= consecutive:
+            tail = rows[-consecutive:]
+            if all(not row.get("won") for row in tail):
+                return f"{consecutive} Verluste in Folge"
+        return None
+
     def _ticket(self, equity):
         raw = max(0.0, float(equity or 0.0)) * self.config.ticket_share
         ticket = min(self.config.max_ticket_eur, max(self.config.min_ticket_eur, raw))
@@ -615,6 +636,9 @@ class MicroTrader:
             snapshot = self._marks(bids)
             equity = float(snapshot.get("equity_eur") or 0.0)
             opened = self._entries(clean, equity, now)
+            abort = self._policy_abort()
+            if abort and not self.halted:
+                self.kill(abort)
             self.last_tick = now
             self._save_state()
             return {
